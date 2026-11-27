@@ -16,10 +16,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/publish"
 	"github.com/pijalu/gittorent/internal/version"
@@ -34,7 +37,9 @@ Usage:
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
               [--listen ADDR]
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
+  got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
+  got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
   got version                                     print the build version
 `
 
@@ -137,8 +142,9 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	defer result.Seeder.Close()
-	fmt.Printf("repository %s\nsequence %d\ninfohash %s\npointer %s\nseeders %v\n",
-		result.Repository, result.Sequence, result.Descriptor.InfoHash, result.PointerPath, result.Seeder.Addrs())
+	fmt.Printf("repository %s\nsequence %d\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
+		result.Repository, result.Sequence, result.Descriptor.InfoHash, result.Magnet, result.PointerPath,
+		result.Seeder.Addrs())
 	fmt.Println("serving; press ctrl-c to stop")
 	<-ctx.Done()
 	return nil
@@ -147,18 +153,23 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 func runResolve(args []string) error {
 	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
 	pointerPath := fs.String("pointer", "", "pointer file to resolve")
+	magnetURI := fs.String("magnet", "", "magnet link to resolve")
 	repository := fs.String("id", "", "expected repository id")
+	timeout := fs.Duration("timeout", 0, "bound on a magnet resolution (default 2m)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *pointerPath == "" {
-		return errors.New("--pointer is required")
-	}
-	snap, digest, err := fetch.Resolve(context.Background(), pointer.FileResolver{Path: *pointerPath}, *repository)
+	source, err := resolverFor(*pointerPath, *magnetURI, *timeout)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("repository %s\nsequence %d\ndigest %s\nhead %s %s\n", snap.Repository, snap.Sequence, digest, snap.Head.Ref, snap.Head.OID)
+	resolved, err := fetch.Resolve(context.Background(), source, *repository)
+	if err != nil {
+		return err
+	}
+	snap, digest := resolved.Snapshot, resolved.Digest
+	fmt.Printf("repository %s\nsequence %d\ndigest %s\nhead %s %s\ncached %t\n",
+		snap.Repository, snap.Sequence, digest, snap.Head.Ref, snap.Head.OID, resolved.Cached)
 	for _, name := range sortedRefNames(snap.Refs) {
 		fmt.Printf("ref %s %s\n", name, snap.Refs[name])
 	}
@@ -171,19 +182,17 @@ func runResolve(args []string) error {
 func runClone(args []string) error {
 	fs := flag.NewFlagSet("clone", flag.ContinueOnError)
 	pointerPath := fs.String("pointer", "", "pointer file to clone from")
+	magnetURI := fs.String("magnet", "", "magnet link to clone from")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *pointerPath == "" {
-		return errors.New("--pointer is required")
+	location, err := cloneLocation(*pointerPath, *magnetURI)
+	if err != nil {
+		return err
 	}
 	target := fs.Arg(0)
 	if target == "" {
 		return errors.New("clone requires a target directory")
-	}
-	abs, err := filepath.Abs(*pointerPath)
-	if err != nil {
-		return fmt.Errorf("resolve pointer path: %w", err)
 	}
 	cacheRoot, err := fetch.DefaultCacheRoot()
 	if err != nil {
@@ -193,7 +202,7 @@ func runClone(args []string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("git", "clone", "got::"+abs, target)
+	cmd := exec.Command("git", "clone", "got::"+location, target)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
@@ -203,26 +212,79 @@ func runClone(args []string) error {
 		"GIT_TERMINAL_PROMPT=0",
 	)
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git clone got::%s: %w", abs, err)
+		return fmt.Errorf("git clone got::%s: %w", location, err)
 	}
 	return nil
 }
 
+// cloneLocation turns the location flags into the single "got::" payload: an
+// absolute pointer path or a magnet URI that carries everything else.
+func cloneLocation(pointerPath, magnetURI string) (string, error) {
+	switch {
+	case pointerPath != "" && magnetURI != "":
+		return "", errors.New("give either --pointer or --magnet, not both")
+	case magnetURI != "":
+		uri := bareMagnet(magnetURI)
+		if _, err := magnet.Parse(uri); err != nil {
+			return "", err
+		}
+		return uri, nil
+	case pointerPath != "":
+		abs, err := filepath.Abs(pointerPath)
+		if err != nil {
+			return "", fmt.Errorf("resolve pointer path: %w", err)
+		}
+		return abs, nil
+	default:
+		return "", errors.New("--pointer or --magnet is required")
+	}
+}
+
+// bareMagnet accepts a magnet link with or without the "got::" remote prefix, so
+// the same string works in `git clone got::magnet:...` and in the flags.
+func bareMagnet(uri string) string {
+	return strings.TrimPrefix(uri, "got::")
+}
+
+// resolverFor builds the resolver the location flags name, so `got resolve`
+// accepts the same two forms as `got clone`.
+func resolverFor(pointerPath, magnetURI string, timeout time.Duration) (fetch.Source, error) {
+	switch {
+	case pointerPath != "" && magnetURI != "":
+		return nil, errors.New("give either --pointer or --magnet, not both")
+	case magnetURI != "":
+		cacheRoot, err := fetch.DefaultCacheRoot()
+		if err != nil {
+			return nil, err
+		}
+		return magnet.NewSource(bareMagnet(magnetURI), cacheRoot, timeout)
+	case pointerPath != "":
+		return pointer.FileResolver{Path: pointerPath}, nil
+	default:
+		return nil, errors.New("--pointer or --magnet is required")
+	}
+}
+
 // helperInstallDir finds the directory holding git-remote-got so a clone works
-// without a global install.
+// without a global install. The binary sitting next to this `got` wins: got and
+// its helper are one protocol implementation, and picking a stale copy from PATH
+// would silently mix two versions of it.
 func helperInstallDir() (string, error) {
-	if path, err := exec.LookPath("git-remote-got"); err == nil {
+	self, err := os.Executable()
+	if err == nil {
+		dir := filepath.Dir(self)
+		if _, statErr := os.Stat(filepath.Join(dir, "git-remote-got")); statErr == nil {
+			return dir, nil
+		}
+	}
+	if path, lookErr := exec.LookPath("git-remote-got"); lookErr == nil {
 		return filepath.Dir(path), nil
 	}
-	self, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("locate got executable: %w", err)
 	}
-	dir := filepath.Dir(self)
-	if _, err := os.Stat(filepath.Join(dir, "git-remote-got")); err != nil {
-		return "", fmt.Errorf("git-remote-got not found next to got in %s; run `make build` first", dir)
-	}
-	return dir, nil
+	dir := filepath.Dir(os.Args[0])
+	return "", fmt.Errorf("git-remote-got not found next to got in %s or on PATH; run `make build` or `make install` first", dir)
 }
 
 func sortedRefNames(refs map[string]string) []string {

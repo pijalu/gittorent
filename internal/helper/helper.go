@@ -23,6 +23,7 @@ import (
 
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/pointer"
 )
 
@@ -101,7 +102,7 @@ func handleCommand(ctx context.Context, url, line string, in *bufio.Reader, out 
 // connect fetches and verifies the mirror, acknowledges, then hands the streams
 // to `git upload-pack`.
 func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Writer, opts Options) error {
-	source, err := sourceFor(url)
+	source, err := sourceFor(url, opts.CacheRoot, opts.Timeout)
 	if err != nil {
 		return err
 	}
@@ -126,16 +127,19 @@ func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Write
 	return runner.UploadPack(ctx, result.MirrorDir, stdin, os.Stdout, os.Stderr)
 }
 
-// sourceFor maps a remote URL to a pointer source. The MVP resolves file
-// pointers; a bare repository ID needs a DHT pointer, which lands in M7.
-func sourceFor(url string) (fetch.Source, error) {
+// sourceFor maps a remote URL to a resolver. Three forms are accepted: a magnet
+// link, a pointer file path, and a file: URL. A bare repository ID needs a DHT
+// pointer, which lands in M7.
+func sourceFor(url, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
 	target := strings.TrimPrefix(url, "got::")
 	switch {
 	case target == "":
-		return nil, fmt.Errorf("remote URL %q has no pointer path", url)
+		return nil, fmt.Errorf("remote URL %q has no pointer path or magnet link", url)
+	case strings.HasPrefix(target, magnet.Scheme):
+		return magnet.NewSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, "got1"):
-		return nil, fmt.Errorf("remote URL %q names a repository id; this build resolves file pointers only "+
-			"(use got::<path-to-pointer.json>, DHT resolution lands in a later milestone)", target)
+		return nil, fmt.Errorf("remote URL %q names a repository id; this build resolves magnet links and file pointers only "+
+			"(use got::<path-to-pointer.json> or got::magnet:?xt=urn:btih:..., DHT resolution lands in a later milestone)", target)
 	case strings.HasPrefix(target, "file:"):
 		return pointer.FileResolver{Path: strings.TrimPrefix(target, "file:")}, nil
 	default:
