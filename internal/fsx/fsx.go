@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package fsx holds small filesystem helpers shared by got packages.
 package fsx
 

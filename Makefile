@@ -1,7 +1,7 @@
 GO ?= go
 BIN := bin
 
-.PHONY: all build install test check vet lint loc e2e clean
+.PHONY: all build install test check vet lint license loc e2e clean
 
 all: check
 
@@ -37,7 +37,12 @@ loc:
 		fi; \
 	done; exit $$status
 
-check: vet lint test
+# license verifies the GPLv3 text and the SPDX headers; docs/licensing.md records the
+# dependency audit and is reviewed by hand when dependencies change.
+license:
+	@sh scripts/license-check.sh
+
+check: vet lint license test
 
 # end-to-end tests drive real git + loopback torrents; they are tagged e2e.
 e2e:

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Command git-remote-got is the Git remote helper for got:: remotes.
 //
 // Git invokes it as `git-remote-got <remote-name> <url>` for every operation on

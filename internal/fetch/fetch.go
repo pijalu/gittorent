@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package fetch implements the consumer half of the got protocol: resolve a
 // pointer, verify the signed snapshot, download artifacts over torrents, and
 // apply them to a verified bare mirror that is only then served to Git.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package state persists the two mutable records got keeps: the publisher
 // record inside the source repository's git directory, and the client cache
 // record that enforces sequence monotonicity on the receiving side.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package torrentx seeds and downloads got artifacts with an anacrolix/torrent
 // client configured for deterministic loopback operation: no DHT, no trackers,
 // no PEX, no uTP, no IPv6, explicit peers only. Public-swarm differences are a

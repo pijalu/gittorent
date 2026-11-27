@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package refs validates Git ref names and object identifiers under the
 // publication allowlist. It is deliberately syntactic: canonical Git
 // (`git check-ref-format`) remains the authority on ref name validity.

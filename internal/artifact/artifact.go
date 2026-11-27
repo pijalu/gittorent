@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package artifact turns a verified Git bundle into an immutable torrent
 // artifact: a single regular file in a staging directory plus the exact v1
 // metainfo bytes that describe it. Parsing is deliberately strict because

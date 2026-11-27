@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package publish implements the publisher half of the got protocol:
 // export an explicit ref allowlist into a Git bundle, verify it, describe it as
 // an immutable torrent artifact, sign the snapshot that names it, start seeding,

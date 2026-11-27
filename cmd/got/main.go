@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Command got publishes Git repositories as signed snapshots distributed over
 // torrents, and clones them back through a Git remote helper.
 package main

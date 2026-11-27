@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package identity manages the per-repository Ed25519 signing key and the
 // stable repository identifier derived from its public key.
 package identity

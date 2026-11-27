@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package snapshot defines the signed, immutable snapshot record that binds a
 // repository identity to a set of refs and torrent artifacts.
 package snapshot

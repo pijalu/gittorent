@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package pointer resolves the mutable indirection that maps a repository ID to
 // a signed snapshot plus the peers that serve its artifacts.
 //

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Package gitx runs canonical Git as a subprocess. Got never reimplements Git
 // object or pack semantics; every Git operation goes through this package with
 // an argument array and no shell.

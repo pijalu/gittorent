@@ -39,7 +39,8 @@ make install     # go install both CLIs into GOBIN (default GOPATH/bin)
 make test        # go test ./... -count=1
 make lint        # staticcheck + gocognit/gocyclo + file-size budget
 make loc         # file-size budget: warn > 500 lines, fail > 1000
-make check       # vet + lint + tests (must be green before commit)
+make license     # GPLv3 LICENSE text + SPDX headers on tracked non-research Go files
+make check       # vet + lint + license + tests (must be green before commit)
 make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents)
 ```
 
@@ -52,6 +53,21 @@ Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`.
 - Every security finding in spec §7 gets a test: secret exclusion, rollback/equal-sequence conflict, forged/altered signature, torrent path traversal, symlink rejection, corrupt pack, oversized metainfo, unsupported inputs.
 - Never weaken, skip, or hard-code a test to make it pass. A passing test that does not exercise the bug is not verification.
 - Prefer table-driven unit tests for pure logic (snapshot canonicalization, ref selection, validation) and one honest end-to-end test per user-visible capability.
+
+## License
+
+- `got` is **GPL-3.0-or-later**. `LICENSE` at the repo root is the verbatim GNU GPL v3 text from `https://www.gnu.org/licenses/gpl-3.0.txt`; never edit it, never retype it.
+- Every new `.go` file outside `research/` starts with:
+
+  ```go
+  // Copyright (C) 2026 Pierre Poissinger
+  // SPDX-License-Identifier: GPL-3.0-or-later
+  ```
+
+  `make license` (part of `make check`) fails without it. `research/` is exempt as provenance, but is still covered by the project license.
+- Adding, removing or bumping a dependency requires updating [`docs/licensing.md`](docs/licensing.md) in the same commit: the audit lists every compiled module with its license and records the GPLv3 compatibility argument.
+- Allowed dependency licenses: MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, MPL-2.0, public domain/Zlib. Refuse GPL-2.0-only, AGPL, SSPL, Commons-Clause, source-available or proprietary terms — they cannot be combined with GPLv3.
+- Contributions are accepted under `GPL-3.0-or-later`; no CLA, no copyright assignment.
 
 ## Code conventions
 
