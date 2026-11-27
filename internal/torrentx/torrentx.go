@@ -15,6 +15,7 @@ import (
 	"log"
 	"net"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/anacrolix/torrent"
@@ -56,24 +57,27 @@ func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	return cfg
 }
 
-// Seeder publishes one staged artifact to explicit peers until it is closed.
+// Seeder publishes staged artifacts to explicit peers until it is closed. One
+// client serves every torrent of a publication (bundle plus snapshot), so a
+// consumer that has a magnet can fetch both from the same peer address.
 type Seeder struct {
-	client   *torrent.Client
-	name     string
-	infoHash string
-	addrs    []string
+	client     *torrent.Client
+	names      []string
+	infoHashes []string
+	addrs      []string
+	closeOnce  sync.Once
 }
 
-// Seed starts seeding the file described by miBytes, whose bytes must already
-// live at dataDir/<torrent name>. The metainfo is validated first, so a caller
+// Seed starts seeding the files described by metainfos, which must already live
+// at dataDir/<torrent name>. Every metainfo is validated first, so a caller
 // cannot seed an unsafe descriptor.
-func Seed(ctx context.Context, dataDir, listenAddr string, miBytes []byte) (*Seeder, error) {
-	info, err := artifact.Parse(miBytes)
+func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) (*Seeder, error) {
+	if len(metainfos) == 0 {
+		return nil, errors.New("seed: no metainfo supplied")
+	}
+	infos, err := validateSeedInputs(dataDir, metainfos)
 	if err != nil {
 		return nil, err
-	}
-	if _, _, err := fsx.HashFile(filepath.Join(dataDir, info.Name)); err != nil {
-		return nil, fmt.Errorf("seed data for %s: %w", info.Name, err)
 	}
 	cfg := LoopbackConfig(dataDir, listenAddr)
 	cfg.Seed = true
@@ -81,19 +85,14 @@ func Seed(ctx context.Context, dataDir, listenAddr string, miBytes []byte) (*See
 	if err != nil {
 		return nil, fmt.Errorf("start seeding client: %w", err)
 	}
-	t, err := addMetainfo(client, miBytes)
-	if err != nil {
-		client.Close()
-		return nil, fmt.Errorf("add torrent to seeding client: %w", err)
+	s := &Seeder{client: client}
+	for i, info := range infos {
+		if err := s.addAndVerify(ctx, metainfos[i], info); err != nil {
+			client.Close()
+			return nil, err
+		}
 	}
-	if err := t.VerifyDataContext(ctx); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("verify seed data for %s: %w", info.Name, err)
-	}
-	s := &Seeder{client: client, name: info.Name, infoHash: info.InfoHash}
-	for _, addr := range client.ListenAddrs() {
-		s.addrs = append(s.addrs, addr.String())
-	}
+	s.addrs = listenAddrs(client)
 	if len(s.addrs) == 0 {
 		client.Close()
 		return nil, errors.New("seeding client is not listening on any loopback address")
@@ -101,20 +100,76 @@ func Seed(ctx context.Context, dataDir, listenAddr string, miBytes []byte) (*See
 	return s, nil
 }
 
+// validateSeedInputs parses and checks every metainfo before any client starts.
+func validateSeedInputs(dataDir string, metainfos [][]byte) ([]artifact.Info, error) {
+	infos := make([]artifact.Info, 0, len(metainfos))
+	for _, miBytes := range metainfos {
+		info, err := artifact.Parse(miBytes)
+		if err != nil {
+			return nil, err
+		}
+		if _, _, err := fsx.HashFile(filepath.Join(dataDir, info.Name)); err != nil {
+			return nil, fmt.Errorf("seed data for %s: %w", info.Name, err)
+		}
+		infos = append(infos, info)
+	}
+	return infos, nil
+}
+
+// addAndVerify registers one torrent and proves the staged bytes match it.
+func (s *Seeder) addAndVerify(ctx context.Context, metainfo []byte, info artifact.Info) error {
+	t, err := addMetainfo(s.client, metainfo)
+	if err != nil {
+		return fmt.Errorf("add torrent %s to seeding client: %w", info.Name, err)
+	}
+	if err := t.VerifyDataContext(ctx); err != nil {
+		return fmt.Errorf("verify seed data for %s: %w", info.Name, err)
+	}
+	s.names = append(s.names, info.Name)
+	s.infoHashes = append(s.infoHashes, info.InfoHash)
+	return nil
+}
+
+// listenAddrs collects the loopback addresses peers can dial.
+func listenAddrs(client *torrent.Client) []string {
+	var addrs []string
+	for _, addr := range client.ListenAddrs() {
+		addrs = append(addrs, addr.String())
+	}
+	return addrs
+}
+
 // Addrs returns the listening addresses peers can dial.
 func (s *Seeder) Addrs() []string { return append([]string(nil), s.addrs...) }
 
-// InfoHash returns the seeded artifact's v1 info-hash in lowercase hex.
-func (s *Seeder) InfoHash() string { return s.infoHash }
-
-// Name returns the seeded artifact's file name.
-func (s *Seeder) Name() string { return s.name }
-
-// Close stops seeding and releases the client's sockets and files.
-func (s *Seeder) Close() {
-	if errs := s.client.Close(); len(errs) > 0 {
-		log.Printf("torrentx: closing seeder: %v", errs)
+// InfoHash returns the first seeded artifact's v1 info-hash in lowercase hex.
+func (s *Seeder) InfoHash() string {
+	if len(s.infoHashes) == 0 {
+		return ""
 	}
+	return s.infoHashes[0]
+}
+
+// SeededInfoHashes returns every seeded info-hash in publication order.
+func (s *Seeder) SeededInfoHashes() []string { return append([]string(nil), s.infoHashes...) }
+
+// Name returns the first seeded artifact's file name.
+func (s *Seeder) Name() string {
+	if len(s.names) == 0 {
+		return ""
+	}
+	return s.names[0]
+}
+
+// Close stops seeding and releases the client's sockets and files. It is safe
+// to call more than once, so callers can stop serving early in a test or on a
+// signal and still defer it.
+func (s *Seeder) Close() {
+	s.closeOnce.Do(func() {
+		if errs := s.client.Close(); len(errs) > 0 {
+			log.Printf("torrentx: closing seeder: %v", errs)
+		}
+	})
 }
 
 // DownloadSpec describes one artifact transfer.
