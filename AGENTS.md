@@ -128,7 +128,11 @@ build step; `docs/.nojekyll` keeps Pages from running Jekyll over the markdown f
 is `.github/workflows/pages.yml` on every push to `main` that touches `docs/**`: it fails if
 `docs/index.html` or `docs/assets/site.css` is missing, then uploads `docs/` as the Pages
 artifact via `actions/configure-pages` + `actions/upload-pages-artifact` + `actions/deploy-pages`
-with `pages: write`/`id-token: write` and the `github-pages` environment.
+with `pages: write`/`id-token: write`/`actions: read` and the `github-pages` environment.
+`actions: read` is not optional: the explicit `permissions` block replaces the token defaults, and
+`deploy-pages` resolves the `github-pages` artifact through the Actions API — without it the step
+fails with `Fetching artifact metadata failed` and then `No artifacts named "github-pages" were
+found` even though the artifact exists in the run.
 
 One repository setting is not code: **Settings → Pages → Build and deployment → Source must be
 `GitHub Actions`**. With `Deploy from a branch` the workflow run fails at the deploy step. Pages
