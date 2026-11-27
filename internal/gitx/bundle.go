@@ -152,7 +152,7 @@ func (r *Runner) ReconcileRefs(ctx context.Context, mirrorDir, headRef string, w
 func (r *Runner) updateRefs(ctx context.Context, repoDir, script string) error {
 	cmd := exec.CommandContext(ctx, r.Git, "update-ref", "--stdin")
 	cmd.Dir = repoDir
-	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = Env()
 	cmd.Stdin = strings.NewReader(script)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -188,7 +188,7 @@ func (r *Runner) HasObject(ctx context.Context, repoDir, oid string) (bool, erro
 // UploadPack serves the mirror to a Git client over the given streams.
 func (r *Runner) UploadPack(ctx context.Context, mirrorDir string, stdin io.Reader, stdout, stderr io.Writer) error {
 	cmd := exec.CommandContext(ctx, r.Git, "upload-pack", mirrorDir)
-	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = Env()
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

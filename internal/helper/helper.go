@@ -1,0 +1,151 @@
+// Package helper implements the Git remote-helper protocol for got remotes.
+//
+// It is transport-independent: the loop reads commands from an io.Reader and
+// writes replies to an io.Writer, so it can be tested without spawning a
+// process. The one subtle part is `connect git-upload-pack`: after the helper
+// prints its blank acknowledgement, Git expects the helper to pass its own
+// stdin, byte for byte, to the child. That means the *unread remainder* of the
+// buffered reader first, then the raw file descriptor.
+package helper
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"got.local/got/internal/fetch"
+	"got.local/got/internal/gitx"
+	"got.local/got/internal/pointer"
+)
+
+// ErrReadOnly reports an attempted push. got repositories are public and
+// read-only in this release.
+var ErrReadOnly = errors.New("got repositories are read-only: git push is not supported")
+
+// ErrUnsupportedCommand reports a helper command this build does not implement.
+var ErrUnsupportedCommand = errors.New("unsupported remote helper command")
+
+// Options configures the helper loop.
+type Options struct {
+	// Stdin is the command stream from Git.
+	Stdin io.Reader
+	// Stdout carries capability and connect replies.
+	Stdout io.Writer
+	// CacheRoot is the repository cache root (GOT_CACHE or the default).
+	CacheRoot string
+	// Timeout bounds one fetch run.
+	Timeout time.Duration
+}
+
+// Serve runs the remote-helper loop for one Git invocation. The url argument is
+// the remote URL with the "got::" prefix removed.
+func Serve(ctx context.Context, url string, opts Options) error {
+	in := bufio.NewReader(opts.Stdin)
+	out := bufio.NewWriter(opts.Stdout)
+	for {
+		line, err := readCommand(in)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		done, err := handleCommand(ctx, url, line, in, out, opts)
+		if err != nil {
+			return err
+		}
+		if done {
+			return nil
+		}
+	}
+}
+
+// readCommand reads one command line, treating EOF as termination.
+func readCommand(in *bufio.Reader) (string, error) {
+	line, err := in.ReadString('\n')
+	if err != nil && line == "" {
+		return "", err
+	}
+	return strings.TrimSpace(line), nil
+}
+
+// handleCommand dispatches one helper command. It reports whether the loop must
+// stop because the connection was handed to a child process.
+func handleCommand(ctx context.Context, url, line string, in *bufio.Reader, out *bufio.Writer, opts Options) (bool, error) {
+	switch {
+	case line == "capabilities":
+		return false, writeFlush(out, "option\nconnect\n\n")
+	case strings.HasPrefix(line, "option "):
+		// Accept and ignore every option Git probes for; got has no optional
+		// behaviour that depends on them.
+		return false, writeFlush(out, "ok\n")
+	case line == "connect git-upload-pack":
+		return true, connect(ctx, url, in, out, opts)
+	case line == "connect git-receive-pack":
+		return true, fmt.Errorf("%w (%s)", ErrReadOnly, url)
+	case line == "":
+		return true, nil
+	default:
+		return true, fmt.Errorf("%w: %q", ErrUnsupportedCommand, line)
+	}
+}
+
+// connect fetches and verifies the mirror, acknowledges, then hands the streams
+// to `git upload-pack`.
+func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Writer, opts Options) error {
+	source, err := sourceFor(url)
+	if err != nil {
+		return err
+	}
+	result, err := fetch.Fetch(ctx, fetch.Options{
+		CacheDir: opts.CacheRoot,
+		Source:   source,
+		Timeout:  opts.Timeout,
+	})
+	if err != nil {
+		return err
+	}
+	if err := writeFlush(out, "\n"); err != nil {
+		return err
+	}
+	runner, err := gitx.New(ctx)
+	if err != nil {
+		return err
+	}
+	// Buffered remainder first: Git has already piped its request into our
+	// stdin, so the descriptor alone would lose those bytes.
+	stdin := io.MultiReader(in, os.Stdin)
+	return runner.UploadPack(ctx, result.MirrorDir, stdin, os.Stdout, os.Stderr)
+}
+
+// sourceFor maps a remote URL to a pointer source. The MVP resolves file
+// pointers; a bare repository ID needs a DHT pointer, which lands in M7.
+func sourceFor(url string) (fetch.Source, error) {
+	target := strings.TrimPrefix(url, "got::")
+	switch {
+	case target == "":
+		return nil, fmt.Errorf("remote URL %q has no pointer path", url)
+	case strings.HasPrefix(target, "got1"):
+		return nil, fmt.Errorf("remote URL %q names a repository id; this build resolves file pointers only "+
+			"(use got::<path-to-pointer.json>, DHT resolution lands in a later milestone)", target)
+	case strings.HasPrefix(target, "file:"):
+		return pointer.FileResolver{Path: strings.TrimPrefix(target, "file:")}, nil
+	default:
+		return pointer.FileResolver{Path: target}, nil
+	}
+}
+
+func writeFlush(out *bufio.Writer, s string) error {
+	if _, err := io.WriteString(out, s); err != nil {
+		return fmt.Errorf("write helper reply: %w", err)
+	}
+	if err := out.Flush(); err != nil {
+		return fmt.Errorf("flush helper reply: %w", err)
+	}
+	return nil
+}

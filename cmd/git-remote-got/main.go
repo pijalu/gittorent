@@ -1,0 +1,46 @@
+// Command git-remote-got is the Git remote helper for got:: remotes.
+//
+// Git invokes it as `git-remote-got <remote-name> <url>` for every operation on
+// a got remote. All protocol work lives in internal/helper so it stays testable
+// without a subprocess; this file only wires stdio and exit codes.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"got.local/got/internal/fetch"
+	"got.local/got/internal/helper"
+)
+
+func main() {
+	flag.Parse()
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "git-remote-got: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	if len(os.Args) < 3 {
+		return errors.New("expected <remote-name> <url> arguments from git")
+	}
+	cacheRoot, err := fetch.DefaultCacheRoot()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return helper.Serve(ctx, os.Args[2], helper.Options{
+		Stdin:     os.Stdin,
+		Stdout:    os.Stdout,
+		CacheRoot: cacheRoot,
+		Timeout:   10 * time.Minute,
+	})
+}

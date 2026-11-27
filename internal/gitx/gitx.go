@@ -63,11 +63,41 @@ func (r *Runner) Version(ctx context.Context) (string, error) {
 	return fields[2], nil
 }
 
+// repoLocatingEnv lists environment variables that redirect Git to a
+// different repository than the one named on the command line. Git exports
+// GIT_DIR to remote helpers, so without this filter a helper's git commands
+// would silently operate on the clone target instead of the cache mirror.
+var repoLocatingEnv = map[string]bool{
+	"GIT_DIR":                          true,
+	"GIT_WORK_TREE":                    true,
+	"GIT_INDEX_FILE":                   true,
+	"GIT_OBJECT_DIRECTORY":             true,
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+	"GIT_COMMON_DIR":                   true,
+	"GIT_NAMESPACE":                    true,
+	"GIT_PREFIX":                       true,
+	"GIT_QUARANTINE_PATH":              true,
+}
+
+// Env returns the environment Git subprocesses should run with: the caller's
+// environment minus anything that selects a repository implicitly.
+func Env() []string {
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, kv := range os.Environ() {
+		name, _, ok := strings.Cut(kv, "=")
+		if ok && repoLocatingEnv[name] {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+}
+
 // Output runs git in dir and returns stdout.
 func (r *Runner) Output(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, r.Git, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = Env()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
