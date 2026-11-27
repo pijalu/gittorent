@@ -37,6 +37,7 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → shared pac
 ```sh
 make build       # build ./bin/got and ./bin/git-remote-got (version stamped from git describe)
 make install     # go install both CLIs into GOBIN (default GOPATH/bin), version stamped
+make tools       # install the pinned lint toolchain into GOBIN (staticcheck, gocognit, gocyclo)
 make test        # go test ./... -count=1
 make lint        # staticcheck + gocognit/gocyclo + file-size budget
 make loc         # file-size budget: warn > 500 lines, fail > 1000
@@ -45,7 +46,38 @@ make check       # vet + lint + license + tests (must be green before commit)
 make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents)
 ```
 
-Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`.
+Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`. Run `make tools` once per toolchain bump;
+`make lint` (and therefore `make check`) fails with `run 'make tools'` if the pinned binaries
+are absent.
+
+## Dev tooling (pinned)
+
+The lint gate is only meaningful if it is the *same* gate locally and in CI, so the versions live
+in the Makefile and nowhere else. `.github/workflows/*.yml` install nothing themselves: they run
+`make tools`, and `make lint` invokes the installed binaries by absolute `$(GOBIN)` path so a
+`staticcheck` earlier on `PATH` cannot satisfy the gate.
+
+| tool | pinned version | source of truth | installed as |
+| --- | --- | --- | --- |
+| `staticcheck` | `v0.8.2` | `https://github.com/dominikh/go-tools` tag `v0.8.2` | `honnef.co/go/tools/cmd/staticcheck@v0.8.2` |
+| `gocognit` | `v1.3.0` | `https://github.com/uudashr/gocognit` | `github.com/uudashr/gocognit/cmd/gocognit@v1.3.0` |
+| `gocyclo` | `v0.6.0` | `https://github.com/fzipp/gocyclo` | `github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0` |
+
+Rules:
+
+- **Tags only, never `@latest`.** A floating lint gate makes a green build unreproducible.
+- `github.com/dominikh/go-tools` declares the module `honnef.co/go/tools`, so its tag `v0.8.2` is
+  `honnef.co/go/tools@v0.8.2` on the module proxy; installing by module path + tag is the same
+  code as cloning the repo at the tag and building `./cmd/staticcheck`. The GitHub repo stays the
+  documented source of truth for the pin.
+- `make tools` re-verifies the installed binaries with `go version -m` and fails on a mismatch:
+  module-version installs have no lock file to lean on.
+- Dev tools are **not** module dependencies. They are installed with `go install pkg@version`,
+  which never edits `go.mod`/`go.sum`, so they stay out of the GPL dependency audit in
+  [`docs/licensing.md`](docs/licensing.md).
+- Bumping a pin is one commit touching the Makefile version pair only; CI follows automatically.
+- Workflow syntax is validated with actionlint before pushing:
+  `go run github.com/rhysd/actionlint/cmd/actionlint@latest -color` (must exit 0).
 
 ## Install & release
 
@@ -69,9 +101,10 @@ Release procedure (releasing *is* tagging — `.github/workflows/release.yml` ke
 
 1. `make check` and `make e2e` green on `main`, working tree clean, `main` pushed.
 2. Annotated tag on `main`: `git tag -a vX.Y.Z -m "got vX.Y.Z: <headline>"`.
-3. `git push origin main vX.Y.Z`. The `release` workflow then runs the gates, builds binaries with
-   `make build VERSION=vX.Y.Z`, asserts `got version` equals the tag, and creates the GitHub
-   release with a `got-vX.Y.Z-<os>-<arch>.tar.gz` asset.
+3. `git push origin main vX.Y.Z`. The `release` workflow then runs the gates on `ubuntu-latest`
+   and `macos-latest`, cross-builds `got`/`git-remote-got` for linux and darwin on amd64 and arm64
+   with the tag stamped in, publishes `got-vX.Y.Z-<os>-<arch>.tar.gz` plus a `SHA256SUMS` file, and
+   creates the GitHub release with generated notes. A red gate publishes nothing.
 4. Verify the module proxy picked the tag up:
 
    ```sh

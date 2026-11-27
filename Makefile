@@ -1,6 +1,37 @@
 GO ?= go
 BIN := bin
 
+# --- pinned dev toolchain -------------------------------------------------
+# `make tools` installs the exact lint binaries the CI gate uses, so a local
+# `make check` and a workflow run cannot disagree about what "clean" means.
+# The workflows install nothing themselves: they call `make tools`, which keeps
+# a single source of truth for the pins.
+#
+# staticcheck's source of truth is https://github.com/dominikh/go-tools. That
+# repository declares the module `honnef.co/go/tools`, so its tag v0.8.2 is
+# honnef.co/go/tools@v0.8.2 on the module proxy: installing by module path and
+# tag is the same code as cloning the repo at the tag and building
+# ./cmd/staticcheck, minus the checkout. Tags only — never @latest.
+STATICCHECK_MOD := honnef.co/go/tools
+GOCCOGNIT_MOD := github.com/uudashr/gocognit
+GOCYCLO_MOD := github.com/fzipp/gocyclo
+
+STATICCHECK_VERSION ?= v0.8.2
+GOCCOGNIT_VERSION ?= v1.3.0
+GOCYCLO_VERSION ?= v0.6.0
+
+# Install into GOBIN, falling back to GOPATH/bin exactly like the go command,
+# and invoke the tools by absolute path: a stray copy earlier on PATH must not
+# be able to satisfy the gate.
+GOBIN ?= $(shell $(GO) env GOBIN)
+ifeq ($(strip $(GOBIN)),)
+GOBIN := $(shell $(GO) env GOPATH)/bin
+endif
+
+STATICCHECK := $(GOBIN)/staticcheck
+GOCCOGNIT := $(GOBIN)/gocognit
+GOCYCLO := $(GOBIN)/gocyclo
+
 # VERSION stamps the binaries so `got version` reports what was built. A tagged
 # build reports the tag; a working copy reports the nearest tag plus a dirty
 # marker. Binaries installed with `go install module@version` do not need this:
@@ -8,7 +39,7 @@ BIN := bin
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
 LDFLAGS := -X github.com/pijalu/gittorent/internal/version.stamped=$(VERSION)
 
-.PHONY: all build install test check vet lint license loc e2e clean
+.PHONY: all build install tools test check vet lint license loc e2e clean
 
 all: check
 
@@ -24,13 +55,32 @@ install:
 test:
 	$(GO) test ./... -count=1
 
+# tools installs the pinned lint binaries into GOBIN and then proves the
+# installed binaries really are the pinned versions (go install honours no lock
+# file for module@version installs, so the check is not redundant).
+tools:
+	GOBIN=$(GOBIN) $(GO) install $(STATICCHECK_MOD)/cmd/staticcheck@$(STATICCHECK_VERSION)
+	GOBIN=$(GOBIN) $(GO) install $(GOCCOGNIT_MOD)/cmd/gocognit@$(GOCCOGNIT_VERSION)
+	GOBIN=$(GOBIN) $(GO) install $(GOCYCLO_MOD)/cmd/gocyclo@$(GOCYCLO_VERSION)
+	@set -e; for spec in \
+		"$(STATICCHECK) $(STATICCHECK_MOD) $(STATICCHECK_VERSION)" \
+		"$(GOCCOGNIT) $(GOCCOGNIT_MOD) $(GOCCOGNIT_VERSION)" \
+		"$(GOCYCLO) $(GOCYCLO_MOD) $(GOCYCLO_VERSION)"; do \
+		set -- $$spec; \
+		$(GO) version -m "$$1" | awk -v bin="$$1" -v mod="$$2" -v ver="$$3" \
+			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {if (!found) {print "tool mismatch: " bin " (want " mod " " ver ")"; exit 1}}'; \
+	done
+
 vet:
 	$(GO) vet ./...
 
 lint: loc
-	staticcheck ./...
-	gocognit -over 15 $(wildcard internal cmd)
-	gocyclo -over 12 $(wildcard internal cmd)
+	@for tool in $(STATICCHECK) $(GOCCOGNIT) $(GOCYCLO); do \
+		test -x "$$tool" || { echo "$$tool missing or not executable — run 'make tools'"; exit 1; }; \
+	done
+	$(STATICCHECK) ./...
+	$(GOCCOGNIT) -over 15 $(wildcard internal cmd)
+	$(GOCYCLO) -over 12 $(wildcard internal cmd)
 
 # loc enforces the file-size budget: 500 lines is the target, 1000 the hard cap.
 # research/ is provenance and is exempt.
