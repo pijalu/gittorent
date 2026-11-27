@@ -47,6 +47,47 @@ make e2e         # end-to-end clone/fetch/pull tests against real git (loopback 
 
 Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`.
 
+## Install & release
+
+The module path is `github.com/pijalu/gittorent`, which **must stay byte-equal to the repository
+path** (`github.com/pijalu/gittorent`); Go resolves `go install` through that path, and a mismatch
+only surfaces as a confusing `not found` at install time. No major-version suffix is used while
+the module is `v0`/`v1`; a `v2`+ tag requires a `/v2` module path change.
+
+Users install without a checkout:
+
+```sh
+go install github.com/pijalu/gittorent/cmd/got@latest
+go install github.com/pijalu/gittorent/cmd/git-remote-got@latest
+```
+
+That only works when a **semver tag exists on the pushed default branch**. With no tag, `@latest`
+fails with `no matching versions for query "latest"`; only an explicit pseudo-version resolves,
+and only after the proxy has fetched the commit once.
+
+Release procedure (releasing *is* tagging — `.github/workflows/release.yml` keys off the tag):
+
+1. `make check` and `make e2e` green on `main`, working tree clean, `main` pushed.
+2. Annotated tag on `main`: `git tag -a vX.Y.Z -m "got vX.Y.Z: <headline>"`.
+3. `git push origin main vX.Y.Z`. The `release` workflow then runs the gates, builds binaries with
+   `make build VERSION=vX.Y.Z`, asserts `got version` equals the tag, and creates the GitHub
+   release with a `got-vX.Y.Z-<os>-<arch>.tar.gz` asset.
+4. Verify the module proxy picked the tag up:
+
+   ```sh
+   curl -fsS https://proxy.golang.org/github.com/pijalu/gittorent/@latest   # {"Version":"vX.Y.Z",...}
+   GOBIN=$(mktemp -d) GOMODCACHE=$(mktemp -d) go install github.com/pijalu/gittorent/cmd/got@latest
+   ```
+
+   The proxy resolves a new tag within minutes. Caveat: querying `@latest` before the first tag
+   caches a *not found* for that path, and the proxy keeps serving it for several minutes after
+   the tag appears; `@v/list` and `@v/vX.Y.Z.info` turning 200 is the signal to retry `@latest`.
+   Never "fix" a slow `@latest` by re-tagging — a published tag is immutable, publish a new patch
+   version instead.
+5. `got version` reports the linker stamp, else the module version the go command embeds for
+   `go install module@version`, else `devel` (plain source build). The stamp is verified by
+   `internal/version` tests and by the release workflow's stamp assertion.
+
 ## Testing rules
 
 - Tests that claim Git/torrent compatibility must run the real `git` binary and real loopback torrent transfers. No mocks of Git, no fake object stores.
@@ -73,7 +114,7 @@ Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`.
 ## Code conventions
 
 - Errors: wrap with `fmt.Errorf("...: %w", err)`, lowercase, no trailing punctuation. User-facing failures include the next action.
-- No global mutable state; pass `context.Context` and an explicit logger/callback for progress output.
+- No global mutable state; pass `context.Context` and an explicit logger/callback for progress output. The single exception is `internal/version.stamped`, which the linker must be able to assign (`-X .../internal/version.stamped=...`); nothing else writes it.
 - Complexity budget, enforced by `make lint`: `gocyclo` ≤ 12, `gocognit` ≤ 15. Applies to tests too — split a large test into helpers rather than lowering the gate.
 - File-size budget, enforced by `make loc`: 500 lines per file is the target, 1000 is the hard cap. When a file grows past the target, split by responsibility, not by line count.
 - SOLID, concretely here: one responsibility per file/package (`gitx` runs git, `snapshot` owns the schema, `publish`/`fetch` orchestrate only); interfaces are declared by the consumer that needs them (`pointer.Resolver`, `fetch.Source`), not by the implementation; dependency direction is `cmd` → `internal/{helper,publish,fetch}` → shared packages, and no package imports `cmd`; extension happens by adding an implementation of an existing interface, never by adding a type switch on concrete packages; no package reaches into another package's storage layout.
