@@ -121,6 +121,25 @@ Release procedure (releasing *is* tagging — `.github/workflows/release.yml` ke
    `go install module@version`, else `devel` (plain source build). The stamp is verified by
    `internal/version` tests and by the release workflow's stamp assertion.
 
+## Project site (GitHub Pages)
+
+The site is plain static HTML in `docs/` (`index.html` + `assets/site.css`), no Jekyll and no
+build step; `docs/.nojekyll` keeps Pages from running Jekyll over the markdown files. Deployment
+is `.github/workflows/pages.yml` on every push to `main` that touches `docs/**`: it fails if
+`docs/index.html` or `docs/assets/site.css` is missing, then uploads `docs/` as the Pages
+artifact via `actions/configure-pages` + `actions/upload-pages-artifact` + `actions/deploy-pages`
+with `pages: write`/`id-token: write` and the `github-pages` environment.
+
+One repository setting is not code: **Settings → Pages → Build and deployment → Source must be
+`GitHub Actions`**. With `Deploy from a branch` the workflow run fails at the deploy step. Pages
+must also be enabled once for the `github-pages` environment to exist. The site then serves
+`docs/` at `https://pijalu.github.io/gittorent/`; links to the markdown sources point at
+`github.com/pijalu/gittorent/blob/main/docs/...` because Pages would serve `.md` files as raw
+text.
+
+Every code block on the site is a transcript of a real run — update the HTML when a command's
+output changes, and keep `docs/seeding.md` (the canonical publisher guide) in sync with it.
+
 ## Testing rules
 
 - Tests that claim Git/torrent compatibility must run the real `git` binary and real loopback torrent transfers. No mocks of Git, no fake object stores.

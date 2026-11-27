@@ -15,7 +15,7 @@
 | Canonical Git owns Git semantics; `got` shells out to `git` | `internal/gitx` wraps `os/exec` with argument arrays, no shell, documented minimum version. |
 | Bundles are the primary artifact (bare export has empty-`refs/` edge cases) | MVP publishes single-file Git bundles only. Bare export/dumb-HTTP gateway deferred (§8 "Later"). |
 | Stable repository identity = Ed25519 public key; snapshots are immutable and signed | `internal/identity` (key gen/load), `internal/snapshot` (canonical JSON + Ed25519 signature). |
-| Torrent info-hashes are immutable; mutable pointer is BEP-44/46 | `internal/pointer` exposes a `Resolver` interface: `file`, `http`, `dht` implementations. MVP ships `file` (+`http`); `dht` lands behind the same interface so all tests stay deterministic. |
+| Torrent info-hashes are immutable; mutable pointer is BEP-44/46 | `internal/pointer` exposes a `Resolver` interface. Shipped: `file`. Not shipped: `http` (deferred with M7 — nothing serves pointers yet) and `dht` (M7). Both land behind the same interface so all tests stay deterministic. |
 | Never torrent the live `.git` directory | Export stage builds bundles from an explicit ref allowlist into a staging dir; safety test proves secrets/hooks/reflogs/unreachable objects/unreachable refs are absent. |
 | Remote helper bridges to local `git upload-pack` on a verified mirror | `cmd/git-remote-got` implements `capabilities`/`option`/`connect git-upload-pack`; `git push` fails with an explicit read-only error. |
 | Rollback / equal-sequence conflicts are High severity | State file stores highest verified sequence + snapshot digest; equal sequence with different digest and lower sequence are fatal. |
@@ -53,7 +53,7 @@ internal/identity/       Ed25519 key gen/load, repo ID encode/decode
 internal/snapshot/       schema v1, canonical marshal, sign/verify, ref/artifact validation
 internal/artifact/       staging dir, bundle hashing, torrent metainfo creation
 internal/torrentx/       anacrolix client config (seed/download), info-hash, peer add
-internal/pointer/        Resolver interface + file/http implementations (dht in M7)
+internal/pointer/        Resolver interface + file implementation (http, dht in M7)
 internal/state/          publisher state + client cache state (sequence, digests, artifacts)
 internal/publish/        export → bundle → verify → metainfo → sign → seed → pointer
 internal/fetch/          resolve → verify → download → verify → apply to mirror
