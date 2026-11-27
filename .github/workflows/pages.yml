@@ -27,6 +27,10 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      # deploy-pages lists this run's artifacts through the Actions API, which needs
+      # actions: read. The workflow-level `permissions: contents: read` block replaces
+      # the default token grants, so this has to be spelled out.
+      actions: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
