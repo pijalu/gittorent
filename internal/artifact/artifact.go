@@ -1,0 +1,232 @@
+// Package artifact turns a verified Git bundle into an immutable torrent
+// artifact: a single regular file in a staging directory plus the exact v1
+// metainfo bytes that describe it. Parsing is deliberately strict because
+// metainfo arrives from untrusted peers.
+package artifact
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/anacrolix/torrent/bencode"
+	"github.com/anacrolix/torrent/metainfo"
+
+	"got.local/got/internal/fsx"
+)
+
+// PieceLength is the fixed piece size for published artifacts. A fixed value
+// keeps artifact bytes reproducible across publishers.
+const PieceLength = 256 * 1024
+
+// Bounds applied to attacker-controlled values before any allocation.
+const (
+	// MaxArtifactBytes caps a single published bundle.
+	MaxArtifactBytes = 4 << 30
+	// MaxMetainfoBytes caps a descriptor downloaded from a peer.
+	MaxMetainfoBytes = 1 << 20
+	// MinPieceLength and MaxPieceLength bound the declared piece size.
+	MinPieceLength = 16 * 1024
+	MaxPieceLength = 4 * 1024 * 1024
+	// MaxNameLength mirrors the usual filesystem limit.
+	MaxNameLength = 200
+)
+
+var (
+	// ErrUnsafeMetainfo reports metainfo this build refuses to act on.
+	ErrUnsafeMetainfo = errors.New("unsafe metainfo")
+	// ErrNotRegularFile reports a path that is not a plain file.
+	ErrNotRegularFile = errors.New("not a regular file")
+)
+
+// Descriptor is a staged artifact and the metainfo that publishes it.
+type Descriptor struct {
+	// Name is the torrent name, which is also the file name in the staging
+	// directory that acts as the seeding data directory.
+	Name string
+	// Path is the absolute path of the staged file.
+	Path string
+	// SHA256 is the hex digest of the staged bytes.
+	SHA256 string
+	// Size is the staged file length in bytes.
+	Size int64
+	// InfoHash is the v1 info-hash of Metainfo, in lowercase hex.
+	InfoHash string
+	// Metainfo is the exact bencoded torrent file.
+	Metainfo []byte
+}
+
+// Dir is a staging directory. Every artifact written by got lives here so the
+// directory can be handed to the torrent client as its data directory.
+type Dir struct {
+	path string
+}
+
+// NewDir creates (or reuses) a staging directory with owner-only permissions.
+func NewDir(path string) (*Dir, error) {
+	if path == "" {
+		return nil, fmt.Errorf("staging directory path is empty")
+	}
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return nil, fmt.Errorf("create staging directory %s: %w", path, err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve staging directory %s: %w", path, err)
+	}
+	return &Dir{path: abs}, nil
+}
+
+// Path returns the absolute staging directory path.
+func (d *Dir) Path() string { return d.path }
+
+// Ingest copies bundlePath into the staging directory under name, hashes the
+// copied bytes, and builds the publishing metainfo from the copy.
+//
+// The copy is deliberate: it rejects non-regular sources (symlinks, devices,
+// FIFOs), and guarantees the hashed bytes and the seeded bytes are the same
+// file the torrent describes.
+func (d *Dir) Ingest(bundlePath, name string) (Descriptor, error) {
+	if err := ValidateName(name); err != nil {
+		return Descriptor{}, err
+	}
+	if strings.HasSuffix(name, ".part") {
+		return Descriptor{}, fmt.Errorf("%w: name %q collides with partial-download suffix", ErrUnsafeMetainfo, name)
+	}
+	if err := requireRegularFile(bundlePath); err != nil {
+		return Descriptor{}, err
+	}
+	dst := filepath.Join(d.path, name)
+	if err := fsx.CopyFile(bundlePath, dst, 0o600); err != nil {
+		return Descriptor{}, fmt.Errorf("stage bundle %s: %w", bundlePath, err)
+	}
+	digest, size, err := fsx.HashFile(dst)
+	if err != nil {
+		return Descriptor{}, fmt.Errorf("hash staged artifact: %w", err)
+	}
+	if size == 0 {
+		return Descriptor{}, fmt.Errorf("%w: staged artifact %s is empty", ErrUnsafeMetainfo, name)
+	}
+	if size > MaxArtifactBytes {
+		return Descriptor{}, fmt.Errorf("%w: artifact %s is %d bytes, limit is %d", ErrUnsafeMetainfo, name, size, MaxArtifactBytes)
+	}
+	miBytes, infoHash, err := buildMetainfo(dst)
+	if err != nil {
+		return Descriptor{}, err
+	}
+	return Descriptor{
+		Name:     name,
+		Path:     dst,
+		SHA256:   digest,
+		Size:     size,
+		InfoHash: infoHash,
+		Metainfo: miBytes,
+	}, nil
+}
+
+// requireRegularFile rejects symlinks, devices, FIFOs, and directories before
+// any bytes are read from a publisher-supplied path.
+func requireRegularFile(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("stat bundle %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s has mode %s", ErrNotRegularFile, path, info.Mode())
+	}
+	return nil
+}
+
+// buildMetainfo describes one regular file as a single-file v1 torrent.
+func buildMetainfo(path string) ([]byte, string, error) {
+	info := metainfo.Info{PieceLength: PieceLength}
+	if err := info.BuildFromFilePath(path); err != nil {
+		return nil, "", fmt.Errorf("build torrent info for %s: %w", path, err)
+	}
+	infoBytes, err := bencode.Marshal(info)
+	if err != nil {
+		return nil, "", fmt.Errorf("encode torrent info: %w", err)
+	}
+	mi := metainfo.MetaInfo{InfoBytes: infoBytes}
+	var buf bytes.Buffer
+	if err := mi.Write(&buf); err != nil {
+		return nil, "", fmt.Errorf("encode metainfo: %w", err)
+	}
+	if buf.Len() > MaxMetainfoBytes {
+		return nil, "", fmt.Errorf("%w: metainfo is %d bytes, limit is %d", ErrUnsafeMetainfo, buf.Len(), MaxMetainfoBytes)
+	}
+	return buf.Bytes(), mi.HashInfoBytes().HexString(), nil
+}
+
+// ValidateName rejects torrent names that could escape the data directory.
+func ValidateName(name string) error {
+	if name == "" {
+		return fmt.Errorf("%w: empty name", ErrUnsafeMetainfo)
+	}
+	if len(name) > MaxNameLength {
+		return fmt.Errorf("%w: name is %d bytes, limit is %d", ErrUnsafeMetainfo, len(name), MaxNameLength)
+	}
+	if name == "." || name == ".." {
+		return fmt.Errorf("%w: name %q is a directory reference", ErrUnsafeMetainfo, name)
+	}
+	if strings.ContainsAny(name, "/\\\x00") {
+		return fmt.Errorf("%w: name %q contains a path separator or NUL", ErrUnsafeMetainfo, name)
+	}
+	for _, c := range name {
+		if c < 0x20 || c == 0x7f {
+			return fmt.Errorf("%w: name %q contains a control character", ErrUnsafeMetainfo, name)
+		}
+	}
+	return nil
+}
+
+// Info is the validated view of a metainfo file.
+type Info struct {
+	Name     string
+	Length   int64
+	InfoHash string
+}
+
+// Parse strictly validates untrusted metainfo bytes and returns a printable
+// view of them. Only single-file, v1 torrents within the published bounds are
+// accepted.
+func Parse(data []byte) (Info, error) {
+	if len(data) == 0 {
+		return Info{}, fmt.Errorf("%w: metainfo is empty", ErrUnsafeMetainfo)
+	}
+	if len(data) > MaxMetainfoBytes {
+		return Info{}, fmt.Errorf("%w: metainfo is %d bytes, limit is %d", ErrUnsafeMetainfo, len(data), MaxMetainfoBytes)
+	}
+	mi, err := metainfo.Load(bytes.NewReader(data))
+	if err != nil {
+		return Info{}, fmt.Errorf("%w: decode metainfo: %v", ErrUnsafeMetainfo, err)
+	}
+	if len(mi.PieceLayers) > 0 {
+		return Info{}, fmt.Errorf("%w: hybrid or v2 torrents are not supported", ErrUnsafeMetainfo)
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return Info{}, fmt.Errorf("%w: decode torrent info: %v", ErrUnsafeMetainfo, err)
+	}
+	if len(info.Files) > 0 {
+		return Info{}, fmt.Errorf("%w: %d-file torrents are not supported", ErrUnsafeMetainfo, len(info.Files))
+	}
+	if err := ValidateName(info.Name); err != nil {
+		return Info{}, err
+	}
+	if info.Length <= 0 || info.Length > MaxArtifactBytes {
+		return Info{}, fmt.Errorf("%w: length %d is outside 1..%d", ErrUnsafeMetainfo, info.Length, MaxArtifactBytes)
+	}
+	if info.PieceLength < MinPieceLength || info.PieceLength > MaxPieceLength {
+		return Info{}, fmt.Errorf("%w: piece length %d is outside %d..%d", ErrUnsafeMetainfo, info.PieceLength, MinPieceLength, MaxPieceLength)
+	}
+	pieces := int((info.Length-1)/info.PieceLength+1) * 20
+	if len(info.Pieces) != pieces {
+		return Info{}, fmt.Errorf("%w: %d piece bytes, expected %d for %d bytes in %d-byte pieces",
+			ErrUnsafeMetainfo, len(info.Pieces), pieces, info.Length, info.PieceLength)
+	}
+	return Info{Name: info.Name, Length: info.Length, InfoHash: mi.HashInfoBytes().HexString()}, nil
+}

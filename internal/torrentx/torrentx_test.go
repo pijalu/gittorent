@@ -1,0 +1,175 @@
+package torrentx_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"got.local/got/internal/artifact"
+	"got.local/got/internal/fsx"
+	"got.local/got/internal/torrentx"
+)
+
+// stageAndSeed writes a bundle of the given size, stages it, and seeds it. The
+// seeder is closed when the test ends.
+func stageAndSeed(t *testing.T, ctx context.Context, root string, size int) (artifact.Descriptor, *torrentx.Seeder) {
+	t.Helper()
+	srcPath := filepath.Join(root, "repo.bundle")
+	data := make([]byte, size)
+	for i := range data {
+		data[i] = byte((i * 31) % 251)
+	}
+	if err := os.WriteFile(srcPath, data, 0o600); err != nil {
+		t.Fatalf("write source bundle: %v", err)
+	}
+	staging, err := artifact.NewDir(filepath.Join(root, "stage"))
+	if err != nil {
+		t.Fatalf("NewDir: %v", err)
+	}
+	desc, err := staging.Ingest(srcPath, "got-1.bundle")
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	seeder, err := torrentx.Seed(ctx, staging.Path(), "127.0.0.1:0", desc.Metainfo)
+	if err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+	t.Cleanup(seeder.Close)
+	return desc, seeder
+}
+
+// TestLoopbackSeedDownload is the M3 acceptance test: a real artifact is
+// staged, seeded by one client, and downloaded by a second client over a real
+// loopback BitTorrent connection. The downloaded bytes must hash identically.
+func TestLoopbackSeedDownload(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	// Several pieces, plus a ragged tail, so the piece layer is exercised.
+	desc, seeder := stageAndSeed(t, ctx, root, artifact.PieceLength*3+7919)
+	if got := seeder.InfoHash(); got != desc.InfoHash {
+		t.Fatalf("seeder info-hash = %s, want %s", got, desc.InfoHash)
+	}
+	downloadDir := filepath.Join(root, "download")
+	if err := os.MkdirAll(downloadDir, 0o700); err != nil {
+		t.Fatalf("create download dir: %v", err)
+	}
+	peers := seeder.Addrs()
+	if len(peers) == 0 {
+		t.Fatal("seeder reported no peers")
+	}
+	path, err := torrentx.Download(ctx, torrentx.DownloadSpec{
+		DataDir:    downloadDir,
+		Metainfo:   desc.Metainfo,
+		Peers:      peers,
+		WantSHA256: desc.SHA256,
+		Timeout:    60 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if path != filepath.Join(downloadDir, desc.Name) {
+		t.Fatalf("downloaded path = %q, want %q", path, filepath.Join(downloadDir, desc.Name))
+	}
+	got, gotSize, err := fsx.HashFile(path)
+	if err != nil {
+		t.Fatalf("hash download: %v", err)
+	}
+	if got != desc.SHA256 || gotSize != desc.Size {
+		t.Fatalf("downloaded %s/%d, want %s/%d", got, gotSize, desc.SHA256, desc.Size)
+	}
+	want, err := os.ReadFile(filepath.Join(root, "repo.bundle"))
+	if err != nil {
+		t.Fatalf("read source: %v", err)
+	}
+	downloaded, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read download: %v", err)
+	}
+	if string(downloaded) != string(want) {
+		t.Fatal("downloaded bytes differ from the staged bundle")
+	}
+}
+
+func TestDownloadRejectsWrongDigest(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	desc, seeder := stageAndSeed(t, ctx, root, artifact.PieceLength+17)
+	downloadDir := filepath.Join(root, "download")
+	if err := os.MkdirAll(downloadDir, 0o700); err != nil {
+		t.Fatalf("create download dir: %v", err)
+	}
+	want := make([]byte, 32)
+	for i := range want {
+		want[i] = 0xab
+	}
+	_, err := torrentx.Download(ctx, torrentx.DownloadSpec{
+		DataDir:    downloadDir,
+		Metainfo:   desc.Metainfo,
+		Peers:      seeder.Addrs(),
+		WantSHA256: formatHex(want),
+		Timeout:    60 * time.Second,
+	})
+	if !errors.Is(err, torrentx.ErrArtifactMismatch) {
+		t.Fatalf("Download error = %v, want ErrArtifactMismatch", err)
+	}
+}
+
+func TestDownloadRejectsHostileMetainfo(t *testing.T) {
+	dir := t.TempDir()
+	_, err := torrentx.Download(context.Background(), torrentx.DownloadSpec{
+		DataDir:  dir,
+		Metainfo: []byte("garbage"),
+		Peers:    []string{"127.0.0.1:1"},
+	})
+	if !errors.Is(err, artifact.ErrUnsafeMetainfo) {
+		t.Fatalf("Download error = %v, want ErrUnsafeMetainfo", err)
+	}
+}
+
+func TestDownloadRequiresPeers(t *testing.T) {
+	root := t.TempDir()
+	srcPath := filepath.Join(root, "repo.bundle")
+	if err := os.WriteFile(srcPath, make([]byte, 4096), 0o600); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	staging, err := artifact.NewDir(filepath.Join(root, "stage"))
+	if err != nil {
+		t.Fatalf("NewDir: %v", err)
+	}
+	desc, err := staging.Ingest(srcPath, "got-1.bundle")
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	if _, err := torrentx.Download(context.Background(), torrentx.DownloadSpec{
+		DataDir:  filepath.Join(root, "download"),
+		Metainfo: desc.Metainfo,
+	}); err == nil {
+		t.Fatal("Download accepted an empty peer list")
+	}
+}
+
+func TestPeerAddrRejectsNonLoopback(t *testing.T) {
+	for _, addr := range []string{"1.2.3.4:6881", "example.com:6881", "127.0.0.1", "127.0.0.1:0"} {
+		if _, err := torrentx.PeerAddr(addr); err == nil {
+			t.Fatalf("PeerAddr accepted %q", addr)
+		}
+	}
+	if got, err := torrentx.PeerAddr("127.0.0.1:6881"); err != nil || got != "127.0.0.1:6881" {
+		t.Fatalf("PeerAddr(loopback) = %q, %v", got, err)
+	}
+}
+
+func formatHex(b []byte) string {
+	const hexdigits = "0123456789abcdef"
+	out := make([]byte, 0, len(b)*2)
+	for _, c := range b {
+		out = append(out, hexdigits[c>>4], hexdigits[c&0x0f])
+	}
+	return string(out)
+}

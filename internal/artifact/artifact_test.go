@@ -1,0 +1,221 @@
+package artifact_test
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/anacrolix/torrent/bencode"
+	"github.com/anacrolix/torrent/metainfo"
+
+	"got.local/got/internal/artifact"
+	"got.local/got/internal/fsx"
+)
+
+func writeFile(t *testing.T, path string, size int) string {
+	t.Helper()
+	data := make([]byte, size)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+	return path
+}
+
+// stageFixture creates a staging directory plus a source bundle of the given
+// size and returns both.
+func stageFixture(t *testing.T, size int) (*artifact.Dir, string) {
+	t.Helper()
+	root := t.TempDir()
+	src := writeFile(t, filepath.Join(root, "repo.bundle"), size)
+	dir, err := artifact.NewDir(filepath.Join(root, "staging"))
+	if err != nil {
+		t.Fatalf("NewDir: %v", err)
+	}
+	return dir, src
+}
+
+func TestIngestProducesParseableMetainfo(t *testing.T) {
+	dir, src := stageFixture(t, artifact.PieceLength*2+1234)
+	desc, err := dir.Ingest(src, "got-1.bundle")
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	wantDigest, wantSize, err := fsx.HashFile(src)
+	if err != nil {
+		t.Fatalf("HashFile source: %v", err)
+	}
+	if desc.SHA256 != wantDigest || desc.Size != wantSize {
+		t.Fatalf("descriptor digest/size = %s/%d, want %s/%d", desc.SHA256, desc.Size, wantDigest, wantSize)
+	}
+	if desc.Name != "got-1.bundle" {
+		t.Fatalf("descriptor name = %q", desc.Name)
+	}
+	if filepath.Dir(desc.Path) != dir.Path() {
+		t.Fatalf("staged path %q is not inside staging dir %q", desc.Path, dir.Path())
+	}
+	if raw, err := hex.DecodeString(desc.InfoHash); err != nil || len(raw) != 20 {
+		t.Fatalf("info-hash %q is not a 20-byte hex string: %v", desc.InfoHash, err)
+	}
+	info, err := artifact.Parse(desc.Metainfo)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if info.Name != desc.Name || info.Length != desc.Size || info.InfoHash != desc.InfoHash {
+		t.Fatalf("parsed info = %+v, want name %q length %d infohash %q", info, desc.Name, desc.Size, desc.InfoHash)
+	}
+}
+
+func TestIngestIsDeterministic(t *testing.T) {
+	dir, src := stageFixture(t, 8192)
+	first, err := dir.Ingest(src, "got-1.bundle")
+	if err != nil {
+		t.Fatalf("Ingest first: %v", err)
+	}
+	second, err := dir.Ingest(src, "got-1-copy.bundle")
+	if err != nil {
+		t.Fatalf("Ingest second: %v", err)
+	}
+	if first.SHA256 != second.SHA256 {
+		t.Fatalf("second ingest digest = %s, want %s", second.SHA256, first.SHA256)
+	}
+}
+
+func TestIngestRejectsSymlink(t *testing.T) {
+	root := t.TempDir()
+	target := writeFile(t, filepath.Join(root, "real.bundle"), 4096)
+	link := filepath.Join(root, "link.bundle")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	dir, err := artifact.NewDir(filepath.Join(root, "staging"))
+	if err != nil {
+		t.Fatalf("NewDir: %v", err)
+	}
+	if _, err := dir.Ingest(link, "got-1.bundle"); err == nil {
+		t.Fatal("Ingest accepted a symlink source")
+	} else if !errors.Is(err, artifact.ErrNotRegularFile) {
+		t.Fatalf("Ingest error = %v, want ErrNotRegularFile", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir.Path(), "got-1.bundle")); err == nil {
+		t.Fatal("Ingest left an artifact behind after rejecting a symlink")
+	}
+}
+
+func TestIngestRejectsUnsafeNames(t *testing.T) {
+	root := t.TempDir()
+	src := writeFile(t, filepath.Join(root, "repo.bundle"), 1024)
+	dir, err := artifact.NewDir(filepath.Join(root, "staging"))
+	if err != nil {
+		t.Fatalf("NewDir: %v", err)
+	}
+	for _, name := range []string{"", ".", "..", "../escape.bundle", "sub/dir.bundle", "a\\b", "bad\x00name", "got-1.bundle.part"} {
+		if _, err := dir.Ingest(src, name); err == nil {
+			t.Fatalf("Ingest accepted unsafe name %q", name)
+		}
+	}
+}
+
+// metainfoBytes builds raw metainfo from an info dictionary so hostile shapes
+// can be tested directly.
+func metainfoBytes(t *testing.T, info metainfo.Info) []byte {
+	t.Helper()
+	infoBytes, err := bencode.Marshal(info)
+	if err != nil {
+		t.Fatalf("bencode info: %v", err)
+	}
+	var buf bytes.Buffer
+	mi := metainfo.MetaInfo{InfoBytes: infoBytes}
+	if err := mi.Write(&buf); err != nil {
+		t.Fatalf("write metainfo: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func piecesFor(length, pieceLength int64) []byte {
+	n := int((length-1)/pieceLength+1) * 20
+	return make([]byte, n)
+}
+
+func TestParseRejectsHostileMetainfo(t *testing.T) {
+	const pieceLength = 262144
+	valid := metainfo.Info{
+		Name:        "got-1.bundle",
+		Length:      4096,
+		PieceLength: pieceLength,
+		Pieces:      piecesFor(4096, pieceLength),
+	}
+	if _, err := artifact.Parse(metainfoBytes(t, valid)); err != nil {
+		t.Fatalf("Parse rejected the baseline metainfo: %v", err)
+	}
+
+	traversal := valid
+	traversal.Name = "../../etc/passwd"
+	absolute := valid
+	absolute.Name = "/etc/passwd"
+	parent := valid
+	parent.Name = ".."
+	control := valid
+	control.Name = "bad\x01name"
+	shortPieces := valid
+	shortPieces.Length = 4096 + pieceLength
+	badPieceLength := valid
+	badPieceLength.PieceLength = 1024
+	emptyFile := valid
+	emptyFile.Length = 0
+	multiFile := metainfo.Info{
+		Name:        "dir",
+		PieceLength: pieceLength,
+		Pieces:      piecesFor(4096, pieceLength),
+		Files:       []metainfo.FileInfo{{Length: 4096, Path: []string{"got-1.bundle"}}},
+	}
+
+	cases := map[string][]byte{
+		"traversal":      metainfoBytes(t, traversal),
+		"absolute":       metainfoBytes(t, absolute),
+		"parent":         metainfoBytes(t, parent),
+		"control char":   metainfoBytes(t, control),
+		"wrong pieces":   metainfoBytes(t, shortPieces),
+		"tiny piece len": metainfoBytes(t, badPieceLength),
+		"empty file":     metainfoBytes(t, emptyFile),
+		"multi file":     metainfoBytes(t, multiFile),
+		"empty":          nil,
+		"garbage":        []byte("not bencode at all"),
+		"oversized":      make([]byte, artifact.MaxMetainfoBytes+1),
+	}
+	for name, data := range cases {
+		if _, err := artifact.Parse(data); err == nil {
+			t.Fatalf("Parse accepted hostile metainfo %q", name)
+		} else if !errors.Is(err, artifact.ErrUnsafeMetainfo) {
+			t.Fatalf("Parse(%q) error = %v, want ErrUnsafeMetainfo", name, err)
+		}
+	}
+}
+
+func TestParseRejectsV2Hybrid(t *testing.T) {
+	const pieceLength = 262144
+	infoBytes, err := bencode.Marshal(metainfo.Info{
+		Name:        "got-1.bundle",
+		Length:      4096,
+		PieceLength: pieceLength,
+		Pieces:      piecesFor(4096, pieceLength),
+	})
+	if err != nil {
+		t.Fatalf("bencode: %v", err)
+	}
+	data, err := bencode.Marshal(map[string]any{
+		"info":         bencode.Bytes(infoBytes),
+		"piece layers": map[string]string{"abc": "def"},
+	})
+	if err != nil {
+		t.Fatalf("bencode metainfo: %v", err)
+	}
+	if _, err := artifact.Parse(data); err == nil {
+		t.Fatal("Parse accepted a v2/hybrid metainfo")
+	}
+}
