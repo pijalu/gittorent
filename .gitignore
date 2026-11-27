@@ -1,0 +1,22 @@
+# build output
+/bin/
+/dist/
+
+# research evidence: keep sources + PoC binaries + work dirs out of history
+research/sources/
+research/poc/work/
+research/poc/bin/
+
+# local artifacts
+*.torrent
+*.bundle
+/tmp/
+.cache/
+
+# agent/tool state
+.goa/
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/

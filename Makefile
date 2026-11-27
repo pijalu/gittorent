@@ -1,0 +1,31 @@
+GO ?= go
+BIN := bin
+
+.PHONY: all build test check vet lint e2e clean
+
+all: check
+
+build:
+	@mkdir -p $(BIN)
+	$(GO) build -o $(BIN)/got ./cmd/got
+	$(GO) build -o $(BIN)/git-remote-got ./cmd/git-remote-got
+
+test:
+	$(GO) test ./... -count=1
+
+vet:
+	$(GO) vet ./...
+
+lint:
+	staticcheck ./...
+	gocognit -over 20 ./...
+	gocyclo -over 15 ./...
+
+check: vet lint test
+
+# end-to-end tests drive real git + loopback torrents; they are tagged e2e.
+e2e:
+	$(GO) test -tags e2e ./... -count=1 -run 'E2E' -v
+
+clean:
+	rm -rf $(BIN)

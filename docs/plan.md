@@ -1,0 +1,147 @@
+# `got` — implementation plan
+
+**Source spec:** [`docs/feasibility.md`](feasibility.md) (research date 2026-11-27)
+**Plan date:** 2026-11-27
+**Target:** vertical-slice MVP (spec §8) then first usable release (§8) — public, read-only Git replication.
+
+---
+
+## 1. Spec review
+
+### 1.1 Accepted as-is
+
+| Spec claim | Plan response |
+|---|---|
+| Canonical Git owns Git semantics; `got` shells out to `git` | `internal/gitx` wraps `os/exec` with argument arrays, no shell, documented minimum version. |
+| Bundles are the primary artifact (bare export has empty-`refs/` edge cases) | MVP publishes single-file Git bundles only. Bare export/dumb-HTTP gateway deferred (§8 "Later"). |
+| Stable repository identity = Ed25519 public key; snapshots are immutable and signed | `internal/identity` (key gen/load), `internal/snapshot` (canonical JSON + Ed25519 signature). |
+| Torrent info-hashes are immutable; mutable pointer is BEP-44/46 | `internal/pointer` exposes a `Resolver` interface: `file`, `http`, `dht` implementations. MVP ships `file` (+`http`); `dht` lands behind the same interface so all tests stay deterministic. |
+| Never torrent the live `.git` directory | Export stage builds bundles from an explicit ref allowlist into a staging dir; safety test proves secrets/hooks/reflogs/unreachable objects/unreachable refs are absent. |
+| Remote helper bridges to local `git upload-pack` on a verified mirror | `cmd/git-remote-got` implements `capabilities`/`option`/`connect git-upload-pack`; `git push` fails with an explicit read-only error. |
+| Rollback / equal-sequence conflicts are High severity | State file stores highest verified sequence + snapshot digest; equal sequence with different digest and lower sequence are fatal. |
+
+### 1.2 Gaps found — decisions taken
+
+1. **Snapshot schema is illustrative, not normative.** Spec §5.2 says "must also define canonical encoding, signature bytes, previous snapshot references, extension versioning" without specifying them.
+   → Plan fixes them (see §3.2). Signature covers a domain-separated canonical byte string; `signature` is excluded from its own input.
+2. **Repository ID encoding unspecified** (`<base32-repository-public-key>` is prose only).
+   → `got1` + lowercase base32 (RFC 4648, no padding) of the raw 32-byte Ed25519 public key → 56 chars. Version prefix allows a future multihash form.
+3. **No acceptance test defines "delta correctness" for the MVP** while §8 allows full bundles only.
+   → MVP publishes full base bundles; delta roles are parsed and honoured but not emitted. Delta emission is milestone M8 (first usable release) and gated on test 7 in §9.
+4. **`anacrolix/torrent` `v1.63.0` transitive pin.** `research/poc` needed `GOWORK=off` and a `replace` to research sources. Production must use the released tag with the pseudo-versioned `anacrolix/dht/v2` it declares — verified: `go get github.com/anacrolix/torrent@v1.63.0` resolves and builds on go1.27.4.
+5. **PoC helper detour.** `research/poc` re-serves a bare export over `upload-pack` and reads descriptors from an unsigned local JSON file. Production differs: verified persistent bare **mirror** in cache, signed snapshot, strict verification order. PoC stays as research provenance only.
+6. **Symlink handling.** `metainfo.Info.BuildFromFilePath` follows symlinks. Plan hashes a single regular file after `os.Lstat`, and the export stage rejects any non-regular file in the bundle list.
+7. **Helper stdin discipline.** After `connect git-upload-pack` the helper must hand the *unread remainder* of stdin to the child (buffered bytes first, then the raw fd). Implemented explicitly and covered by an e2e clone test that installs the real helper on `PATH`.
+8. **Publisher key location.** Keys must not be exported. Stored at `<git-dir>/got/keys/repository.ed25519` with `0600`, alongside publisher state — inside the live `.git` but never part of an artifact (bundles only contain refs/objects).
+
+### 1.3 Residual risks carried into implementation
+
+- Public DHT / NAT / third-party-client interoperability remains unproven (spec §1 confidence boundary). MVP tests are loopback-deterministic; DHT tests are milestone M7 and must be gated as such.
+- Public torrents leak peer IPs and provide no access control (spec §7 High). Documented in README; no mitigation in MVP.
+- `got` name collides with Game of Trees (spec §7 Medium). `git-remote-got` is the unique helper name; install path never overwrites an existing `got`.
+
+---
+
+## 2. Architecture
+
+```
+cmd/got/                 CLI: install, serve/publish, clone, resolve (ls-remote)
+cmd/git-remote-got/      Git remote helper (capabilities/option/connect)
+internal/gitx/           git exec wrappers: rev-parse, refs, bundle create/verify,
+                         fetch-from-bundle, fsck, upload-pack
+internal/identity/       Ed25519 key gen/load, repo ID encode/decode
+internal/snapshot/       schema v1, canonical marshal, sign/verify, ref/artifact validation
+internal/artifact/       staging dir, bundle hashing, torrent metainfo creation
+internal/torrentx/       anacrolix client config (seed/download), info-hash, peer add
+internal/pointer/        Resolver interface + file/http implementations (dht in M7)
+internal/state/          publisher state + client cache state (sequence, digests, artifacts)
+internal/publish/        export → bundle → verify → metainfo → sign → seed → pointer
+internal/fetch/          resolve → verify → download → verify → apply to mirror
+internal/helper/         remote-helper protocol loop (transport-independent, testable)
+```
+
+Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → `{gitx,snapshot,artifact,torrentx,pointer,state,identity}`. No package imports `cmd`.
+
+## 3. Contracts
+
+### 3.1 Trust verification order (fetch, authoritative)
+
+1. Snapshot signature against repository public key (Ed25519, domain-separated).
+2. `repository` field matches the requested ID; `format` known.
+3. Sequence monotonicity vs cached highest valid sequence; equal sequence ⇒ digest must match, else fatal.
+4. Per artifact: info-hash matches snapshot, `sha256` + `size` match downloaded bytes.
+5. `git bundle verify` + `git fsck --strict` on the resulting mirror; applied refs must equal the signed `refs` map exactly.
+6. Only then serve `upload-pack` to Git.
+
+### 3.2 Snapshot v1 (normative for this repo)
+
+```json
+{
+  "format": 1,
+  "repository": "got1<base32>",
+  "sequence": 1,
+  "objectFormat": "sha1",
+  "head": {"ref": "refs/heads/main", "oid": "<40 hex>"},
+  "refs": {"refs/heads/main": "<40 hex>"},
+  "artifacts": [
+    {"kind": "git-bundle", "role": "base", "infoHash": "<40 hex>",
+     "sha256": "<64 hex>", "size": 1234, "creationToken": 1}
+  ],
+  "previous": null,
+  "upstream": null,
+  "publishedAt": "2026-11-27T00:00:00Z",
+  "extensions": {},
+  "signature": "<base64 ed25519>"
+}
+```
+
+- Canonical input = `json.Marshal` of the struct with `signature` set to `""`, prefixed with `got/snapshot/v1\x00`. `encoding/json` sorts map keys; no floats, no HTML escaping, no trailing whitespace.
+- Signature is Ed25519 over that byte string with the repository private key.
+- `publishedAt` is informational; freshness is `sequence` only.
+- `previous` = lowercase hex SHA-256 of the previous snapshot's canonical bytes (chain for audit), `null` for the first.
+- Unknown `format` or non-empty unknown top-level keys ⇒ reject (extension data must live under `extensions`).
+
+### 3.3 Cache and publisher layouts
+
+```
+<cache>/repos/<repoID>/state.json            # highest verified sequence + snapshot digest
+<cache>/repos/<repoID>/snapshots/<seq>.json  # last valid descriptor per sequence
+<cache>/repos/<repoID>/artifacts/<infohash>/ # downloaded bundles (data dir)
+<cache>/repos/<repoID>/mirror.git            # verified bare mirror used by upload-pack
+<git-dir>/got/keys/repository.ed25519        # 0600, never exported
+<git-dir>/got/state.json                     # publisher sequence, artifacts, ref snapshot
+<git-dir>/got/staging/<seq>/                 # immutable artifacts for this publish run
+```
+
+`GOT_CACHE` overrides `<cache>` (`$XDG_CACHE_HOME/got` default).
+
+## 4. Milestones
+
+Each milestone is done only when its tests run green against real binaries (`git`, loopback torrents).
+
+| # | Milestone | Deliverable | Acceptance |
+|---|---|---|---|
+| M0 | Scaffold | `go.mod`, package skeleton, `Makefile`, `AGENTS.md`, git history | `make check` green |
+| M1 | Identity + snapshot | key gen/load, repo ID, canonical marshal, sign/verify | unit: round-trip, tamper/omission/wrong-key/unknown-format rejection, canonical determinism |
+| M2 | gitx | rev-parse/bare detect, ref allowlist + `check-ref-format`, bundle create/verify, fetch-from-bundle, ref reconciliation | unit against throwaway repos; secret/hook/unreachable-object exclusion test |
+| M3 | artifact + torrentx | staging, sha256, v1 metainfo, seed/download with explicit peers | loopback transfer, sha256 equality, symlink rejection |
+| M4 | publish | `got serve/publish`: export→bundle→verify→metainfo→sign→seed→pointer file | two consecutive publishes: distinct info-hashes, sequence increments, monotonic refs |
+| M5 | helper + clone | `git-remote-got`, `got clone`, fetch service | e2e: `git clone got::<id>`, `ls-remote`, `fetch`, `pull --ff-only` against real `git`; `fsck --strict` |
+| M6 | updates + hardening | snapshot updates, replay conflict rejection, read-only push error, interrupted-publication safety | e2e update test; rollback/conflict tests; hostile-input tests (traversal, corrupt pack, oversized metainfo) |
+| M7 | DHT pointer | BEP-44/46 publish/resolve via `anacrolix/dht`, hourly republication, offline cache | two-node local DHT resolve; fallback to cached descriptor when DHT empty |
+| M8 | Deltas (release) | prerequisite-based delta bundles, checkpoints | delta catch-up + missing-prerequisite backfill |
+| M9 | Docs/release | README, security notes, unsupported-feature errors, `got install` | manual smoke + `make check` |
+
+MVP = M0–M6. DHT (M7) is required for the product claim but is not on the deterministic test path; it is implemented behind `pointer.Resolver` so M0–M6 never depend on it.
+
+## 5. Test strategy
+
+- **Real binaries:** every test that claims Git compatibility runs canonical `git`; no mocks of Git.
+- **Deterministic network:** torrents over loopback with `NoDHT`, trackers/PEX/uTP disabled, explicit peers (the PoC's proven configuration). DHT tests are separate and tagged.
+- **Security tests are first-class:** secret exclusion, rollback, forged signature, path traversal in torrent metadata, symlink rejection, corrupt pack, oversized metainfo.
+- **Helper e2e:** build `got` + `git-remote-got` into `t.TempDir()/bin`, prepend to `PATH`, run real `git clone/fetch/pull`.
+- **No weakening:** a test that cannot run (missing binary, no network) is skipped explicitly with `t.Skip` and a reason, never silently passed.
+
+## 6. Out of scope (MVP)
+
+`git push` (explicit error), private repositories, shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents, bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release").

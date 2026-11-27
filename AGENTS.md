@@ -1,0 +1,65 @@
+# AGENTS.md
+
+Project: **`got` — Git Over Torrent**. Signed, immutable snapshot distribution for public read-only Git repositories.
+Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evidence-backed spec) and [`docs/plan.md`](docs/plan.md) (normative decisions, milestones, contracts).
+
+## Ground rules
+
+- **Canonical Git owns Git semantics.** Never reimplement object/pack logic. Shell out to `git` via `internal/gitx` with argument arrays — never a shell string, never `go-git` in the critical path.
+- **Never publish a live `.git` directory.** Only bundles built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
+- **Immutability first.** Artifacts are immutable single-file Git bundles; the only mutable thing is the signed snapshot pointer. Freshness is `sequence`, never timestamps.
+- **Verify before use, in this order:** signature → repository/format → sequence monotonicity → artifact info-hash + sha256/size → `git bundle verify`/`git fsck --strict` → applied refs equal the signed refs map.
+- **Public, read-only.** `git push` fails with a clear message. No access-control claims.
+- **Refuse unsupported inputs loudly:** SHA-256 repos, shallow/partial repositories, alternates, symlinks in artifacts, LFS payload expectations, oversized metainfo.
+
+## Layout
+
+```
+cmd/got/                CLI (install, publish/serve, clone, resolve)
+cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
+internal/gitx/          git exec wrappers (rev-parse, refs, bundle, fetch, fsck, upload-pack)
+internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
+internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
+internal/artifact/      staging, sha256, v1 torrent metainfo creation
+internal/torrentx/      anacrolix/torrent client config, seeding, downloading
+internal/pointer/       pointer Resolver interface: file, http, (dht)
+internal/state/         publisher state (<git-dir>/got) + client cache state
+internal/publish/       export → bundle → verify → metainfo → sign → seed → pointer
+internal/fetch/         resolve → verify → download → verify → mirror → upload-pack
+internal/helper/        remote-helper protocol loop
+```
+
+Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → shared packages. No package imports `cmd`.
+
+## Commands
+
+```sh
+make build       # build ./bin/got and ./bin/git-remote-got
+make test        # go test ./... -count=1
+make check       # vet + staticcheck + gocognit/gocyclo + tests (must be green before commit)
+make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents)
+```
+
+Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`.
+
+## Testing rules
+
+- Tests that claim Git/torrent compatibility must run the real `git` binary and real loopback torrent transfers. No mocks of Git, no fake object stores.
+- Network determinism: loopback only, `NoDHT`, trackers/PEX/uTP disabled, explicit peers. DHT tests are separate, explicitly skipped when the environment cannot support them (`t.Skip` with a reason — never a silent pass).
+- Every security finding in spec §7 gets a test: secret exclusion, rollback/equal-sequence conflict, forged/altered signature, torrent path traversal, symlink rejection, corrupt pack, oversized metainfo, unsupported inputs.
+- Never weaken, skip, or hard-code a test to make it pass. A passing test that does not exercise the bug is not verification.
+- Prefer table-driven unit tests for pure logic (snapshot canonicalization, ref selection, validation) and one honest end-to-end test per user-visible capability.
+
+## Code conventions
+
+- Errors: wrap with `fmt.Errorf("...: %w", err)`, lowercase, no trailing punctuation. User-facing failures include the next action.
+- No global mutable state; pass `context.Context` and an explicit logger/callback for progress output.
+- Keep functions small; `gocognit` threshold 20, `gocyclo` 15 (`make check` enforces).
+- All filesystem writes: `os.OpenFile` with `0600`/`0700` for keys, atomic rename for state files.
+- Never log private keys or full descriptors containing peer addresses at info level.
+
+## Repository hygiene
+
+- `research/` holds feasibility evidence (`sources/`, `poc/`, `work/`). `research/sources/` and `research/poc/work|bin/` are **git-ignored** (92 MB / large binaries). `research/poc/*.go` + `go.mod` are tracked as provenance; do not "fix up" the PoC — it is a snapshot of a completed experiment.
+- Commits: imperative subject ≤ 72 chars, body explains *why*, one logical change per commit. Reference `docs/plan.md` milestone (e.g. `M3`) when implementing planned work.
+- Update `docs/plan.md` when a normative decision changes (schema, verification order, layout). Spec (`docs/feasibility.md`) is research output — do not rewrite it; supersede it in the plan.
