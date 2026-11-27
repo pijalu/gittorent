@@ -7,9 +7,10 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 
 - **Canonical Git owns Git semantics.** Never reimplement object/pack logic. Shell out to `git` via `internal/gitx` with argument arrays — never a shell string, never `go-git` in the critical path.
 - **Never publish a live `.git` directory.** Only bundles built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
-- **Immutability first.** Artifacts are immutable single-file Git bundles; the only mutable thing is the signed snapshot pointer. Freshness is `sequence`, never timestamps.
+- **Immutability first.** Artifacts are immutable single-file Git bundles and the signed snapshot is published as its own immutable torrent; the only mutable thing is the pointer. Freshness is `sequence`, never timestamps.
 - **Verify before use, in this order:** signature → repository/format → sequence monotonicity → artifact info-hash + sha256/size → `git bundle verify`/`git fsck --strict` → applied refs equal the signed refs map.
 - **Public, read-only.** `git push` fails with a clear message. No access-control claims.
+- **A locator is a hint.** A pointer or a magnet link only says *where* bytes are; the signature and the signed digests say *what* they are. Magnet v1 (plan.md §3.2c) must never be allowed to weaken that: reject unknown/unsupported URI parameters loudly instead of ignoring them.
 - **Refuse unsupported inputs loudly:** SHA-256 repos, shallow/partial repositories, alternates, symlinks in artifacts, LFS payload expectations, oversized metainfo.
 
 ## Layout
@@ -23,6 +24,7 @@ internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
 internal/artifact/      staging, sha256, v1 torrent metainfo creation
 internal/torrentx/      anacrolix/torrent client config, seeding, downloading
 internal/pointer/       pointer Resolver interface: file, http, (dht)
+internal/magnet/        magnet v1 link parse/encode + BEP-9 resolver (fetch.Source)
 internal/state/         publisher state (<git-dir>/got) + client cache state
 internal/version/       build version (linker stamp → module version → devel)
 internal/publish/       export → bundle → verify → metainfo → sign → seed → pointer

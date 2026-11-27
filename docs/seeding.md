@@ -7,7 +7,7 @@ to hit. For cloning on the consumer side see [`../README.md`](../README.md#clone
 for the normative protocol decisions see [`plan.md`](plan.md).
 
 Every command below was run against a real repository and its output is pasted verbatim from
-that run (`got v0.1.2`, git 2.56.1, go1.27.4, macOS arm64). The demo repository was created at
+that run (git 2.56.1, go1.27.4, macOS arm64). The demo repository was created at
 `/tmp/got-demo2/demo` with a pointer at `/tmp/got-demo2/pointer.json`; substitute your own
 paths. Commands appear exactly as executed, so `/tmp/...` paths show up in both command and
 output.
@@ -16,13 +16,14 @@ output.
 
 ## 1. What a publication is
 
-One publication produces four things, in this order:
+One publication produces five things, in this order:
 
 | Object | Mutable? | What it is |
 | --- | --- | --- |
 | **bundle** | no | A single-file `git bundle` of `refs/heads/*` + `refs/tags/*`, built in a staging dir. |
-| **torrent** | no | v1 metainfo for that bundle; its info-hash never changes. |
+| **bundle torrent** | no | v1 metainfo for that bundle; its info-hash never changes. |
 | **snapshot** | no | Signed JSON: repository ID, sequence, refs map, artifact info-hash + sha256 + size. |
+| **snapshot torrent** | no | v1 metainfo for the snapshot **file itself**, named `<repositoryID>.<sequence>.snapshot.json`. Its info-hash is what a magnet link carries. |
 | **pointer** | **yes** | Names the newest snapshot plus the peers currently seeding it. |
 
 Freshness is the snapshot **sequence**, never a timestamp. Every publish that finds a new
@@ -35,8 +36,12 @@ publish` and `got serve` stay in the foreground until you press ctrl-c.
 ## 2. Before you start
 
 ```sh
-go version    # go1.27.4
-git --version # git version 2.56.1
+go version && git --version
+```
+
+```
+go version go1.27.4 darwin/arm64
+git version 2.56.1
 ```
 
 `got` requires Go ≥ 1.27 (`go.mod`) and git ≥ 2.40 (`internal/gitx.MinVersion`). Install both
@@ -76,22 +81,24 @@ got: git clone got::/tmp/got-demo/p3.json: exit status 128
 ```
 
 So today a publication is consumable **on the publishing machine only** (or anywhere the same
-files are visible at the same paths). Cross-machine swarms need milestone M7 (BEP-44/46 DHT
-pointer + non-loopback dialing); see [`plan.md`](plan.md) §milestones. Do not announce a
-public swarm that this build cannot serve.
+files are visible at the same paths). A magnet link carries the same limit: its `x.pe` hints are
+validated by the same rule, so sharing the link off-host fails until the build can dial more than
+loopback. Cross-machine swarms need milestone M7 (BEP-44/46 DHT pointer + non-loopback dialing);
+see [`plan.md`](plan.md) §milestones. Do not announce a public swarm that this build cannot
+serve.
 
 ---
 
 ## 3. One-time: create the repository identity
 
 ```sh
-cd /tmp/got-demo/demo
-got init --repo .
+cd /tmp/got-demo2
+got init --repo demo
 ```
 
 ```
-repository got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa
-key /private/tmp/got-demo/demo/.git/got/keys/repository.ed25519
+repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
+key /private/tmp/got-demo2/demo/.git/got/keys/repository.ed25519
 ```
 
 The repository ID is `got1` + lowercase base32 (no padding) of the raw 32-byte Ed25519 public
@@ -102,12 +109,12 @@ the key up like any other signing key; never commit it.
 `got init` is idempotent-safe. Publishing without a key fails instead of minting one silently:
 
 ```sh
-cd /tmp/nokey
+cd /tmp/nokey/nokey
 got publish --repo . --pointer /tmp/nokey.json
 ```
 
 ```
-got: repository is not initialised for publishing: no signing key at /private/tmp/nokey/.git/got/keys/repository.ed25519
+got: repository is not initialised for publishing: no signing key at /private/tmp/nokey/nokey/.git/got/keys/repository.ed25519
 ```
 
 ---
@@ -122,11 +129,12 @@ got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1
 Output pasted verbatim:
 
 ```
-repository got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa
+repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
 sequence 1
-infohash c38d7244c528f5d97f9461bc3918f21187e86978
+infohash aeb901c4ae2a68cd8b6b32929de35411fcb3b7cd
+magnet magnet:?xt=urn:btih:6a344437ccb7b88e42538d390e2cc9900fbffaf0&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json&xl=803&x.pe=127.0.0.1:56016
 pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:54802]
+seeders [127.0.0.1:56016]
 serving; press ctrl-c to stop
 ```
 
@@ -135,6 +143,9 @@ Reading it:
 - `sequence 1` — first publication of this repository. Consumers reject anything that does not
   move the sequence forward.
 - `infohash` — the torrent info-hash of the bundle artifact. Immutable; sequence 2 gets a new one.
+- `magnet` — a link that carries everything a consumer needs: the snapshot torrent's own
+  info-hash (`xt`), the file name (`dn`), its length (`xl`), and this process's address
+  (`x.pe`). See §8 for why that is enough.
 - `pointer` — where the mutable pointer was written. Omit `--pointer` to use
   `<git-dir>/got/pointer.json`.
 - `seeders` — the address(es) this process is seeding on. Recorded in the pointer so consumers
@@ -158,7 +169,9 @@ Usage:
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
               [--listen ADDR]
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
+  got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
+  got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
   got version                                     print the build version
 ```
 
@@ -180,25 +193,39 @@ two publications the tree is:
 .git/got/snapshots
 .git/got/snapshots/1.json
 .git/got/snapshots/2.json
+.git/got/snapshots/3.json
 .git/got/staging
 .git/got/staging/1
 .git/got/staging/1/.torrent.db
 .git/got/staging/1/got-1.bundle
 .git/got/staging/1/got-1.bundle.torrent
+.git/got/staging/1/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json
+.git/got/staging/1/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json.torrent
 .git/got/staging/2
 .git/got/staging/2/.torrent.db
 .git/got/staging/2/got-2.bundle
 .git/got/staging/2/got-2.bundle.torrent
+.git/got/staging/2/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.2.snapshot.json
+.git/got/staging/2/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.2.snapshot.json.torrent
+.git/got/staging/3
+.git/got/staging/3/.torrent.db
+.git/got/staging/3/.torrent.db-shm
+.git/got/staging/3/.torrent.db-wal
+.git/got/staging/3/got-3.bundle
+.git/got/staging/3/got-3.bundle.torrent
+.git/got/staging/3/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json
+.git/got/staging/3/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json.torrent
 .git/got/state.json
 ```
 
 - `keys/` — the Ed25519 repository key (mode 0600). Back it up; never commit it.
 - `snapshots/<sequence>.json` — the signed snapshot of each publication. Immutable.
-- `staging/<sequence>/` — the bundle, its metainfo, and the torrent client's data dir.
+- `staging/<sequence>/` — the bundle, its metainfo, the snapshot document, the snapshot's
+  metainfo, and the torrent client's data dir.
 - `state.json` — the publisher's highest published sequence and digests. Do not hand-edit.
 
-These files are *not* published as a directory: only the bundle inside `staging/<sequence>/`
-is turned into a torrent.
+These files are *not* published as a directory: only the bundle and the snapshot document
+inside `staging/<sequence>/` become torrents.
 
 ---
 
@@ -214,17 +241,20 @@ got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1
 ```
 
 ```
-repository got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
+repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
 sequence 2
-infohash 66e3f011a5b30f7d5e2663261e183a03e10a67b6
+infohash 898642ba852dfe2177ee5d9bb3faaf1607c0f98b
+magnet magnet:?xt=urn:btih:c396e00e5ad997ac87f1b47012e9a8c6dd39e7c6&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.2.snapshot.json&xl=865&x.pe=127.0.0.1:56017
 pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:54805]
+seeders [127.0.0.1:56017]
 serving; press ctrl-c to stop
 ```
 
-Same repository ID, sequence +1, different info-hash. Consumers that already have sequence 1
-fast-forward; see §9. The pointer is rewritten only after the new artifact is staged, hashed
-and seeding, so an interrupted publish leaves the previous pointer intact.
+Same repository ID, sequence +1, both info-hashes new — and a **new magnet link**: a snapshot
+torrent is immutable, so the link for sequence 2 is a different link from sequence 1. Consumers
+that already have sequence 1 fast-forward; see §9. The pointer is rewritten only after the new
+artifacts are staged, hashed and seeding, so an interrupted publish leaves the previous pointer
+intact.
 
 ---
 
@@ -239,60 +269,100 @@ got serve --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
 ```
 
 ```
-repository got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
-sequence 2
-infohash 66e3f011a5b30f7d5e2663261e183a03e10a67b6
+repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
+sequence 3
+infohash 7fddb4a61f2f6f884abe26d070c6d7082db548f0
+magnet magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&xl=865&x.pe=127.0.0.1:56023
 pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:54808]
+seeders [127.0.0.1:56023]
 serving; press ctrl-c to stop
 ```
 
-Note the address changed (`54808` vs `54805`): the pointer is refreshed with the new seeder
-list, which is exactly why the pointer is the only mutable object. Keep seeding in a
-supervisor (`systemd`, `runit`, `launchd`, `tmux`) if the repository should stay reachable.
+Sequence and both info-hashes are unchanged — the same immutable artifacts are re-advertised.
+What changes is the address (`56023` instead of `56020`) and therefore the `x.pe` hint in the
+magnet: the locator is immutable, the way to reach it is not. Keep seeding in a supervisor
+(`systemd`, `runit`, `launchd`, `tmux`) if the repository should stay reachable, and re-share
+the freshly printed link if peers need the new address.
 
 ---
 
 ## 8. Sharing what you published
 
-`got resolve` and `got clone` read a pointer from the local filesystem (`internal/pointer`
-`file` resolver). There is no HTTP or DHT resolver in this build yet, so "sharing" means making
-three files reachable to the consumer:
+Share the **magnet link** `got publish` / `got serve` prints. It is the whole protocol in one
+string, because the signed snapshot is itself a torrent:
 
-1. the pointer (e.g. `/srv/got/myrepo.json`),
-2. the snapshot it names (`<git-dir>/got/snapshots/<sequence>.json`),
-3. the artifact metainfo it names (`<git-dir>/got/staging/<sequence>/got-<sequence>.bundle.torrent`).
+```
+magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&xl=865&x.pe=127.0.0.1:56023
+```
 
-Locations inside the pointer are **hints only**: the signed snapshot, the signed sha256/size,
-and the info-hash stay authoritative, so a hostile pointer cannot inject content. Relative
-locations are resolved against the pointer's directory and may not escape it; absolute
-locations are allowed because a local pointer may legitimately reference the state tree. A
-portable share directory works — copy the three files next to each other and make the paths
-relative. Verified — the directory holds exactly those three files:
+- `xt=urn:btih:...` — the info-hash of the snapshot document's own torrent. The snapshot is
+  published as a single-file torrent named `<repositoryID>.<sequence>.snapshot.json`, so this
+  hash *names the bytes*; nothing mutable is transmitted.
+- `dn`, `xl` — the snapshot file's name and length. Cross-checks only.
+- `x.pe` — this process's address. One entry per listen address.
+
+A consumer needs nothing else. Verified end to end: magnet → snapshot metadata (BEP-9) →
+signature → artifact metadata (BEP-9) → bundle → `git fsck`:
 
 ```sh
-cd /tmp/got-demo
-ls share
-got resolve --pointer share/pointer.json
+cd /tmp/got-demo2
+got clone --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&xl=865&x.pe=127.0.0.1:56023' /tmp/got-demo2/work-magnet
 ```
 
 ```
-artifact.torrent  pointer.json  snapshot.json
-repository got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa
-sequence 2
-digest 53fcc353aa4aac53a32821ebbe224e2d09a52cf02064f432f6bacb43b0906bbb
-head refs/heads/main 716dbd2bf022b0f2c3435ad32823bea779c12233
-ref refs/heads/main 716dbd2bf022b0f2c3435ad32823bea779c12233
-artifact ef7cce73c3414c47d2d389171414c5f0a2bff538 b102f5a533c662417d695fea13078cfd5507fc9844a779abbe5181cba09c9a19 516 bytes
+Cloning into '/tmp/got-demo2/work-magnet'...
 ```
 
-Even with the paths rewritten, the snapshot above still verifies against its Ed25519 signature
-and its recorded sha256 — rewriting locations cannot change what gets applied.
+```sh
+cd /tmp/got-demo2/work-magnet
+git fsck --strict --no-dangling --no-progress
+git log --oneline | head -3
+```
 
-**What does not work yet, and why:**
+```
+fsck-exit=0
+83a6277 third commit
+42341ae second commit
+697e1c1 initial commit
+```
 
-- A consumer on another host cannot dial you back (loopback-only peers, §2).
-- Nothing discovers the pointer automatically; there is no tracker, DHT or webseed.
+### Why the link is not a trust root
+
+A magnet is unauthenticated input: anyone can hand you one. It carries an info-hash and peer
+addresses, nothing else — and the info-hash is bound to bytes by the torrent's own piece hashes
+before anything else happens. Then the normal order runs unchanged and can only fail:
+
+signature → repository/format → sequence monotonicity → artifact info-hash + sha256/size →
+`git bundle verify` → `git fsck --strict` → applied refs equal the signed refs map.
+
+So a hostile link can waste your time and point you at the wrong torrent; it cannot inject
+content, and it cannot roll you back — the sequence rule is enforced from your cache, not from
+the link. Rejected forms exit non-zero with the reason, e.g.:
+
+```sh
+got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&tr=udp://tracker.example:6969&x.pe=127.0.0.1:56023'
+```
+
+```
+got: invalid magnet link: parameter "tr" is not supported in magnet v1
+```
+
+### Sharing without a link is still the pointer
+
+The pointer path still works and is unchanged: `got clone --pointer <path>` and
+`got resolve --pointer <path>`. It is the same trust chain with a local file instead of a
+torrent; keep using it for machine-local distribution or when you want a single mutable file to
+hand over. The magnet path removes the side channel, not the pointer.
+
+### What does not work yet, and why
+
+- A consumer on another host cannot dial you back (loopback-only peers, §2), so a magnet shared
+  off-host will fail with `x.pe ... is not loopback` or an unreachable peer. The link format is
+  ready for real addresses; the build is not.
+- Nothing discovers a publication from a bare repository ID: there is no tracker, DHT or
+  webseed. A magnet shares a torrent with someone who already has the link (M7 adds DHT).
+- A snapshot resolved once is cached by info-hash and re-reported as `cached true` when the
+  publisher is gone — that is a cache hit, never a freshness claim.
 
 Until M7 lands, treat `got` as *local distribution with the full verification chain*, not as a
 public mirror replacement.
@@ -304,17 +374,18 @@ public mirror replacement.
 Resolve the pointer to see exactly what a consumer would trust:
 
 ```sh
-cd /tmp/got-demo
-got resolve --pointer /tmp/got-demo/pointer.json
+cd /tmp/got-demo2
+got resolve --pointer /tmp/got-demo2/pointer.json
 ```
 
 ```
-repository got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa
+repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
 sequence 1
-digest 9c8e4be619eeb47596f2e42c158a76f1b147383d101f1c34f8bf136f949a58bd
-head refs/heads/main fb5bf3a52922db99b5bcf6c202cd646aa658a97e
-ref refs/heads/main fb5bf3a52922db99b5bcf6c202cd646aa658a97e
-artifact a7367c990eadad7edd66ab4494026c00254f165b f66d4e3a08f856dcebdc981a5b1e367031b8ddf2d3b03e8cc77158f2f4ec7bcb 293 bytes
+digest 60cf63845dd17e7b56fd794e01863d9a84882a66c1e7d2ca60523f96c7b6064e
+head refs/heads/main 697e1c11a1a04b1e9c535fde8bda956e7bc8e9e1
+cached false
+ref refs/heads/main 697e1c11a1a04b1e9c535fde8bda956e7bc8e9e1
+artifact aeb901c4ae2a68cd8b6b32929de35411fcb3b7cd a8c84d38cc3549019f612136bca7dac2538f19b60317b80e2fe7fdaf3a7de336 300 bytes
 ```
 
 Then clone it and, with the publisher still running, update an existing clone:
@@ -328,8 +399,8 @@ git pull --ff-only
 
 ```
 From got::/tmp/got-demo2/pointer.json
-   a848f20..6fff8a9  main       -> origin/main
-Updating a848f20..6fff8a9
+   42341ae..83a6277  main       -> origin/main
+Updating 42341ae..83a6277
 Fast-forward
  README.md | 1 +
  1 file changed, 1 insertion(+)
@@ -353,15 +424,15 @@ The consumer keeps one cache directory per repository ID (`$GOT_CACHE`, else
 `$XDG_CACHE_HOME/got`, else `~/.cache/got`). Real layout after the clone and both pulls above:
 
 ```sh
-cd ~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
+cd /tmp/got-demo2/cache/repos/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
 find . -maxdepth 2 | sort
 ```
 
 ```
 .
 ./artifacts
-./artifacts/66e3f011a5b30f7d5e2663261e183a03e10a67b6
-./artifacts/c38d7244c528f5d97f9461bc3918f21187e86978
+./artifacts/7fddb4a61f2f6f884abe26d070c6d7082db548f0
+./artifacts/898642ba852dfe2177ee5d9bb3faaf1607c0f98b
 ./lock
 ./mirror.git
 ./mirror.git/config
@@ -372,8 +443,8 @@ find . -maxdepth 2 | sort
 ./mirror.git/objects
 ./mirror.git/refs
 ./snapshots
-./snapshots/1.json
 ./snapshots/2.json
+./snapshots/3.json
 ./state.json
 ```
 
@@ -386,11 +457,11 @@ re-verifies and re-downloads from peers.
 repository is refused.
 
 ```sh
-got resolve --pointer /tmp/got-demo/share/pointer.json --id got1wrong
+got resolve --pointer /tmp/got-demo2/pointer.json --id got1wrong
 ```
 
 ```
-got: snapshot is for a different repository: pointer names got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa, requested got1wrong
+got: snapshot is for a different repository: pointer names got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha, requested got1wrong
 ```
 
 ---
@@ -400,13 +471,13 @@ got: snapshot is for a different repository: pointer names got1f6q4gvx4eq56cmxnb
 Publishing is one-way. The remote helper refuses to push:
 
 ```sh
-cd /tmp/got-demo/clone1
-git push origin HEAD:refs/heads/main
+cd /tmp/got-demo2/work
+git push origin main
 ```
 
 ```
-git-remote-got: got repositories are read-only: git push is not supported (/tmp/got-demo/pointer.json)
-push exit=128
+git-remote-got: got repositories are read-only: git push is not supported (/tmp/got-demo2/pointer.json)
+push-exit=128
 ```
 
 Unsupported inputs are refused loudly rather than published partially:
@@ -462,6 +533,10 @@ Consequences for you as a publisher:
 | `peer address "0.0.0.0:6882" is not loopback` | Consumers can only dial loopback in this build; use `--listen 127.0.0.1:PORT` and clone locally. |
 | `serving; press ctrl-c to stop` then the terminal closes | Seeding stopped; restart with `got serve --pointer <pointer>` to serve the same sequence. |
 | Consumer says `Already up to date.` | Correct: the cache holds that exact snapshot. Publish a new commit to move the sequence. |
+| `invalid magnet link: no x.pe peer hint; ask the publisher ...` | The link was truncated or hand-written without peers: copy the whole link `got publish`/`got serve` printed. |
+| `magnet could not be resolved and nothing is cached` | The publisher is gone and this cache never verified that info-hash: restart it (`got serve`) and use the link it prints. |
+| `got resolve --magnet` prints `cached true` | The publisher was unreachable; the descriptor came from the local cache. It is a cache hit, not proof the publication is still being served. |
+| `parameter "tr" is not supported in magnet v1` | This build has no tracker, webseed or discovery support; remove the parameter rather than expecting it to be ignored. |
 | `git-remote-got not found next to got in ...; run make build first` | `got clone` needs `git-remote-got` on `PATH` or beside `got`. Use `make build`/`make install`, not a bare `go build ./cmd/got`. |
 
 ---

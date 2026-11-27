@@ -93,16 +93,20 @@ GitHub release; see [`AGENTS.md`](AGENTS.md) for the release procedure.
 
 ## How it works
 
-One publication writes four objects: an immutable single-file **bundle** built from an explicit
+One publication writes five objects: an immutable single-file **bundle** built from an explicit
 ref allowlist in a staging directory (the live `.git` directory is never published), **torrent
 metainfo** for that bundle, a **signed snapshot** naming the repository ID, a monotonic
-`sequence`, the refs map and each artifact's info-hash + sha256 + size, and the single mutable
-**pointer** that names the newest snapshot plus the peers serving it. The pointer is rewritten
-last, after the artifact is staged, hashed and seeding.
+`sequence`, the refs map and each artifact's info-hash + sha256 + size, a **second torrent whose
+only content is that snapshot document**, and the single mutable **pointer** that names the
+newest snapshot plus the peers serving it. The snapshot torrent is what makes a **magnet link**
+possible: the info-hash of the snapshot's own bytes is the whole locator, so nothing mutable has
+to be transmitted. Everything is rewritten last-writer-safe: the pointer is published only after
+the artifacts are staged, hashed and seeding.
 
-Consumers resolve the pointer, verify in the fixed order below, keep a verified bare mirror and
-serve it to `git upload-pack` through `cmd/git-remote-got`. Their cache lives in
-`$GOT_CACHE`, else `$XDG_CACHE_HOME/got`, else `~/.cache/got`, one directory per repository ID:
+Consumers resolve either a magnet link or a pointer, verify in the fixed order below, keep a
+verified bare mirror and serve it to `git upload-pack` through `cmd/git-remote-got`. Their cache
+lives in `$GOT_CACHE`, else `$XDG_CACHE_HOME/got`, else `~/.cache/got`, one directory per
+repository ID:
 
 ```
 ~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
@@ -111,6 +115,7 @@ serve it to `git upload-pack` through `cmd/git-remote-got`. Their cache lives in
   artifacts/<infohash>   downloaded bundle artifacts
   state.json             highest verified sequence + digest (rollback guard)
   lock                   one fetch at a time per repository
+~/.cache/got/magnets/<snapshot-infohash>/  snapshot torrent data dir (magnet path only)
 ```
 
 `state.json` is the rollback guard: a snapshot whose sequence is lower than the recorded one, or
@@ -128,56 +133,139 @@ got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1
 ```
 
 ```
-repository got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa
+repository got1y2dcdzniryjfqzl4jwpzbgqlevigk3pj3dx6663sx2625johvxva
 sequence 1
-infohash c38d7244c528f5d97f9461bc3918f21187e86978
+infohash 4711f2523f016c3493a42c743ba409f2e78d247f
+magnet magnet:?xt=urn:btih:91da1583a2251f4e7d587be2228548063fba97de&dn=got1y2dcdzniryjfqzl4jwpzbgqlevigk3pj3dx6663sx2625johvxva.1.snapshot.json&xl=803&x.pe=127.0.0.1:55952
 pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:54802]
+seeders [127.0.0.1:55952]
 serving; press ctrl-c to stop
 ```
 
+Two info-hashes appear, on purpose: `infohash` is the bundle artifact the signed snapshot names,
+and the magnet's `xt` is the info-hash of the **snapshot document's own torrent**. The magnet is
+what you share (§ [Share by magnet](#share-by-magnet)); the pointer path is the local convenience
+file.
+
 Commit and publish again to move the sequence; `got serve` re-seeds the last publication
-without minting a new one. Freshness is always `sequence`, never a timestamp. Losing
+without minting a new one (and prints the same magnet link against the new seeder address).
+Freshness is always `sequence`, never a timestamp. Losing
 `.git/got/keys/repository.ed25519` loses the identity — consumers reject snapshots from a
 different repository ID.
 
-## Clone and update
+## Share by magnet
 
-`got clone` is a thin wrapper around `git clone got::<pointer>`; the clone's remote stays the
-pointer, so ordinary `git fetch`/`git pull` afterwards re-resolve it and fast-forward:
+A pointer file is a side channel: someone has to hand it over, and it is rewritten every
+publication. A magnet link has neither problem. The signed snapshot is published as its own
+single-file immutable torrent named `<repositoryID>.<sequence>.snapshot.json`, so the info-hash
+of those exact bytes *is* the address. The link also carries the publisher's addresses as
+`x.pe` hints, which is how a client fetches the snapshot and its artifacts without any other
+input:
 
 ```sh
-cd /tmp/got-demo2
-got clone --pointer /tmp/got-demo2/pointer.json /tmp/got-demo2/work
-cd /tmp/got-demo2/work
+cd /tmp/got-mdemo
+got clone --magnet 'magnet:?xt=urn:btih:91da1583a2251f4e7d587be2228548063fba97de&dn=got1y2dcdzniryjfqzl4jwpzbgqlevigk3pj3dx6663sx2625johvxva.1.snapshot.json&xl=803&x.pe=127.0.0.1:55952' /tmp/got-mdemo/work
+```
+
+```
+Cloning into '/tmp/got-mdemo/work'...
+```
+
+```sh
+cd /tmp/got-mdemo/work
+git fsck --strict --no-dangling --no-progress && git log --oneline
+```
+
+```
+56d32da initial commit
+```
+
+`got resolve --magnet` shows what a consumer verified, and marks a cache hit instead of
+pretending the publisher answered:
+
+```sh
+got resolve --magnet 'magnet:?xt=urn:btih:91da1583a2251f4e7d587be2228548063fba97de&dn=got1y2dcdzniryjfqzl4jwpzbgqlevigk3pj3dx6663sx2625johvxva.1.snapshot.json&xl=803&x.pe=127.0.0.1:55952'
+```
+
+```
+repository got1y2dcdzniryjfqzl4jwpzbgqlevigk3pj3dx6663sx2625johvxva
+sequence 1
+digest b802a2ac96215e775038739c3eba593e3a2647ff7051b463a8c4fb4de36654a5
+head refs/heads/main 56d32da83a21f64155f7b02054666f583959b391
+cached false
+ref refs/heads/main 56d32da83a21f64155f7b02054666f583959b391
+artifact 4711f2523f016c3493a42c743ba409f2e78d247f 21223df01291b6278d383b563c2a3417d39aed318889ff6e57cc559bada2dbfa 287 bytes
+```
+
+A magnet is a **hint, never a trust root**. It carries an info-hash and peer addresses; the
+snapshot signature and the signed digests still decide what gets applied, in the same order as
+the pointer path. A hostile link can therefore only make a client fetch bytes that fail
+verification:
+
+```sh
+got resolve --magnet 'magnet:?xt=urn:btmh:1220deadbeef&x.pe=127.0.0.1:6881'
+```
+
+```
+got: invalid magnet link: xt "urn:btmh:1220deadbeef" is not a urn:btih: info-hash (v2/urn:btmh links are not supported)
+```
+
+Magnet v1 is deliberately strict: `xt` must be one `urn:btih` hash (40 hex or 32 base32),
+`x.pe` must be at least one loopback address in this build, and tracker/webseed/discovery
+parameters (`tr`, `ws`, `as`, `xs`) are rejected with that reason instead of being ignored —
+nothing here would honour them. There is still no discovery: a magnet shares a torrent with
+someone who already has the link, and the DHT milestone (M7) is what will turn a bare repository
+ID into one. The pointer path keeps working unchanged; the magnet path adds a way to share, not a
+way to find.
+
+## Clone and update
+
+`got clone` is a thin wrapper around `git clone got::<pointer>` (or `got::magnet:?...`); the
+clone's remote stays that locator, so ordinary `git fetch`/`git pull` afterwards re-resolve it
+and fast-forward:
+
+```sh
+cd /tmp/got-mdemo
+got clone --pointer /tmp/got-mdemo/pointer.json /tmp/got-mdemo/work3
+cd /tmp/got-mdemo/work3
 git pull --ff-only
 ```
 
 ```
-From got::/tmp/got-demo2/pointer.json
-   a848f20..6fff8a9  main       -> origin/main
-Updating a848f20..6fff8a9
+From got::/tmp/got-mdemo/pointer.json
+   56d32da..ee4fc7a  main       -> origin/main
+Updating 56d32da..ee4fc7a
 Fast-forward
  README.md | 1 +
  1 file changed, 1 insertion(+)
 ```
 
-If the cache already holds that exact snapshot nothing is transferred (`Already up to date.`).
+If the cache already holds that exact snapshot nothing is transferred:
+
+```
+git pull --ff-only
+Already up to date.
+```
+
 Pin the identity with `got resolve --id`, inspect what a consumer would trust with
 `got resolve --pointer`, and remember that fetching requires a reachable seeder: with the
-publisher stopped, the pull fails until `got serve` runs again.
+publisher stopped, a magnet that was resolved once still reports its cached snapshot
+(`cached true`), while a fresh pull fails until `got serve` runs again.
 
 ## Security model
 
 Every consumer verifies, in order: Ed25519 signature → repository/format → sequence
 monotonicity → artifact info-hash and sha256/size → `git bundle verify` → applied refs equal the
-signed refs map. Rollback and equal-sequence conflicts are fatal. Publishing is read-only by
-design: `git push` fails with an explicit error.
+signed refs map. On the magnet path the same order runs after the snapshot torrent's bytes are
+bound to the link's info-hash by the torrent piece hashes, which is why a hostile link fails at
+the signature stage and a renamed snapshot torrent fails the name/content cross-check. Rollback
+and equal-sequence conflicts are fatal. Publishing is read-only by design: `git push` fails with
+an explicit error.
 
-Trust rests on the repository key, not on the transport: a pointer is unauthenticated input, so
-a hostile pointer cannot inject content — signature, digests and info-hash decide what gets
-applied. Torrents add no privacy: publishing exposes peer addresses and there is no access
-control.
+Trust rests on the repository key, not on the transport: a pointer or a magnet link is
+unauthenticated input, so a hostile one cannot inject content — signature, digests and info-hash
+decide what gets applied. Torrents add no privacy: publishing exposes peer addresses and there is
+no access control.
 
 ## Documentation
 

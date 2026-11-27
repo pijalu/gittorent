@@ -35,8 +35,9 @@
   peers instead of a central server.</p>
   <p class="muted">Each publication exports an explicit ref allowlist into a single-file
   <code>git bundle</code>, hashes it, signs a snapshot with the repository's Ed25519 key, seeds
-  the bundle as a torrent, and rewrites the one mutable object in the system: the pointer that
-  names the newest snapshot and the peers serving it. Git semantics stay with canonical
+  the bundle as a torrent, publishes the signed snapshot as its own torrent so its
+  <strong>magnet link</strong> is the whole locator, and rewrites the one mutable object in the
+  system: the pointer that names the newest snapshot and the peers serving it. Git semantics stay with canonical
   <code>git</code> — <code>got</code> never reimplements object or pack handling.</p>
   <ul class="pillrow">
     <li class="pill">v0.1.2</li>
@@ -56,8 +57,10 @@
   <h2>How it works</h2>
   <p>Two sides, one protocol. The publisher owns the repository and the sequential snapshot;
   consumers verify before they read a single object.</p>
-  <pre><span class="k">publisher:</span>  export refs → bundle → verify → torrent artifact → sign snapshot → seed → pointer
-<span class="k">consumer:</span>   resolve pointer → verify signature → download artifact → verify → mirror → upload-pack</pre>
+  <pre><span class="k">publisher:</span>  export refs → bundle → verify → torrent artifact → sign snapshot
+            → snapshot torrent → seed both → pointer + magnet link
+<span class="k">consumer:</span>   magnet (BEP-9 metadata) | pointer → verify signature → download artifacts
+            → verify → mirror → upload-pack</pre>
   <div class="grid">
     <div class="card">
       <h3>Immutable artifacts</h3>
@@ -75,6 +78,12 @@
       <p>Freshness is <code>sequence</code>, never a timestamp. The pointer is rewritten last,
       after the artifact is staged, hashed and seeding — an interrupted publish leaves the
       previous pointer intact.</p>
+    </div>
+    <div class="card">
+      <h3>Magnets, not side channels</h3>
+      <p>The signed snapshot is published as its own single-file torrent, so the info-hash of
+      those exact bytes <em>is</em> the shareable address. One link carries the snapshot, its
+      peer hints and everything needed to verify — no pointer file has to be transmitted.</p>
     </div>
     <div class="card">
       <h3>Verified mirrors</h3>
@@ -98,15 +107,16 @@
       <tr><td>Write path</td><td>None. <code>git push</code> fails with an explicit read-only error.</td></tr>
       <tr><td>Object format</td><td>SHA-1 only; SHA-256 repositories are refused at init and publish.</td></tr>
       <tr><td>Peers</td><td>Loopback only. Non-loopback peer addresses are rejected; NoDHT, no trackers, no PEX/uTP.</td></tr>
-      <tr><td>Pointer resolution</td><td>Local filesystem (<code>file</code> resolver). HTTP and DHT resolvers land behind the same interface.</td></tr>
+      <tr><td>Locators</td><td><code>magnet:?xt=urn:btih:…</code> (BEP-9 over explicit <code>x.pe</code> peers) and local pointer files. No trackers, webseeds or DHT yet.</td></tr>
       <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
       <tr><td>Interop</td><td>Public-swarm / NAT / third-party-client behaviour is <em>unproven</em> until the DHT milestone.</td></tr>
       <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, LFS payloads, oversized metainfo. Full bundles only; delta emission is not shipped.</td></tr>
     </tbody>
   </table>
   <div class="callout">A publication is consumable on the publishing machine today (or wherever
-  the same pointer, snapshot and metainfo files are visible). Cross-machine swarms need the
-  BEP-44/46 DHT pointer milestone — do not announce a public swarm this build cannot serve.</div>
+  the same pointer, snapshot and metainfo files are visible), and a magnet link carries the same
+  loopback-only limit in its <code>x.pe</code> hints. Cross-machine swarms need the BEP-44/46 DHT
+  pointer milestone — do not announce a public swarm this build cannot serve.</div>
 </section>
 
 <section id="install" class="wrap">
@@ -142,27 +152,29 @@ make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)
     <li>Create the repository identity, once:
       <pre>cd /tmp/got-demo2
 got init --repo demo
-<span class="k">repository got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa</span>
-<span class="k">key</span> /private/tmp/got-demo/demo/.git/got/keys/repository.ed25519</pre>
+<span class="k">repository</span> got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
+<span class="k">key</span> /private/tmp/got-demo2/demo/.git/got/keys/repository.ed25519</pre>
       <p class="small muted">The repository ID is the identity consumers pin. Lose the key and
       the project becomes a different repository: consumers reject the new snapshots. Never
       commit it.</p>
     </li>
     <li>Publish and seed:
       <pre>got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
-<span class="k">repository</span> got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa
+<span class="k">repository</span> got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
 <span class="k">sequence</span> 1
-<span class="k">infohash</span> c38d7244c528f5d97f9461bc3918f21187e86978
+<span class="k">infohash</span> aeb901c4ae2a68cd8b6b32929de35411fcb3b7cd
+<span class="k">magnet</span> magnet:?xt=urn:btih:6a344437ccb7b88e42538d390e2cc9900fbffaf0&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json&amp;xl=803&amp;x.pe=127.0.0.1:56016
 <span class="k">pointer</span> /tmp/got-demo2/pointer.json
-<span class="k">seeders</span> [127.0.0.1:54802]
+<span class="k">seeders</span> [127.0.0.1:56016]
 serving; press ctrl-c to stop</pre>
     </li>
     <li>Publish again after new commits — same repository ID, sequence moves forward, a new
       info-hash appears. After a restart, <code>got serve</code> re-seeds the last publication
       without minting a new sequence:
       <pre>got serve --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
-<span class="k">sequence</span> 2
-<span class="k">seeders</span> [127.0.0.1:54808]</pre>
+<span class="k">sequence</span> 3
+<span class="k">magnet</span> magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&amp;xl=865&amp;x.pe=127.0.0.1:56023
+<span class="k">seeders</span> [127.0.0.1:56023]</pre>
     </li>
   </ol>
   <p><a href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">Full publisher guide
@@ -180,16 +192,36 @@ got clone --pointer /tmp/got-demo2/pointer.json /tmp/got-demo2/work
 cd /tmp/got-demo2/work
 git pull --ff-only
 <span class="k">From</span> got::/tmp/got-demo2/pointer.json
-   a848f20..6fff8a9  main       -&gt; origin/main
-Updating a848f20..6fff8a9
+   42341ae..83a6277  main       -&gt; origin/main
+Updating 42341ae..83a6277
 Fast-forward
  README.md | 1 +
  1 file changed, 1 insertion(+)</pre>
+  <p>A magnet link needs nothing else: no pointer file, no host to trust. The snapshot is a
+  torrent, so its info-hash is the locator, and the client fetches metadata and artifacts from
+  the <code>x.pe</code> peers:</p>
+  <pre>got clone --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&amp;xl=865&amp;x.pe=127.0.0.1:56023' work
+<span class="k">Cloning into</span> 'work'...
+cd work &amp;&amp; git fsck --strict --no-dangling --no-progress
+<span class="k">83a6277</span> third commit
+<span class="k">42341ae</span> second commit
+<span class="k">697e1c1</span> initial commit</pre>
+  <p><code>got resolve --magnet …</code> prints what was verified and marks a cache hit instead of
+  pretending the publisher answered:</p>
+  <pre>got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&amp;xl=865&amp;x.pe=127.0.0.1:56023'
+<span class="k">head</span> refs/heads/main 83a627708694dbe01323affd9fa4561c74c138d6
+<span class="k">cached</span> false
+ref refs/heads/main 83a627708694dbe01323affd9fa4561c74c138d6
+artifact 7fddb4a61f2f6f884abe26d070c6d7082db548f0 787947b4d29c1b8465de202bff7ab9f5e1002d19d6bd34bac6b1d45c67c5b540 765 bytes</pre>
+  <p>A magnet is a hint, never a trust root. Unsupported parameters are refused rather than
+  ignored:</p>
+  <pre>got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;tr=udp://tracker.example:6969&amp;x.pe=127.0.0.1:56023'
+<span class="w">got: invalid magnet link: parameter "tr" is not supported in magnet v1</span></pre>
   <p>If the cache already holds that exact snapshot nothing is transferred
   (<code>Already up to date.</code>). Inspect what a consumer would trust with
   <code>got resolve --pointer …</code>, and pin the identity with <code>got resolve --id</code>:</p>
-  <pre>got resolve --pointer /tmp/got-demo/share/pointer.json --id got1wrong
-<span class="w">got: snapshot is for a different repository: pointer names got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa, requested got1wrong</span></pre>
+  <pre>got resolve --pointer /tmp/got-demo2/pointer.json --id got1wrong
+<span class="w">got: snapshot is for a different repository: pointer names got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha, requested got1wrong</span></pre>
 </section>
 
 <section id="security" class="wrap">
@@ -204,8 +236,10 @@ Fast-forward
     <li><code>git bundle verify</code> and <code>git fsck --strict</code>.</li>
     <li>Applied refs equal the signed refs map, exactly.</li>
   </ul>
-  <p>Trust rests on the repository key, not on the transport: a pointer is unauthenticated input,
-  so a hostile pointer cannot inject content. Torrents add no privacy — publishing reveals peer
+  <p>Trust rests on the repository key, not on the transport: a pointer or a magnet link is
+  unauthenticated input, so a hostile one cannot inject content. On the magnet path the snapshot
+  torrent's bytes are bound to the link's info-hash by the torrent piece hashes before the same
+  verification order runs. Torrents add no privacy — publishing reveals peer
   addresses and there is no access control. Published snapshots cannot be revoked, only
   superseded; if a secret reaches a published commit, rotate the secret.</p>
 </section>
