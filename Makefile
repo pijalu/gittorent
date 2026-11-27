@@ -1,7 +1,7 @@
 GO ?= go
 BIN := bin
 
-.PHONY: all build test check vet lint e2e clean
+.PHONY: all build install test check vet lint e2e clean
 
 all: check
 
@@ -9,6 +9,10 @@ build:
 	@mkdir -p $(BIN)
 	$(GO) build -o $(BIN)/got ./cmd/got
 	$(GO) build -o $(BIN)/git-remote-got ./cmd/git-remote-got
+
+# install both CLIs into GOBIN ($(go env GOBIN), else $(go env GOPATH)/bin).
+install:
+	$(GO) install ./cmd/got ./cmd/git-remote-got
 
 test:
 	$(GO) test ./... -count=1

@@ -35,6 +35,7 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → shared pac
 
 ```sh
 make build       # build ./bin/got and ./bin/git-remote-got
+make install     # go install both CLIs into GOBIN (default GOPATH/bin)
 make test        # go test ./... -count=1
 make check       # vet + staticcheck + gocognit/gocyclo + tests (must be green before commit)
 make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents)
