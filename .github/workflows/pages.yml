@@ -1,0 +1,50 @@
+name: pages
+
+# The project site is plain static HTML in docs/ — no Jekyll, no build step. Deploying
+# is therefore: take the bytes under docs/ and publish them. A push touching docs/ (or
+# this workflow) is enough; nothing else in the repository can change the site.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One deployment at a time; never cancel a deployment halfway through.
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy docs/ to GitHub Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # Fails fast and loudly when the site assets disappear, instead of deploying a
+      # site that links to stylesheets which are not there.
+      - name: Verify the site entry point and assets
+        run: |
+          set -eu
+          test -s docs/index.html
+          test -s docs/assets/site.css
+          test -s docs/seeding.md
+          echo "site files present:"
+          ls -l docs/index.html docs/assets/site.css docs/seeding.md
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4

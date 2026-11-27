@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>got — Git Over Torrent</title>
+<meta name="description" content="got distributes public, read-only Git repositories as signed, immutable snapshots over BitTorrent. Publish once, clone from peers.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='16' font-weight='700' fill='%236ee7b7' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="#">got<span>_</span></a>
+    <nav class="site" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#status">Status</a>
+      <a href="#install">Install</a>
+      <a href="#publish">Publish</a>
+      <a href="#clone">Clone</a>
+      <a href="#security">Security</a>
+      <a href="#docs">Docs</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero wrap">
+  <h1>Git Over Torrent</h1>
+  <p class="lead">Distribute public, read-only Git repositories as <strong>signed, immutable
+  snapshots over BitTorrent</strong>. Publish a repository once and everyone else clones it from
+  peers instead of a central server.</p>
+  <p class="muted">Each publication exports an explicit ref allowlist into a single-file
+  <code>git bundle</code>, hashes it, signs a snapshot with the repository's Ed25519 key, seeds
+  the bundle as a torrent, and rewrites the one mutable object in the system: the pointer that
+  names the newest snapshot and the peers serving it. Git semantics stay with canonical
+  <code>git</code> — <code>got</code> never reimplements object or pack handling.</p>
+  <ul class="pillrow">
+    <li class="pill">v0.1.2</li>
+    <li class="pill warn">read-only</li>
+    <li class="pill warn">SHA-1 only</li>
+    <li class="pill warn">loopback peers only</li>
+    <li class="pill">GPL-3.0-or-later</li>
+  </ul>
+  <div class="actions">
+    <a class="btn primary" href="#install">Install</a>
+    <a class="btn" href="#publish">Publish a repository</a>
+    <a class="btn" href="https://github.com/pijalu/gittorent">Source on GitHub</a>
+  </div>
+</section>
+
+<section id="how" class="wrap">
+  <h2>How it works</h2>
+  <p>Two sides, one protocol. The publisher owns the repository and the sequential snapshot;
+  consumers verify before they read a single object.</p>
+  <pre><span class="k">publisher:</span>  export refs → bundle → verify → torrent artifact → sign snapshot → seed → pointer
+<span class="k">consumer:</span>   resolve pointer → verify signature → download artifact → verify → mirror → upload-pack</pre>
+  <div class="grid">
+    <div class="card">
+      <h3>Immutable artifacts</h3>
+      <p>Refs land in a single-file bundle built in a staging directory from an explicit
+      allowlist. The live <code>.git</code> directory is never published. A bundle's info-hash
+      and sha256 never change.</p>
+    </div>
+    <div class="card">
+      <h3>Signed snapshots</h3>
+      <p>A snapshot records the repository ID, a monotonic <code>sequence</code>, the refs map and
+      each artifact's info-hash, sha256 and size, signed with Ed25519 over canonical bytes.</p>
+    </div>
+    <div class="card">
+      <h3>One mutable pointer</h3>
+      <p>Freshness is <code>sequence</code>, never a timestamp. The pointer is rewritten last,
+      after the artifact is staged, hashed and seeding — an interrupted publish leaves the
+      previous pointer intact.</p>
+    </div>
+    <div class="card">
+      <h3>Verified mirrors</h3>
+      <p>Consumers apply only what verifies, then serve the resulting mirror to
+      <code>git upload-pack</code> through a remote helper, so clones and pulls behave like any
+      other remote.</p>
+    </div>
+  </div>
+</section>
+
+<section id="status" class="wrap">
+  <h2>Status and limits</h2>
+  <p>The vertical slice is implemented and tested end to end against real <code>git</code> over
+  loopback torrents (<code>make e2e</code> drives real clone, fetch and pull). These limits are
+  deliberate scope, not bugs — read them before planning a deployment.</p>
+  <table>
+    <thead>
+      <tr><th>Area</th><th>Today</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Write path</td><td>None. <code>git push</code> fails with an explicit read-only error.</td></tr>
+      <tr><td>Object format</td><td>SHA-1 only; SHA-256 repositories are refused at init and publish.</td></tr>
+      <tr><td>Peers</td><td>Loopback only. Non-loopback peer addresses are rejected; NoDHT, no trackers, no PEX/uTP.</td></tr>
+      <tr><td>Pointer resolution</td><td>Local filesystem (<code>file</code> resolver). HTTP and DHT resolvers land behind the same interface.</td></tr>
+      <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
+      <tr><td>Interop</td><td>Public-swarm / NAT / third-party-client behaviour is <em>unproven</em> until the DHT milestone.</td></tr>
+      <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, LFS payloads, oversized metainfo. Full bundles only; delta emission is not shipped.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout">A publication is consumable on the publishing machine today (or wherever
+  the same pointer, snapshot and metainfo files are visible). Cross-machine swarms need the
+  BEP-44/46 DHT pointer milestone — do not announce a public swarm this build cannot serve.</div>
+</section>
+
+<section id="install" class="wrap">
+  <h2>Install</h2>
+  <p>Requires <strong>Go ≥ 1.27</strong> and <strong>git ≥ 2.40</strong> on <code>PATH</code>.
+  Both binaries are needed: <code>got clone</code> drives <code>git-remote-got</code>, which must
+  sit beside <code>got</code> or on <code>PATH</code>.</p>
+  <ol class="steps">
+    <li>Install from the module path (resolves the <code>v0.1.2</code> tag through the proxy):
+      <pre>go install github.com/pijalu/gittorent/cmd/got@latest
+go install github.com/pijalu/gittorent/cmd/git-remote-got@latest
+<span class="c">go: downloading github.com/pijalu/gittorent v0.1.2</span></pre>
+    </li>
+    <li>Or from a checkout, with the version stamped in:
+      <pre>make build    <span class="c"># ./bin/got and ./bin/git-remote-got</span>
+make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)/bin</span></pre>
+    </li>
+    <li>Check what you got:
+      <pre>got version
+<span class="k">got v0.1.2</span></pre>
+    </li>
+  </ol>
+  <p class="small muted">Prebuilt archives for linux and darwin on amd64 and arm64, with a
+  <code>SHA256SUMS</code> file, are attached to each GitHub release.</p>
+</section>
+
+<section id="publish" class="wrap">
+  <h2>Publish a repository</h2>
+  <p>Publishing is one-way and needs a signing key once. <code>got publish</code> stays in the
+  foreground: the process <em>is</em> the swarm, so keep it supervised if the repository should
+  stay reachable.</p>
+  <ol class="steps">
+    <li>Create the repository identity, once:
+      <pre>cd /tmp/got-demo2
+got init --repo demo
+<span class="k">repository got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa</span>
+<span class="k">key</span> /private/tmp/got-demo/demo/.git/got/keys/repository.ed25519</pre>
+      <p class="small muted">The repository ID is the identity consumers pin. Lose the key and
+      the project becomes a different repository: consumers reject the new snapshots. Never
+      commit it.</p>
+    </li>
+    <li>Publish and seed:
+      <pre>got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
+<span class="k">repository</span> got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa
+<span class="k">sequence</span> 1
+<span class="k">infohash</span> c38d7244c528f5d97f9461bc3918f21187e86978
+<span class="k">pointer</span> /tmp/got-demo2/pointer.json
+<span class="k">seeders</span> [127.0.0.1:54802]
+serving; press ctrl-c to stop</pre>
+    </li>
+    <li>Publish again after new commits — same repository ID, sequence moves forward, a new
+      info-hash appears. After a restart, <code>got serve</code> re-seeds the last publication
+      without minting a new sequence:
+      <pre>got serve --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
+<span class="k">sequence</span> 2
+<span class="k">seeders</span> [127.0.0.1:54808]</pre>
+    </li>
+  </ol>
+  <p><a href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">Full publisher guide
+  in <code>docs/seeding.md</code></a> — key handling, the <code>.git/got</code> state tree,
+  re-seeding, sharing caveats, troubleshooting.</p>
+</section>
+
+<section id="clone" class="wrap">
+  <h2>Clone and update</h2>
+  <p><code>got clone</code> wraps <code>git clone got::&lt;pointer&gt;</code>. The clone's remote
+  stays the pointer, so ordinary <code>git fetch</code> and <code>git pull</code> re-resolve it
+  and fast-forward:</p>
+  <pre>cd /tmp/got-demo2
+got clone --pointer /tmp/got-demo2/pointer.json /tmp/got-demo2/work
+cd /tmp/got-demo2/work
+git pull --ff-only
+<span class="k">From</span> got::/tmp/got-demo2/pointer.json
+   a848f20..6fff8a9  main       -&gt; origin/main
+Updating a848f20..6fff8a9
+Fast-forward
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)</pre>
+  <p>If the cache already holds that exact snapshot nothing is transferred
+  (<code>Already up to date.</code>). Inspect what a consumer would trust with
+  <code>got resolve --pointer …</code>, and pin the identity with <code>got resolve --id</code>:</p>
+  <pre>got resolve --pointer /tmp/got-demo/share/pointer.json --id got1wrong
+<span class="w">got: snapshot is for a different repository: pointer names got1f6q4gvx4eq56cmxnbzdx5lcsnwpltf7k7j32d7cnm6yqi5czm7qa, requested got1wrong</span></pre>
+</section>
+
+<section id="security" class="wrap">
+  <h2>Security model</h2>
+  <p>Verification order is fixed and load-bearing. Every consumer runs it before a single object
+  reaches Git:</p>
+  <ul class="checks">
+    <li>Ed25519 signature over the canonical snapshot bytes.</li>
+    <li>Repository ID and snapshot format.</li>
+    <li>Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is fatal.</li>
+    <li>Artifact info-hash plus signed sha256 and size.</li>
+    <li><code>git bundle verify</code> and <code>git fsck --strict</code>.</li>
+    <li>Applied refs equal the signed refs map, exactly.</li>
+  </ul>
+  <p>Trust rests on the repository key, not on the transport: a pointer is unauthenticated input,
+  so a hostile pointer cannot inject content. Torrents add no privacy — publishing reveals peer
+  addresses and there is no access control. Published snapshots cannot be revoked, only
+  superseded; if a secret reaches a published commit, rotate the secret.</p>
+</section>
+
+<section id="docs" class="wrap">
+  <h2>Documentation</h2>
+  <div class="grid">
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">Publishing and seeding</a></h3>
+      <p class="small muted">Step-by-step publisher guide: keys, publish/serve loop, state tree,
+      sharing caveats, every error with its cause.</p>
+    </div>
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/plan.md">Implementation plan</a></h3>
+      <p class="small muted">Normative decisions: snapshot schema, canonical encoding,
+      verification order, milestones.</p>
+    </div>
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/feasibility.md">Feasibility spec</a></h3>
+      <p class="small muted">Evidence-backed research output that the plan reviews and
+      supersedes.</p>
+    </div>
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/AGENTS.md">Contributor rules</a></h3>
+      <p class="small muted">Ground rules, layout, pinned toolchain, testing and license
+      policy.</p>
+    </div>
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/licensing.md">License audit</a></h3>
+      <p class="small muted">Every compiled dependency with its license and the GPLv3
+      compatibility argument.</p>
+    </div>
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent">Repository</a></h3>
+      <p class="small muted">Source, issues, releases and archives with checksums.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <p><strong>got</strong> — Git Over Torrent, v0.1.2. Copyright (C) 2026 Pierre Poissinger.</p>
+    <p>Free software under the GNU General Public License, version 3 or later
+      (<a href="https://github.com/pijalu/gittorent/blob/main/LICENSE">GPL-3.0-or-later</a>).
+      Distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+      implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.</p>
+    <p class="small">Code examples on this page are transcripts of real runs against a local demo
+      repository.</p>
+  </div>
+</footer>
+
+</body>
+</html>
