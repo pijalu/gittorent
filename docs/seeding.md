@@ -349,6 +349,39 @@ origin	got::/tmp/got-demo2/pointer.json (fetch)
 origin	got::/tmp/got-demo2/pointer.json (push)
 ```
 
+The consumer keeps one cache directory per repository ID (`$GOT_CACHE`, else
+`$XDG_CACHE_HOME/got`, else `~/.cache/got`). Real layout after the clone and both pulls above:
+
+```sh
+cd ~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
+find . -maxdepth 2 | sort
+```
+
+```
+.
+./artifacts
+./artifacts/66e3f011a5b30f7d5e2663261e183a03e10a67b6
+./artifacts/c38d7244c528f5d97f9461bc3918f21187e86978
+./lock
+./mirror.git
+./mirror.git/config
+./mirror.git/description
+./mirror.git/HEAD
+./mirror.git/hooks
+./mirror.git/info
+./mirror.git/objects
+./mirror.git/refs
+./snapshots
+./snapshots/1.json
+./snapshots/2.json
+./state.json
+```
+
+`mirror.git` is the verified bare mirror that `git upload-pack` serves; `state.json` records the
+highest verified sequence and its digest, which is what rejects a rollback. `lock` keeps two
+fetches of the same repository from racing. Deleting the directory is safe — the next fetch
+re-verifies and re-downloads from peers.
+
 `got resolve --id <repository>` additionally pins the identity: a pointer naming a different
 repository is refused.
 

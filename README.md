@@ -91,6 +91,31 @@ build`, the module version embedded by `go install module@version`, else `devel`
 Prebuilt archives for linux/darwin on amd64/arm64 with a `SHA256SUMS` file are attached to each
 GitHub release; see [`AGENTS.md`](AGENTS.md) for the release procedure.
 
+## How it works
+
+One publication writes four objects: an immutable single-file **bundle** built from an explicit
+ref allowlist in a staging directory (the live `.git` directory is never published), **torrent
+metainfo** for that bundle, a **signed snapshot** naming the repository ID, a monotonic
+`sequence`, the refs map and each artifact's info-hash + sha256 + size, and the single mutable
+**pointer** that names the newest snapshot plus the peers serving it. The pointer is rewritten
+last, after the artifact is staged, hashed and seeding.
+
+Consumers resolve the pointer, verify in the fixed order below, keep a verified bare mirror and
+serve it to `git upload-pack` through `cmd/git-remote-got`. Their cache lives in
+`$GOT_CACHE`, else `$XDG_CACHE_HOME/got`, else `~/.cache/got`, one directory per repository ID:
+
+```
+~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
+  mirror.git/            verified bare mirror; upload-pack serves this
+  snapshots/<sequence>.json  verified snapshot history
+  artifacts/<infohash>   downloaded bundle artifacts
+  state.json             highest verified sequence + digest (rollback guard)
+  lock                   one fetch at a time per repository
+```
+
+`state.json` is the rollback guard: a snapshot whose sequence is lower than the recorded one, or
+equal with a different digest, is refused before any artifact is touched.
+
 ## Publish (short version)
 
 The complete publisher guide — key handling, what lands in `.git/got`, re-seeding, the
