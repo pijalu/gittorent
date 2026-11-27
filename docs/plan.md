@@ -101,6 +101,31 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → `{gitx,sna
 - `previous` = lowercase hex SHA-256 of the previous snapshot's canonical bytes (chain for audit), `null` for the first.
 - Unknown `format` or non-empty unknown top-level keys ⇒ reject (extension data must live under `extensions`).
 
+### 3.2a Pointer v1 (normative for this repo)
+
+```json
+{
+  "format": 1,
+  "repository": "got1<base32>",
+  "sequence": 3,
+  "snapshot": "snapshots/3.json",
+  "snapshotSha256": "<64 hex, canonical digest>",
+  "artifacts": [{"infoHash": "<40 hex>", "torrent": "staging/3/got-3.bundle.torrent"}],
+  "peers": ["127.0.0.1:6881"]
+}
+```
+
+- The pointer is the only mutable object; it is rewritten on every publication and written *last*, after the artifact is staged, hashed, and seeding.
+- `snapshot`/`torrent` are relative to the pointer's directory, or absolute when the pointer lives outside the state tree. They are hints only: the snapshot signature and the signed `sha256`/`size`/`infoHash` remain authoritative, so a hostile pointer cannot inject content.
+- `peers` are explicit peer addresses. MVP has no swarm discovery, so an empty or absent peer list is a hard fetch error, and non-loopback peers are rejected (a future DHT resolver replaces the peer list, not the trust model).
+- Unknown top-level keys ⇒ reject. `format` must be 1, `sequence` ≥ 1, at least one artifact link, at most 64 peers.
+
+### 3.2b Fetch safety properties (normative)
+
+- **Helper environment hygiene.** Git exports `GIT_DIR` (and may export other repository-locating variables) to remote helpers. `internal/gitx` strips `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_PREFIX`, `GIT_QUARANTINE_PATH` from every child environment, so cache mirrors are never silently written into the client's repository.
+- **One fetch per repository at a time.** A single `git clone` invokes the helper more than once; concurrent fetches take an exclusive `flock` on `<cache>/repos/<id>/lock` and build into `mirror.git.new-<pid>`, so a losing fetch can never install an empty mirror.
+- **Mirror swap is reversible.** A verified staging mirror replaces `mirror.git` by rename; on failure the previous mirror is restored and the client state is not advanced.
+
 ### 3.3 Cache and publisher layouts
 
 ```

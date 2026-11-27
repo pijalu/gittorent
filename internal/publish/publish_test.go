@@ -232,6 +232,57 @@ func TestRepoIDEncoding(t *testing.T) {
 	}
 }
 
+// TestInterruptedPublicationKeepsThePointer proves the write order holds: when a
+// publication fails before the artifacts are staged, neither the pointer nor the
+// publisher state mentions the new sequence, so consumers keep a working remote.
+func TestInterruptedPublicationKeepsThePointer(t *testing.T) {
+	f := newFixture(t)
+	first := f.publish(t)
+	pointerBefore, err := os.ReadFile(first.PointerPath)
+	if err != nil {
+		t.Fatalf("read pointer: %v", err)
+	}
+
+	// Block the next export by occupying the directory it must create.
+	blocked := filepath.Join(f.gitDir, "got", "export", "2")
+	if err := os.MkdirAll(filepath.Dir(blocked), 0o700); err != nil {
+		t.Fatalf("create export parent: %v", err)
+	}
+	if err := os.WriteFile(blocked, []byte("blocked"), 0o600); err != nil {
+		t.Fatalf("block export path: %v", err)
+	}
+	gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if _, err := publish.Publish(ctx, publish.Options{RepoPath: f.repoDir}); err == nil {
+		t.Fatal("Publish succeeded with a blocked export directory")
+	}
+
+	pointerAfter, err := os.ReadFile(first.PointerPath)
+	if err != nil {
+		t.Fatalf("read pointer after failure: %v", err)
+	}
+	if string(pointerAfter) != string(pointerBefore) {
+		t.Fatalf("failed publication rewrote the pointer:\nbefore %s\nafter  %s", pointerBefore, pointerAfter)
+	}
+	published := mustLoadPublisher(t, f.gitDir)
+	if published.Sequence != 1 || published.SnapshotDigest != first.Digest {
+		t.Fatalf("publisher state advanced to sequence %d after a failed publication", published.Sequence)
+	}
+	resolved, err := pointer.FileResolver{Path: first.PointerPath}.Resolve(context.Background())
+	if err != nil {
+		t.Fatalf("pointer no longer resolves: %v", err)
+	}
+	snap, err := snapshot.Decode(resolved.Bytes)
+	if err != nil {
+		t.Fatalf("decode resolved snapshot: %v", err)
+	}
+	if snap.Sequence != 1 {
+		t.Fatalf("pointer resolves to sequence %d, want 1", snap.Sequence)
+	}
+}
+
 func mustLoadPublisher(t *testing.T, gitDir string) *state.Publisher {
 	t.Helper()
 	p, err := state.LoadPublisher(state.PublisherDir(gitDir))
