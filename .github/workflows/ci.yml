@@ -1,34 +1,43 @@
 name: ci
 
+# The gate runs on every push to main, on every pull request, and on demand.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  # Pinned so the gate is reproducible; keep in sync with release.yml.
-  GCOGNIT: github.com/uudashr/gocognit/cmd/gocognit@v1.2.1
-  GOCYCLO: github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
-  STATICCHECK: honnef.co/go/tools/cmd/staticcheck@latest
+concurrency:
+  # A newer commit on the same ref cancels the older run: the results would be stale.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # Both operating systems must report, so one failure never hides the other.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # The Go version comes from go.mod, so CI cannot drift from the toolchain
+      # the module declares. Module downloads are cached per OS + go.sum.
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          check-latest: true
-      - name: Install lint tools
-        run: |
-          go install "$STATICCHECK"
-          go install "$GCOGNIT"
-          go install "$GOCYCLO"
+          cache: true
+      # The lint tools are installed by the Makefile, not by this workflow, so
+      # local runs and CI share one pin list (see `make tools` in the Makefile).
+      - name: Install pinned dev tools
+        run: make tools
       - name: Static analysis, license gate and unit tests
         run: make check
-      - name: End-to-end clone/fetch over loopback torrents
+      - name: End-to-end clone/fetch/pull over loopback torrents
         run: make e2e
