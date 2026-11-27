@@ -70,6 +70,9 @@ type Result struct {
 	// UpToDate reports that the cache already held this exact snapshot, so no
 	// artifact was transferred and the mirror was left untouched.
 	UpToDate bool
+	// Cached reports that the descriptor came from the resolver's offline cache
+	// because the publisher could not be reached.
+	Cached bool
 }
 
 // RepoDir returns the cache directory for a repository ID.
@@ -122,11 +125,13 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 	defer unlock()
-	return apply(ctx, opts, dir, snap, digest, resolved.Peers)
+	return apply(ctx, opts, dir, snap, digest, resolved.Peers, resolved.Cached)
 }
 
 // apply brings the cache up to the verified snapshot while holding the lock.
-func apply(ctx context.Context, opts Options, dir string, snap *snapshot.Snapshot, digest string, peers []string) (*Result, error) {
+func apply(ctx context.Context, opts Options, dir string, snap *snapshot.Snapshot, digest string,
+	peers []string, fromCache bool,
+) (*Result, error) {
 	cached, err := state.LoadClient(dir)
 	if err != nil {
 		return nil, err
@@ -140,6 +145,7 @@ func apply(ctx context.Context, opts Options, dir string, snap *snapshot.Snapsho
 		Digest:     digest,
 		Snapshot:   snap,
 		MirrorDir:  filepath.Join(dir, "mirror.git"),
+		Cached:     fromCache,
 	}
 	if cached.IsUpToDate(snap.Sequence, digest) {
 		if _, err := os.Stat(result.MirrorDir); err == nil {
@@ -190,22 +196,31 @@ func saveClientState(dir string, snap *snapshot.Snapshot, digest string) error {
 	return record.Save(dir)
 }
 
-// Resolve verifies a pointer's snapshot and reports it without downloading
+// Resolved reports a verified descriptor without downloading artifacts.
+type Resolved struct {
+	Snapshot *snapshot.Snapshot
+	Digest   string
+	Peers    []string
+	// Cached reports that the resolver served the descriptor from its own cache.
+	Cached bool
+}
+
+// Resolve verifies a source's snapshot and reports it without downloading
 // artifacts. It is the cheap path behind `got resolve`.
-func Resolve(ctx context.Context, src Source, wantRepository string) (*snapshot.Snapshot, string, error) {
+func Resolve(ctx context.Context, src Source, wantRepository string) (*Resolved, error) {
 	resolved, err := src.Resolve(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	snap, err := verifySnapshot(resolved.Bytes, wantRepository)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	digest, err := snap.Digest()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return snap, digest, nil
+	return &Resolved{Snapshot: snap, Digest: digest, Peers: resolved.Peers, Cached: resolved.Cached}, nil
 }
 
 // verifySnapshot decodes and verifies a snapshot against the key its own

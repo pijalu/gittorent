@@ -1,0 +1,202 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package magnet
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/snapshot"
+	"github.com/pijalu/gittorent/internal/torrentx"
+)
+
+// DefaultTimeout bounds one magnet resolution when the caller supplies none.
+const DefaultTimeout = 2 * time.Minute
+
+// ErrOffline reports a magnet whose peers are gone and whose snapshot is not
+// cached locally.
+var ErrOffline = errors.New("magnet could not be resolved and nothing is cached")
+
+// Source resolves a magnet link into snapshot bytes and artifact metainfo. It
+// satisfies the consumer interface `fetch.Source` structurally, so the whole
+// verification pipeline runs unchanged on the magnet path.
+//
+// Everything it returns is untrusted: the snapshot signature and the signed
+// digests remain the only things a consumer accepts.
+type Source struct {
+	// Link is the parsed magnet.
+	Link Link
+	// CacheRoot is the client cache root; snapshot torrents download beneath it.
+	CacheRoot string
+	// Timeout bounds each transfer when the caller's context has no deadline.
+	Timeout time.Duration
+}
+
+// NewSource parses a magnet link and prepares a resolver for it. Parsing here
+// means a bad link fails before any network work or cache directory is created.
+func NewSource(uri, cacheRoot string, timeout time.Duration) (*Source, error) {
+	link, err := Parse(uri)
+	if err != nil {
+		return nil, err
+	}
+	if cacheRoot == "" {
+		return nil, fmt.Errorf("magnet: no cache root configured")
+	}
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	return &Source{Link: *link, CacheRoot: cacheRoot, Timeout: timeout}, nil
+}
+
+// String renders the canonical link, which is what a clone URLs carry.
+func (s *Source) String() string { return s.Link.String() }
+
+// dataDir is the download directory for the snapshot torrent named by the link.
+func (s *Source) dataDir() string {
+	return filepath.Join(s.CacheRoot, "magnets", s.Link.SnapshotInfoHash)
+}
+
+// Resolve downloads the snapshot torrent's metadata (BEP-9) and bytes from the
+// link's peer hints. If the peers are gone it falls back to an already
+// downloaded snapshot whose bytes are named by the same info-hash, and reports
+// the result as cached.
+func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
+	dir := s.dataDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return pointer.Snapshot{}, fmt.Errorf("create magnet cache %s: %w", dir, err)
+	}
+	info, _, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
+		DataDir:  dir,
+		InfoHash: s.Link.SnapshotInfoHash,
+		Peers:    s.Link.Peers,
+		Timeout:  s.Timeout,
+	})
+	if err != nil {
+		cached, cachedErr := s.cachedSnapshot(dir)
+		if cachedErr == nil {
+			return cached, nil
+		}
+		return pointer.Snapshot{}, fmt.Errorf("%w: %v (peers %v are unreachable; ask the publisher to run `got serve` and share the link it prints)",
+			ErrOffline, err, s.Link.Peers)
+	}
+	if err := s.checkTorrent(info); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	bytes, err := readSnapshotFile(path, info.Length)
+	if err != nil {
+		return pointer.Snapshot{}, err
+	}
+	if err := s.checkContent(info, bytes); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
+}
+
+// MetainfoFor resolves an artifact's info dict over BEP-9 from the same peers.
+// The returned bytes are an untrusted hint until `fetch` checks them against the
+// signed descriptor.
+func (s *Source) MetainfoFor(ctx context.Context, infoHash string) ([]byte, error) {
+	_, miBytes, err := torrentx.Metadata(ctx, torrentx.MetadataSpec{
+		DataDir:  s.dataDir(),
+		InfoHash: infoHash,
+		Peers:    s.Link.Peers,
+		Timeout:  s.Timeout,
+	})
+	return miBytes, err
+}
+
+// checkTorrent validates the snapshot torrent's shape before its bytes are used.
+func (s *Source) checkTorrent(info artifact.Info) error {
+	repository, sequence, err := SplitSnapshotName(info.Name)
+	if err != nil {
+		return err
+	}
+	if info.Length > snapshot.MaxSnapshotBytes {
+		return fmt.Errorf("%w: snapshot torrent is %d bytes, limit is %d",
+			artifact.ErrUnsafeMetainfo, info.Length, snapshot.MaxSnapshotBytes)
+	}
+	if s.Link.Name != "" && s.Link.Name != info.Name {
+		return fmt.Errorf("%w: link names %q, torrent is %q", ErrBadMagnet, s.Link.Name, info.Name)
+	}
+	if s.Link.Length != 0 && s.Link.Length != info.Length {
+		return fmt.Errorf("%w: link says %d bytes, torrent is %d", ErrBadMagnet, s.Link.Length, info.Length)
+	}
+	_ = repository
+	_ = sequence
+	return nil
+}
+
+// checkContent cross-checks the snapshot document against the torrent name it
+// arrived in. The signature is verified later by `fetch`; this only proves the
+// name and the content describe the same publication.
+func (s *Source) checkContent(info artifact.Info, data []byte) error {
+	repository, sequence, err := SplitSnapshotName(info.Name)
+	if err != nil {
+		return err
+	}
+	snap, err := snapshot.Decode(data)
+	if err != nil {
+		return err
+	}
+	if snap.Repository != repository || snap.Sequence != sequence {
+		return fmt.Errorf("%w: torrent %q carries a snapshot for %s sequence %d",
+			ErrBadMagnet, info.Name, snap.Repository, snap.Sequence)
+	}
+	return nil
+}
+
+// cachedSnapshot returns an already downloaded snapshot from this info-hash's
+// cache directory. Bytes are bound to the info-hash by the torrent piece hashes,
+// so a cached copy is exactly what the link names; verification still runs.
+func (s *Source) cachedSnapshot(dir string) (pointer.Snapshot, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return pointer.Snapshot{}, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if _, _, err := SplitSnapshotName(name); err != nil {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		info := artifact.Info{Name: name, Length: int64(len(data))}
+		if err := s.checkTorrent(info); err != nil {
+			continue
+		}
+		if err := s.checkContent(info, data); err != nil {
+			continue
+		}
+		return pointer.Snapshot{Bytes: data, Peers: s.Link.Peers, Cached: true}, nil
+	}
+	return pointer.Snapshot{}, fmt.Errorf("no cached snapshot in %s", dir)
+}
+
+// readSnapshotFile reads the downloaded snapshot with a hard bound.
+func readSnapshotFile(path string, length int64) ([]byte, error) {
+	if length > snapshot.MaxSnapshotBytes {
+		return nil, fmt.Errorf("%w: snapshot is %d bytes, limit is %d",
+			artifact.ErrUnsafeMetainfo, length, snapshot.MaxSnapshotBytes)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read downloaded snapshot %s: %w", path, err)
+	}
+	if int64(len(data)) != length {
+		return nil, fmt.Errorf("%w: snapshot is %d bytes, torrent says %d",
+			artifact.ErrUnsafeMetainfo, len(data), length)
+	}
+	return data, nil
+}

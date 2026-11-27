@@ -122,6 +122,10 @@ type Snapshot struct {
 	Bytes []byte
 	// Peers are explicit peer addresses advertising the artifacts.
 	Peers []string
+	// Cached reports that the bytes came from a local cache because the
+	// resolver could not reach the publisher. It is never a freshness claim:
+	// the signature and sequence checks still run.
+	Cached bool
 }
 
 // Resolver resolves a repository pointer to raw snapshot bytes and peers.

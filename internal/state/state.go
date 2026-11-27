@@ -60,10 +60,17 @@ type Publisher struct {
 	Sequence       int64             `json:"sequence"`
 	SnapshotDigest string            `json:"snapshotDigest"`
 	Snapshot       string            `json:"snapshot"`
-	HeadRef        string            `json:"headRef"`
-	HeadOID        string            `json:"headOid"`
-	Refs           map[string]string `json:"refs"`
-	Artifacts      []ArtifactRecord  `json:"artifacts"`
+	// SnapshotName is the file and torrent name of the snapshot document.
+	SnapshotName string `json:"snapshotName"`
+	// SnapshotInfoHash is the info-hash of the snapshot document's own torrent,
+	// which is what a magnet link carries (plan.md §3.2c).
+	SnapshotInfoHash string `json:"snapshotInfoHash"`
+	// SnapshotTorrent is that torrent's metainfo path relative to the state dir.
+	SnapshotTorrent string            `json:"snapshotTorrent"`
+	HeadRef         string            `json:"headRef"`
+	HeadOID         string            `json:"headOid"`
+	Refs            map[string]string `json:"refs"`
+	Artifacts       []ArtifactRecord  `json:"artifacts"`
 }
 
 // PublisherDir returns the publisher state directory for a git directory.
