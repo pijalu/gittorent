@@ -132,7 +132,16 @@ with `pages: write`/`id-token: write` and the `github-pages` environment.
 
 One repository setting is not code: **Settings → Pages → Build and deployment → Source must be
 `GitHub Actions`**. With `Deploy from a branch` the workflow run fails at the deploy step. Pages
-must also be enabled once for the `github-pages` environment to exist. The site then serves
+must also be enabled once for the `github-pages` environment to exist; enabling it is a single
+API call, and `configure-pages` fails with `Get Pages site failed … HTTP 404` until it is done:
+
+```sh
+gh api -X POST repos/pijalu/gittorent/pages -f build_type=workflow
+gh api repos/pijalu/gittorent/pages   # confirms "build_type":"workflow"
+```
+
+`GITHUB_TOKEN` cannot do this (`enablement: true` needs admin rights), so it stays a maintainer
+action. The site then serves
 `docs/` at `https://pijalu.github.io/gittorent/`; links to the markdown sources point at
 `github.com/pijalu/gittorent/blob/main/docs/...` because Pages would serve `.md` files as raw
 text.
