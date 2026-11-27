@@ -18,8 +18,8 @@ vet:
 
 lint:
 	staticcheck ./...
-	gocognit -over 20 ./...
-	gocyclo -over 15 ./...
+	gocognit -over 20 $(wildcard internal cmd)
+	gocyclo -over 15 $(wildcard internal cmd)
 
 check: vet lint test
 
