@@ -13,7 +13,7 @@ import (
 	"os"
 	"strings"
 
-	"got.local/got/internal/fsx"
+	"github.com/pijalu/gittorent/internal/fsx"
 )
 
 // idPrefix versions the repository ID encoding so a future scheme can be

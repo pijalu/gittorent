@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"got.local/got/internal/state"
+	"github.com/pijalu/gittorent/internal/state"
 )
 
 func TestPublisherRoundTrip(t *testing.T) {

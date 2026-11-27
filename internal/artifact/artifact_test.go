@@ -11,8 +11,8 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 
-	"got.local/got/internal/artifact"
-	"got.local/got/internal/fsx"
+	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/fsx"
 )
 
 func writeFile(t *testing.T, path string, size int) string {

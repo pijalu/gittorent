@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"got.local/got/internal/identity"
+	"github.com/pijalu/gittorent/internal/identity"
 )
 
 const (

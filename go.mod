@@ -1,4 +1,4 @@
-module got.local/got
+module github.com/pijalu/gittorent
 
 go 1.27.4
 

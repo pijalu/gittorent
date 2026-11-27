@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"got.local/got/internal/refs"
+	"github.com/pijalu/gittorent/internal/refs"
 )
 
 // InitMirror creates an empty bare mirror suitable for applying bundles.

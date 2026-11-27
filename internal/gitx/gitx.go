@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"got.local/got/internal/refs"
+	"github.com/pijalu/gittorent/internal/refs"
 )
 
 // MinVersion is the oldest canonical Git this build supports.

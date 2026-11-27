@@ -14,10 +14,10 @@ import (
 	"sort"
 	"syscall"
 
-	"got.local/got/internal/fetch"
-	"got.local/got/internal/gitx"
-	"got.local/got/internal/pointer"
-	"got.local/got/internal/publish"
+	"github.com/pijalu/gittorent/internal/fetch"
+	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/publish"
 )
 
 const usage = `got - Git Over Torrent

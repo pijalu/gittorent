@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"got.local/got/internal/helper"
+	"github.com/pijalu/gittorent/internal/helper"
 )
 
 func serve(t *testing.T, url, input string) (string, error) {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"got.local/got/internal/gittest"
+	"github.com/pijalu/gittorent/internal/gittest"
 )
 
 // TestE2ECloneFetchPull is the M5 acceptance test: canonical git drives the real

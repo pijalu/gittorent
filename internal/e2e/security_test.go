@@ -13,14 +13,14 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 
-	"got.local/got/internal/artifact"
-	"got.local/got/internal/gittest"
-	"got.local/got/internal/identity"
-	"got.local/got/internal/pointer"
-	"got.local/got/internal/publish"
-	"got.local/got/internal/snapshot"
-	"got.local/got/internal/state"
-	"got.local/got/internal/torrentx"
+	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/gittorent/internal/snapshot"
+	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
 // hostilePublication is an attacker-controlled pointer built with the

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"got.local/got/internal/gittest"
+	"github.com/pijalu/gittorent/internal/gittest"
 )
 
 func newRunner(t *testing.T) *Runner {

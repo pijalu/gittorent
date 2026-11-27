@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"got.local/got/internal/fetch"
-	"got.local/got/internal/helper"
+	"github.com/pijalu/gittorent/internal/fetch"
+	"github.com/pijalu/gittorent/internal/helper"
 )
 
 func main() {

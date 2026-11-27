@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"got.local/got/internal/artifact"
-	"got.local/got/internal/gittest"
-	"got.local/got/internal/identity"
-	"got.local/got/internal/pointer"
-	"got.local/got/internal/publish"
-	"got.local/got/internal/snapshot"
-	"got.local/got/internal/state"
+	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/gittorent/internal/snapshot"
+	"github.com/pijalu/gittorent/internal/state"
 )
 
 type fixture struct {

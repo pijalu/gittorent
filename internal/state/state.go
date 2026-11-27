@@ -14,7 +14,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"got.local/got/internal/fsx"
+	"github.com/pijalu/gittorent/internal/fsx"
 )
 
 // Format is the on-disk schema version for both records.

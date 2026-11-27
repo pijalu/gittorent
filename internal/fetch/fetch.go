@@ -16,14 +16,14 @@ import (
 	"strconv"
 	"time"
 
-	"got.local/got/internal/artifact"
-	"got.local/got/internal/fsx"
-	"got.local/got/internal/gitx"
-	"got.local/got/internal/identity"
-	"got.local/got/internal/pointer"
-	"got.local/got/internal/snapshot"
-	"got.local/got/internal/state"
-	"got.local/got/internal/torrentx"
+	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/snapshot"
+	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
 // DefaultTimeout bounds one fetch run.

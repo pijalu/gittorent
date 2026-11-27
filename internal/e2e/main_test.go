@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"got.local/got/internal/gittest"
-	"got.local/got/internal/publish"
+	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/gittorent/internal/publish"
 )
 
 // binaries holds the built got binaries shared by all e2e tests.

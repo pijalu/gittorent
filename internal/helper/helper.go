@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
-	"got.local/got/internal/fetch"
-	"got.local/got/internal/gitx"
-	"got.local/got/internal/pointer"
+	"github.com/pijalu/gittorent/internal/fetch"
+	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/pointer"
 )
 
 // ErrReadOnly reports an attempted push. got repositories are public and

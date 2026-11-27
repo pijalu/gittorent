@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"got.local/got/internal/artifact"
-	"got.local/got/internal/fsx"
-	"got.local/got/internal/torrentx"
+	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
 // stageAndSeed writes a bundle of the given size, stages it, and seeds it. The

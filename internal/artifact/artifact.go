@@ -15,7 +15,7 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 
-	"got.local/got/internal/fsx"
+	"github.com/pijalu/gittorent/internal/fsx"
 )
 
 // PieceLength is the fixed piece size for published artifacts. A fixed value

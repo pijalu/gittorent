@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"time"
 
-	"got.local/got/internal/identity"
-	"got.local/got/internal/refs"
+	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/refs"
 )
 
 // Format is the snapshot schema version produced by this implementation.

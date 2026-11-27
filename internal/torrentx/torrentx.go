@@ -17,8 +17,8 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 
-	"got.local/got/internal/artifact"
-	"got.local/got/internal/fsx"
+	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/fsx"
 )
 
 // DefaultTimeout bounds a single loopback transfer when the caller does not
