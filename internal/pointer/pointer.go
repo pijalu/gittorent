@@ -1,0 +1,195 @@
+// Package pointer resolves the mutable indirection that maps a repository ID to
+// a signed snapshot plus the peers that serve its artifacts.
+//
+// The pointer is the only mutable object in the protocol; the snapshot and every
+// artifact it names are immutable. MVP resolves pointers from the local
+// filesystem; HTTP and BEP-44/46 DHT resolvers implement the same interface.
+package pointer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Format is the pointer schema version produced by this implementation.
+const Format = 1
+
+// MaxPointerBytes bounds a pointer document read from an untrusted source.
+const MaxPointerBytes = 1 << 20
+
+// MaxPeers bounds the peer list.
+const MaxPeers = 64
+
+var (
+	// ErrBadPointer reports a malformed or unsupported pointer document.
+	ErrBadPointer = errors.New("invalid pointer")
+)
+
+// ArtifactLink locates the metainfo bytes for one artifact. The snapshot
+// remains authoritative for what the artifact must hash to; these locations are
+// hints and are verified after reading.
+type ArtifactLink struct {
+	InfoHash string `json:"infoHash"`
+	Torrent  string `json:"torrent"`
+}
+
+// Pointer is the mutable record consumers resolve first.
+type Pointer struct {
+	Format         int            `json:"format"`
+	Repository     string         `json:"repository"`
+	Sequence       int64          `json:"sequence"`
+	Snapshot       string         `json:"snapshot"`
+	SnapshotSHA256 string         `json:"snapshotSha256"`
+	Artifacts      []ArtifactLink `json:"artifacts"`
+	Peers          []string       `json:"peers"`
+}
+
+// Parse strictly decodes a pointer document.
+func Parse(data []byte) (*Pointer, error) {
+	if len(data) == 0 {
+		return nil, fmt.Errorf("%w: pointer is empty", ErrBadPointer)
+	}
+	if len(data) > MaxPointerBytes {
+		return nil, fmt.Errorf("%w: pointer is %d bytes, limit is %d", ErrBadPointer, len(data), MaxPointerBytes)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec.DisallowUnknownFields()
+	var p Pointer
+	if err := dec.Decode(&p); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrBadPointer, err)
+	}
+	if dec.More() {
+		return nil, fmt.Errorf("%w: trailing data after pointer object", ErrBadPointer)
+	}
+	if p.Format != Format {
+		return nil, fmt.Errorf("%w: format %d, this build supports %d", ErrBadPointer, p.Format, Format)
+	}
+	if p.Sequence < 1 {
+		return nil, fmt.Errorf("%w: sequence %d must be positive", ErrBadPointer, p.Sequence)
+	}
+	if p.Snapshot == "" {
+		return nil, fmt.Errorf("%w: snapshot location is empty", ErrBadPointer)
+	}
+	if len(p.Peers) > MaxPeers {
+		return nil, fmt.Errorf("%w: %d peers exceeds limit %d", ErrBadPointer, len(p.Peers), MaxPeers)
+	}
+	if len(p.Artifacts) == 0 {
+		return nil, fmt.Errorf("%w: pointer lists no artifacts", ErrBadPointer)
+	}
+	for i, a := range p.Artifacts {
+		if a.InfoHash == "" || a.Torrent == "" {
+			return nil, fmt.Errorf("%w: artifact %d lacks an info-hash or torrent location", ErrBadPointer, i)
+		}
+	}
+	return &p, nil
+}
+
+// Snapshot is what a resolver hands to the fetch stage: the raw signed bytes and
+// the peers that serve the artifacts, plus a reader for artifact metainfo.
+type Snapshot struct {
+	// Bytes are the raw snapshot document as published (must be verified).
+	Bytes []byte
+	// Peers are explicit peer addresses advertising the artifacts.
+	Peers []string
+}
+
+// Resolver resolves a repository pointer to raw snapshot bytes and peers.
+type Resolver interface {
+	// Resolve returns the published snapshot bytes and the peers serving them.
+	Resolve(ctx context.Context) (Snapshot, error)
+}
+
+// FileResolver reads a pointer file and the snapshot it references, both
+// relative to the pointer's directory.
+type FileResolver struct {
+	// Path is the pointer file location.
+	Path string
+}
+
+// Resolve reads the pointer and the snapshot it names.
+func (r FileResolver) Resolve(_ context.Context) (Snapshot, error) {
+	data, err := readBoundedPointer(r.Path)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	p, err := Parse(data)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	resolved, err := resolveLocal(r.Path, p.Snapshot)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snapshotBytes, err := readBoundedPointer(resolved)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Bytes: snapshotBytes, Peers: p.Peers}, nil
+}
+
+// MetainfoFor returns the metainfo bytes this pointer links for infoHash. The
+// bytes are untrusted hints: the signed snapshot stays authoritative.
+func (r FileResolver) MetainfoFor(_ context.Context, infoHash string) ([]byte, error) {
+	return ReadArtifactMetainfo(r.Path, infoHash)
+}
+
+// ReadArtifactMetainfo reads the metainfo bytes a pointer file links for the
+// given info-hash. The result is untrusted and must be validated by the caller.
+func ReadArtifactMetainfo(pointerPath, infoHash string) ([]byte, error) {
+	data, err := readBoundedPointer(pointerPath)
+	if err != nil {
+		return nil, err
+	}
+	p, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	for _, link := range p.Artifacts {
+		if link.InfoHash != infoHash {
+			continue
+		}
+		resolved, err := resolveLocal(pointerPath, link.Torrent)
+		if err != nil {
+			return nil, err
+		}
+		return readBoundedPointer(resolved)
+	}
+	return nil, fmt.Errorf("%w: pointer does not list artifact %s", ErrBadPointer, infoHash)
+}
+
+// resolveLocal resolves a pointer-relative location. Absolute locations are
+// allowed because a local pointer may legitimately reference artifacts outside
+// its own directory; everything read is verified against the signature and the
+// signed digests, so a hostile location cannot inject content. Relative
+// locations may not escape the pointer's directory.
+func resolveLocal(pointerPath, location string) (string, error) {
+	if filepath.IsAbs(location) {
+		return location, nil
+	}
+	dir := filepath.Dir(pointerPath)
+	joined := filepath.Join(dir, location)
+	rel, err := filepath.Rel(dir, joined)
+	if err != nil {
+		return "", fmt.Errorf("%w: resolving %q: %v", ErrBadPointer, location, err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: %q escapes the pointer directory", ErrBadPointer, location)
+	}
+	return joined, nil
+}
+
+func readBoundedPointer(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if info.Size() > MaxPointerBytes {
+		return nil, fmt.Errorf("%w: %s is %d bytes, limit is %d", ErrBadPointer, path, info.Size(), MaxPointerBytes)
+	}
+	return os.ReadFile(path)
+}

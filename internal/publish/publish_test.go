@@ -1,0 +1,245 @@
+package publish_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base32"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"got.local/got/internal/artifact"
+	"got.local/got/internal/gittest"
+	"got.local/got/internal/identity"
+	"got.local/got/internal/pointer"
+	"got.local/got/internal/publish"
+	"got.local/got/internal/snapshot"
+	"got.local/got/internal/state"
+)
+
+type fixture struct {
+	repoDir string
+	gitDir  string
+	pubKey  ed25519.PublicKey
+	repoID  string
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	root := t.TempDir()
+	repoDir := filepath.Join(root, "repo")
+	gittest.InitWorktree(t, repoDir, "main")
+	gitDir := strings.TrimSpace(gittest.Git(t, repoDir, "rev-parse", "--absolute-git-dir"))
+	repoID, err := publish.Init(gitDir)
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	pub, err := identity.ParseRepoID(repoID)
+	if err != nil {
+		t.Fatalf("ParseRepoID(%q): %v", repoID, err)
+	}
+	return &fixture{repoDir: repoDir, gitDir: gitDir, pubKey: pub, repoID: repoID}
+}
+
+func (f *fixture) publish(t *testing.T) *publish.Result {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	result, err := publish.Publish(ctx, publish.Options{
+		RepoPath: f.repoDir,
+		Now:      func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	t.Cleanup(result.Seeder.Close)
+	return result
+}
+
+// TestPublishSequenceAndFreshness covers the M4 acceptance criterion: two
+// consecutive publications produce distinct info-hashes, increment the sequence,
+// and chain to the previous snapshot digest.
+func TestPublishSequenceAndFreshness(t *testing.T) {
+	f := newFixture(t)
+	first := f.publish(t)
+
+	if first.Sequence != 1 {
+		t.Fatalf("first sequence = %d, want 1", first.Sequence)
+	}
+	if first.Snapshot.Previous != nil {
+		t.Fatalf("first snapshot has previous = %v, want null", *first.Snapshot.Previous)
+	}
+	if err := first.Snapshot.ValidateFor(f.pubKey); err != nil {
+		t.Fatalf("first snapshot does not validate: %v", err)
+	}
+	if first.Snapshot.Repository != f.repoID {
+		t.Fatalf("snapshot repository = %q, want %q", first.Snapshot.Repository, f.repoID)
+	}
+	if len(first.Seeder.Addrs()) == 0 {
+		t.Fatal("first publish produced no seeding addresses")
+	}
+
+	secondHead := gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
+	second := f.publish(t)
+	if second.Sequence != 2 {
+		t.Fatalf("second sequence = %d, want 2", second.Sequence)
+	}
+	if second.Snapshot.Head.OID != secondHead {
+		t.Fatalf("second head = %s, want %s", second.Snapshot.Head.OID, secondHead)
+	}
+	if second.Snapshot.Previous == nil || *second.Snapshot.Previous != first.Digest {
+		t.Fatalf("second previous = %v, want %s", second.Snapshot.Previous, first.Digest)
+	}
+	if second.Descriptor.InfoHash == first.Descriptor.InfoHash {
+		t.Fatal("two publications of different ref states produced the same info-hash")
+	}
+	if err := second.Snapshot.ValidateFor(f.pubKey); err != nil {
+		t.Fatalf("second snapshot does not validate: %v", err)
+	}
+
+	published := mustLoadPublisher(t, f.gitDir)
+	if published.Sequence != 2 || published.SnapshotDigest != second.Digest {
+		t.Fatalf("publisher state = seq %d digest %s, want 2 / %s", published.Sequence, published.SnapshotDigest, second.Digest)
+	}
+	if published.Refs[snapshotHeadRef] != secondHead {
+		t.Fatalf("publisher state refs = %v", published.Refs)
+	}
+}
+
+const snapshotHeadRef = "refs/heads/main"
+
+// TestPointerResolvesToVerifiableSnapshot proves the consumer path: the pointer
+// file alone yields snapshot bytes whose signature and digest verify.
+func TestPointerResolvesToVerifiableSnapshot(t *testing.T) {
+	f := newFixture(t)
+	result := f.publish(t)
+
+	resolved, err := pointer.FileResolver{Path: result.PointerPath}.Resolve(context.Background())
+	if err != nil {
+		t.Fatalf("resolve pointer: %v", err)
+	}
+	if len(resolved.Peers) == 0 {
+		t.Fatal("pointer carries no peers")
+	}
+	snap, err := snapshot.Decode(resolved.Bytes)
+	if err != nil {
+		t.Fatalf("decode resolved snapshot: %v", err)
+	}
+	if err := snap.ValidateFor(f.pubKey); err != nil {
+		t.Fatalf("resolved snapshot does not validate: %v", err)
+	}
+	digest, err := snap.Digest()
+	if err != nil {
+		t.Fatalf("digest: %v", err)
+	}
+	if digest != result.Digest {
+		t.Fatalf("resolved digest = %s, want %s", digest, result.Digest)
+	}
+
+	// The metainfo link must yield bytes that match the signed info-hash.
+	miBytes, err := pointer.ReadArtifactMetainfo(result.PointerPath, result.Descriptor.InfoHash)
+	if err != nil {
+		t.Fatalf("read artifact metainfo: %v", err)
+	}
+	info, err := artifact.Parse(miBytes)
+	if err != nil {
+		t.Fatalf("parse linked metainfo: %v", err)
+	}
+	if info.InfoHash != snap.Artifacts[0].InfoHash || info.Length != snap.Artifacts[0].Size {
+		t.Fatalf("linked metainfo %+v does not match signed artifact %+v", info, snap.Artifacts[0])
+	}
+}
+
+// TestPublishedBundleOnlyCarriesAllowlistedRefs proves the export stage never
+// publishes notes, remotes, hidden refs, or unreachable objects.
+func TestPublishedBundleOnlyCarriesAllowlistedRefs(t *testing.T) {
+	f := newFixture(t)
+	gittest.Git(t, f.repoDir, "update-ref", "refs/notes/commits", gittest.Head(t, f.repoDir))
+	gittest.Git(t, f.repoDir, "update-ref", "refs/remotes/origin/main", gittest.Head(t, f.repoDir))
+	gittest.Git(t, f.repoDir, "tag", "-a", "-m", "release", "v1.0.0")
+	result := f.publish(t)
+
+	heads := gittest.Git(t, f.repoDir, "bundle", "list-heads", result.Descriptor.Path)
+	for _, line := range strings.Split(strings.TrimSpace(heads), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			t.Fatalf("unexpected list-heads line %q", line)
+		}
+		if !strings.HasPrefix(fields[1], "refs/heads/") && !strings.HasPrefix(fields[1], "refs/tags/") {
+			t.Fatalf("bundle exposes non-allowlisted ref %q", fields[1])
+		}
+	}
+	if !strings.Contains(heads, "refs/tags/v1.0.0") {
+		t.Fatalf("bundle is missing the annotated tag ref: %s", heads)
+	}
+	for name, oid := range result.Snapshot.Refs {
+		if !strings.HasPrefix(name, "refs/heads/") && !strings.HasPrefix(name, "refs/tags/") {
+			t.Fatalf("snapshot lists non-allowlisted ref %q", name)
+		}
+		if oid == "" {
+			t.Fatalf("snapshot ref %q has no object id", name)
+		}
+	}
+}
+
+func TestPublishRequiresKey(t *testing.T) {
+	root := t.TempDir()
+	repoDir := filepath.Join(root, "repo")
+	gittest.InitWorktree(t, repoDir, "main")
+	_, err := publish.Publish(context.Background(), publish.Options{RepoPath: repoDir})
+	if !errors.Is(err, publish.ErrNotInitialised) {
+		t.Fatalf("Publish error = %v, want ErrNotInitialised", err)
+	}
+}
+
+func TestInitIsIdempotent(t *testing.T) {
+	f := newFixture(t)
+	again, err := publish.Init(f.gitDir)
+	if err != nil {
+		t.Fatalf("second Init: %v", err)
+	}
+	if again != f.repoID {
+		t.Fatalf("second Init returned %q, want %q", again, f.repoID)
+	}
+	keyPath := filepath.Join(f.gitDir, "got", publish.KeyPath)
+	info, err := os.Stat(keyPath)
+	if err != nil {
+		t.Fatalf("stat key: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("key permissions = %#o, want 0600", perm)
+	}
+}
+
+// TestRepoIDIsDerivedFromKey pins the ID encoding documented in plan.md §1.2.
+func TestRepoIDEncoding(t *testing.T) {
+	f := newFixture(t)
+	if !strings.HasPrefix(f.repoID, "got1") {
+		t.Fatalf("repository id %q lacks the got1 prefix", f.repoID)
+	}
+	if len(f.repoID) != len("got1")+52 {
+		t.Fatalf("repository id %q is %d chars, want 56", f.repoID, len(f.repoID))
+	}
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(f.repoID[4:]))
+	if err != nil {
+		t.Fatalf("decode repository id: %v", err)
+	}
+	if string(raw) != string(f.pubKey) {
+		t.Fatal("repository id does not encode the repository public key")
+	}
+}
+
+func mustLoadPublisher(t *testing.T, gitDir string) *state.Publisher {
+	t.Helper()
+	p, err := state.LoadPublisher(state.PublisherDir(gitDir))
+	if err != nil {
+		t.Fatalf("load publisher state: %v", err)
+	}
+	if p == nil {
+		t.Fatal("publisher state is missing after publishing")
+	}
+	return p
+}
