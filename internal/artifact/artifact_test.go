@@ -46,6 +46,20 @@ func TestIngestProducesParseableMetainfo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ingest: %v", err)
 	}
+	assertDescriptorMatchesSource(t, dir, src, desc)
+	info, err := artifact.Parse(desc.Metainfo)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if info.Name != desc.Name || info.Length != desc.Size || info.InfoHash != desc.InfoHash {
+		t.Fatalf("parsed info = %+v, want name %q length %d infohash %q", info, desc.Name, desc.Size, desc.InfoHash)
+	}
+}
+
+// assertDescriptorMatchesSource checks the staged descriptor against the file it
+// was built from.
+func assertDescriptorMatchesSource(t *testing.T, dir *artifact.Dir, src string, desc artifact.Descriptor) {
+	t.Helper()
 	wantDigest, wantSize, err := fsx.HashFile(src)
 	if err != nil {
 		t.Fatalf("HashFile source: %v", err)
@@ -61,13 +75,6 @@ func TestIngestProducesParseableMetainfo(t *testing.T) {
 	}
 	if raw, err := hex.DecodeString(desc.InfoHash); err != nil || len(raw) != 20 {
 		t.Fatalf("info-hash %q is not a 20-byte hex string: %v", desc.InfoHash, err)
-	}
-	info, err := artifact.Parse(desc.Metainfo)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if info.Name != desc.Name || info.Length != desc.Size || info.InfoHash != desc.InfoHash {
-		t.Fatalf("parsed info = %+v, want name %q length %d infohash %q", info, desc.Name, desc.Size, desc.InfoHash)
 	}
 }
 

@@ -228,29 +228,40 @@ func (r *Repo) PublicRefs(ctx context.Context) (*RefSet, error) {
 }
 
 // resolveHead returns the symbolic HEAD when it points at a published branch,
-// otherwise the lexicographically first branch.
+// otherwise the lexicographically first branch, falling back to any published
+// ref so a tag-only repository still gets a head.
 func (r *Repo) resolveHead(ctx context.Context, published map[string]string) (string, string) {
-	if out, err := r.Runner.Output(ctx, r.GitDir, "symbolic-ref", "-q", "HEAD"); err == nil {
-		name := strings.TrimSpace(string(out))
-		if oid, ok := published[name]; ok {
+	if name, ok := r.symbolicHead(ctx); ok {
+		if oid, found := published[name]; found {
 			return name, oid
 		}
 	}
-	best, bestOID := "", ""
-	for name, oid := range published {
-		if !strings.HasPrefix(name, refs.HeadsPrefix) {
+	name := firstRefName(published, refs.HeadsPrefix)
+	if name == "" {
+		name = firstRefName(published, "")
+	}
+	return name, published[name]
+}
+
+// symbolicHead reports the ref HEAD points at, if it is symbolic.
+func (r *Repo) symbolicHead(ctx context.Context) (string, bool) {
+	out, err := r.Runner.Output(ctx, r.GitDir, "symbolic-ref", "-q", "HEAD")
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(string(out)), true
+}
+
+// firstRefName returns the lexicographically first ref name with the prefix.
+func firstRefName(published map[string]string, prefix string) string {
+	best := ""
+	for name := range published {
+		if !strings.HasPrefix(name, prefix) {
 			continue
 		}
 		if best == "" || name < best {
-			best, bestOID = name, oid
+			best = name
 		}
 	}
-	if best == "" {
-		for name, oid := range published {
-			if best == "" || name < best {
-				best, bestOID = name, oid
-			}
-		}
-	}
-	return best, bestOID
+	return best
 }

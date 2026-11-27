@@ -65,7 +65,17 @@ func (f *fixture) publish(t *testing.T) *publish.Result {
 func TestPublishSequenceAndFreshness(t *testing.T) {
 	f := newFixture(t)
 	first := f.publish(t)
+	assertFirstPublication(t, f, first)
 
+	secondHead := gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
+	second := f.publish(t)
+	assertSecondPublication(t, f, first, second, secondHead)
+}
+
+// assertFirstPublication checks the first snapshot's sequence, chaining and
+// signature.
+func assertFirstPublication(t *testing.T, f *fixture, first *publish.Result) {
+	t.Helper()
 	if first.Sequence != 1 {
 		t.Fatalf("first sequence = %d, want 1", first.Sequence)
 	}
@@ -81,9 +91,12 @@ func TestPublishSequenceAndFreshness(t *testing.T) {
 	if len(first.Seeder.Addrs()) == 0 {
 		t.Fatal("first publish produced no seeding addresses")
 	}
+}
 
-	secondHead := gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
-	second := f.publish(t)
+// assertSecondPublication checks that a republish increments the sequence,
+// chains to the previous digest and changes the artifact.
+func assertSecondPublication(t *testing.T, f *fixture, first, second *publish.Result, secondHead string) {
+	t.Helper()
 	if second.Sequence != 2 {
 		t.Fatalf("second sequence = %d, want 2", second.Sequence)
 	}

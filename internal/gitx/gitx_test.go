@@ -265,6 +265,40 @@ func TestCreateBundleEmpty(t *testing.T) {
 }
 
 func TestIncrementalBundleNeedsPrerequisite(t *testing.T) {
+	r, mirror, deltaBundle, next := incrementalFixture(t)
+
+	emptyRepo := filepath.Join(t.TempDir(), "empty.git")
+	if err := r.InitMirror(context.Background(), emptyRepo); err != nil {
+		t.Fatalf("InitMirror: %v", err)
+	}
+	if err := r.VerifyBundle(context.Background(), emptyRepo, deltaBundle); err == nil {
+		t.Fatal("VerifyBundle accepted a delta bundle whose prerequisite is absent")
+	}
+	if err := r.VerifyBundle(context.Background(), mirror, deltaBundle); err != nil {
+		t.Fatalf("VerifyBundle delta: %v", err)
+	}
+	if err := r.Unbundle(context.Background(), mirror, deltaBundle); err != nil {
+		t.Fatalf("Unbundle delta: %v", err)
+	}
+	if err := r.ReconcileRefs(context.Background(), mirror, "refs/heads/main", map[string]string{"refs/heads/main": next}); err != nil {
+		t.Fatalf("ReconcileRefs: %v", err)
+	}
+	set, err := openRepo(t, r, mirror).PublicRefs(context.Background())
+	if err != nil {
+		t.Fatalf("PublicRefs mirror: %v", err)
+	}
+	if set.OID != next {
+		t.Fatalf("mirror head = %s, want %s", set.OID, next)
+	}
+	if err := r.Fsck(context.Background(), mirror); err != nil {
+		t.Fatalf("Fsck: %v", err)
+	}
+}
+
+// incrementalFixture builds a mirror holding the base commit plus a delta bundle
+// that can only be applied to it.
+func incrementalFixture(t *testing.T) (*Runner, string, string, string) {
+	t.Helper()
 	r := newRunner(t)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -289,33 +323,7 @@ func TestIncrementalBundleNeedsPrerequisite(t *testing.T) {
 	if err := repo.CreateBundle(ctx, deltaBundle, []string{"refs/heads/main"}, []string{base}); err != nil {
 		t.Fatalf("CreateBundle delta: %v", err)
 	}
-
-	emptyRepo := filepath.Join(dir, "empty.git")
-	if err := r.InitMirror(ctx, emptyRepo); err != nil {
-		t.Fatalf("InitMirror: %v", err)
-	}
-	if err := r.VerifyBundle(ctx, emptyRepo, deltaBundle); err == nil {
-		t.Fatal("VerifyBundle accepted a delta bundle whose prerequisite is absent")
-	}
-	if err := r.VerifyBundle(ctx, mirror, deltaBundle); err != nil {
-		t.Fatalf("VerifyBundle delta: %v", err)
-	}
-	if err := r.Unbundle(ctx, mirror, deltaBundle); err != nil {
-		t.Fatalf("Unbundle delta: %v", err)
-	}
-	if err := r.ReconcileRefs(ctx, mirror, "refs/heads/main", map[string]string{"refs/heads/main": next}); err != nil {
-		t.Fatalf("ReconcileRefs: %v", err)
-	}
-	set, err := openRepo(t, r, mirror).PublicRefs(ctx)
-	if err != nil {
-		t.Fatalf("PublicRefs mirror: %v", err)
-	}
-	if set.OID != next {
-		t.Fatalf("mirror head = %s, want %s", set.OID, next)
-	}
-	if err := r.Fsck(ctx, mirror); err != nil {
-		t.Fatalf("Fsck: %v", err)
-	}
+	return r, mirror, deltaBundle, next
 }
 
 func TestReconcileRefsDeletesExtrasAndRejectsBadNames(t *testing.T) {

@@ -1,7 +1,7 @@
 GO ?= go
 BIN := bin
 
-.PHONY: all build install test check vet lint e2e clean
+.PHONY: all build install test check vet lint loc e2e clean
 
 all: check
 
@@ -20,10 +20,22 @@ test:
 vet:
 	$(GO) vet ./...
 
-lint:
+lint: loc
 	staticcheck ./...
-	gocognit -over 20 $(wildcard internal cmd)
-	gocyclo -over 15 $(wildcard internal cmd)
+	gocognit -over 15 $(wildcard internal cmd)
+	gocyclo -over 12 $(wildcard internal cmd)
+
+# loc enforces the file-size budget: 500 lines is the target, 1000 the hard cap.
+# research/ is provenance and is exempt.
+loc:
+	@status=0; for f in $$(git ls-files '*.go' | grep -v '^research/'); do \
+		lines=$$(wc -l < "$$f"); \
+		if [ "$$lines" -gt 1000 ]; then \
+			echo "$$f: $$lines lines exceeds the 1000-line hard cap"; status=1; \
+		elif [ "$$lines" -gt 500 ]; then \
+			echo "warning: $$f: $$lines lines exceeds the 500-line target"; \
+		fi; \
+	done; exit $$status
 
 check: vet lint test
 

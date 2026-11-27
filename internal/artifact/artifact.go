@@ -194,39 +194,65 @@ type Info struct {
 // view of them. Only single-file, v1 torrents within the published bounds are
 // accepted.
 func Parse(data []byte) (Info, error) {
-	if len(data) == 0 {
-		return Info{}, fmt.Errorf("%w: metainfo is empty", ErrUnsafeMetainfo)
-	}
-	if len(data) > MaxMetainfoBytes {
-		return Info{}, fmt.Errorf("%w: metainfo is %d bytes, limit is %d", ErrUnsafeMetainfo, len(data), MaxMetainfoBytes)
-	}
-	mi, err := metainfo.Load(bytes.NewReader(data))
+	mi, err := loadMetainfo(data)
 	if err != nil {
-		return Info{}, fmt.Errorf("%w: decode metainfo: %v", ErrUnsafeMetainfo, err)
-	}
-	if len(mi.PieceLayers) > 0 {
-		return Info{}, fmt.Errorf("%w: hybrid or v2 torrents are not supported", ErrUnsafeMetainfo)
+		return Info{}, err
 	}
 	info, err := mi.UnmarshalInfo()
 	if err != nil {
 		return Info{}, fmt.Errorf("%w: decode torrent info: %v", ErrUnsafeMetainfo, err)
 	}
-	if len(info.Files) > 0 {
-		return Info{}, fmt.Errorf("%w: %d-file torrents are not supported", ErrUnsafeMetainfo, len(info.Files))
-	}
-	if err := ValidateName(info.Name); err != nil {
+	if err := validateSingleFileInfo(info); err != nil {
 		return Info{}, err
 	}
-	if info.Length <= 0 || info.Length > MaxArtifactBytes {
-		return Info{}, fmt.Errorf("%w: length %d is outside 1..%d", ErrUnsafeMetainfo, info.Length, MaxArtifactBytes)
+	return Info{Name: info.Name, Length: info.Length, InfoHash: mi.HashInfoBytes().HexString()}, nil
+}
+
+// loadMetainfo bounds and decodes the outer metainfo dictionary, rejecting
+// torrents whose shape this build does not support.
+func loadMetainfo(data []byte) (*metainfo.MetaInfo, error) {
+	if len(data) == 0 {
+		return nil, fmt.Errorf("%w: metainfo is empty", ErrUnsafeMetainfo)
 	}
-	if info.PieceLength < MinPieceLength || info.PieceLength > MaxPieceLength {
-		return Info{}, fmt.Errorf("%w: piece length %d is outside %d..%d", ErrUnsafeMetainfo, info.PieceLength, MinPieceLength, MaxPieceLength)
+	if len(data) > MaxMetainfoBytes {
+		return nil, fmt.Errorf("%w: metainfo is %d bytes, limit is %d", ErrUnsafeMetainfo, len(data), MaxMetainfoBytes)
+	}
+	mi, err := metainfo.Load(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode metainfo: %v", ErrUnsafeMetainfo, err)
+	}
+	if len(mi.PieceLayers) > 0 {
+		return nil, fmt.Errorf("%w: hybrid or v2 torrents are not supported", ErrUnsafeMetainfo)
+	}
+	return mi, nil
+}
+
+// validateSingleFileInfo enforces the single-file v1 invariants: a safe name, a
+// sane length, an allowed piece length, and a matching piece-count.
+func validateSingleFileInfo(info metainfo.Info) error {
+	if len(info.Files) > 0 {
+		return fmt.Errorf("%w: %d-file torrents are not supported", ErrUnsafeMetainfo, len(info.Files))
+	}
+	if err := ValidateName(info.Name); err != nil {
+		return err
+	}
+	if info.Length <= 0 || info.Length > MaxArtifactBytes {
+		return fmt.Errorf("%w: length %d is outside 1..%d", ErrUnsafeMetainfo, info.Length, MaxArtifactBytes)
+	}
+	if err := validatePieceLength(info); err != nil {
+		return err
 	}
 	pieces := int((info.Length-1)/info.PieceLength+1) * 20
 	if len(info.Pieces) != pieces {
-		return Info{}, fmt.Errorf("%w: %d piece bytes, expected %d for %d bytes in %d-byte pieces",
+		return fmt.Errorf("%w: %d piece bytes, expected %d for %d bytes in %d-byte pieces",
 			ErrUnsafeMetainfo, len(info.Pieces), pieces, info.Length, info.PieceLength)
 	}
-	return Info{Name: info.Name, Length: info.Length, InfoHash: mi.HashInfoBytes().HexString()}, nil
+	return nil
+}
+
+func validatePieceLength(info metainfo.Info) error {
+	if info.PieceLength < MinPieceLength || info.PieceLength > MaxPieceLength {
+		return fmt.Errorf("%w: piece length %d is outside %d..%d", ErrUnsafeMetainfo, info.PieceLength, MinPieceLength, MaxPieceLength)
+	}
+	return nil
 }

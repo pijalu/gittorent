@@ -37,7 +37,9 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → shared pac
 make build       # build ./bin/got and ./bin/git-remote-got
 make install     # go install both CLIs into GOBIN (default GOPATH/bin)
 make test        # go test ./... -count=1
-make check       # vet + staticcheck + gocognit/gocyclo + tests (must be green before commit)
+make lint        # staticcheck + gocognit/gocyclo + file-size budget
+make loc         # file-size budget: warn > 500 lines, fail > 1000
+make check       # vet + lint + tests (must be green before commit)
 make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents)
 ```
 
@@ -55,7 +57,10 @@ Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`.
 
 - Errors: wrap with `fmt.Errorf("...: %w", err)`, lowercase, no trailing punctuation. User-facing failures include the next action.
 - No global mutable state; pass `context.Context` and an explicit logger/callback for progress output.
-- Keep functions small; `gocognit` threshold 20, `gocyclo` 15 (`make check` enforces).
+- Complexity budget, enforced by `make lint`: `gocyclo` ≤ 12, `gocognit` ≤ 15. Applies to tests too — split a large test into helpers rather than lowering the gate.
+- File-size budget, enforced by `make loc`: 500 lines per file is the target, 1000 is the hard cap. When a file grows past the target, split by responsibility, not by line count.
+- SOLID, concretely here: one responsibility per file/package (`gitx` runs git, `snapshot` owns the schema, `publish`/`fetch` orchestrate only); interfaces are declared by the consumer that needs them (`pointer.Resolver`, `fetch.Source`), not by the implementation; dependency direction is `cmd` → `internal/{helper,publish,fetch}` → shared packages, and no package imports `cmd`; extension happens by adding an implementation of an existing interface, never by adding a type switch on concrete packages; no package reaches into another package's storage layout.
+- **Any defect found must be fixed**, not documented away and not left as a TODO. If a fix is genuinely out of scope, stop and report it with the evidence.
 - All filesystem writes: `os.OpenFile` with `0600`/`0700` for keys, atomic rename for state files.
 - Never log private keys or full descriptors containing peer addresses at info level.
 

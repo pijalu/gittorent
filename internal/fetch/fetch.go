@@ -231,38 +231,54 @@ func downloadArtifacts(ctx context.Context, opts Options, dir string, snap *snap
 		return fmt.Errorf("fetch: pointer advertises no peers")
 	}
 	for _, want := range snap.Artifacts {
-		if want.Role != snapshot.RoleBase {
-			return fmt.Errorf("%w: delta artifact %s is not supported by this build",
-				snapshot.ErrUnsupported, want.InfoHash)
-		}
-		miBytes, err := opts.Source.MetainfoFor(ctx, want.InfoHash)
-		if err != nil {
+		if err := downloadArtifact(ctx, opts, dir, want, peers); err != nil {
 			return err
 		}
-		info, err := artifact.Parse(miBytes)
-		if err != nil {
-			return err
-		}
-		if info.InfoHash != want.InfoHash {
-			return fmt.Errorf("%w: metainfo info-hash %s does not match signed %s",
-				artifact.ErrUnsafeMetainfo, info.InfoHash, want.InfoHash)
-		}
-		if info.Length != want.Size {
-			return fmt.Errorf("%w: metainfo length %d does not match signed size %d",
-				artifact.ErrUnsafeMetainfo, info.Length, want.Size)
-		}
-		dataDir := filepath.Join(dir, "artifacts", want.InfoHash)
-		if err := os.MkdirAll(dataDir, 0o700); err != nil {
-			return fmt.Errorf("create artifact directory: %w", err)
-		}
-		if _, err := torrentx.Download(ctx, torrentx.DownloadSpec{
-			DataDir:    dataDir,
-			Metainfo:   miBytes,
-			Peers:      peers,
-			WantSHA256: want.SHA256,
-		}); err != nil {
-			return err
-		}
+	}
+	return nil
+}
+
+// downloadArtifact fetches one signed artifact after checking its metainfo
+// against the signed descriptor.
+func downloadArtifact(ctx context.Context, opts Options, dir string, want snapshot.Artifact, peers []string) error {
+	if want.Role != snapshot.RoleBase {
+		return fmt.Errorf("%w: delta artifact %s is not supported by this build",
+			snapshot.ErrUnsupported, want.InfoHash)
+	}
+	miBytes, err := opts.Source.MetainfoFor(ctx, want.InfoHash)
+	if err != nil {
+		return err
+	}
+	if err := checkArtifactMetainfo(miBytes, want); err != nil {
+		return err
+	}
+	dataDir := filepath.Join(dir, "artifacts", want.InfoHash)
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return fmt.Errorf("create artifact directory: %w", err)
+	}
+	_, err = torrentx.Download(ctx, torrentx.DownloadSpec{
+		DataDir:    dataDir,
+		Metainfo:   miBytes,
+		Peers:      peers,
+		WantSHA256: want.SHA256,
+	})
+	return err
+}
+
+// checkArtifactMetainfo proves the unsigned metainfo describes the signed
+// artifact before any bytes are transferred.
+func checkArtifactMetainfo(miBytes []byte, want snapshot.Artifact) error {
+	info, err := artifact.Parse(miBytes)
+	if err != nil {
+		return err
+	}
+	if info.InfoHash != want.InfoHash {
+		return fmt.Errorf("%w: metainfo info-hash %s does not match signed %s",
+			artifact.ErrUnsafeMetainfo, info.InfoHash, want.InfoHash)
+	}
+	if info.Length != want.Size {
+		return fmt.Errorf("%w: metainfo length %d does not match signed size %d",
+			artifact.ErrUnsafeMetainfo, info.Length, want.Size)
 	}
 	return nil
 }

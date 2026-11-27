@@ -7,6 +7,7 @@
 package pointer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,13 +52,26 @@ type Pointer struct {
 
 // Parse strictly decodes a pointer document.
 func Parse(data []byte) (*Pointer, error) {
+	p, err := decodePointer(data)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePointer(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// decodePointer strictly decodes the pointer document, rejecting unknown fields
+// and trailing data.
+func decodePointer(data []byte) (*Pointer, error) {
 	if len(data) == 0 {
 		return nil, fmt.Errorf("%w: pointer is empty", ErrBadPointer)
 	}
 	if len(data) > MaxPointerBytes {
 		return nil, fmt.Errorf("%w: pointer is %d bytes, limit is %d", ErrBadPointer, len(data), MaxPointerBytes)
 	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var p Pointer
 	if err := dec.Decode(&p); err != nil {
@@ -66,27 +80,36 @@ func Parse(data []byte) (*Pointer, error) {
 	if dec.More() {
 		return nil, fmt.Errorf("%w: trailing data after pointer object", ErrBadPointer)
 	}
+	return &p, nil
+}
+
+// validatePointer enforces the pointer invariants a resolver relies on.
+func validatePointer(p *Pointer) error {
 	if p.Format != Format {
-		return nil, fmt.Errorf("%w: format %d, this build supports %d", ErrBadPointer, p.Format, Format)
+		return fmt.Errorf("%w: format %d, this build supports %d", ErrBadPointer, p.Format, Format)
 	}
 	if p.Sequence < 1 {
-		return nil, fmt.Errorf("%w: sequence %d must be positive", ErrBadPointer, p.Sequence)
+		return fmt.Errorf("%w: sequence %d must be positive", ErrBadPointer, p.Sequence)
 	}
 	if p.Snapshot == "" {
-		return nil, fmt.Errorf("%w: snapshot location is empty", ErrBadPointer)
+		return fmt.Errorf("%w: snapshot location is empty", ErrBadPointer)
 	}
 	if len(p.Peers) > MaxPeers {
-		return nil, fmt.Errorf("%w: %d peers exceeds limit %d", ErrBadPointer, len(p.Peers), MaxPeers)
+		return fmt.Errorf("%w: %d peers exceeds limit %d", ErrBadPointer, len(p.Peers), MaxPeers)
 	}
 	if len(p.Artifacts) == 0 {
-		return nil, fmt.Errorf("%w: pointer lists no artifacts", ErrBadPointer)
+		return fmt.Errorf("%w: pointer lists no artifacts", ErrBadPointer)
 	}
-	for i, a := range p.Artifacts {
+	return validateArtifactLinks(p.Artifacts)
+}
+
+func validateArtifactLinks(links []ArtifactLink) error {
+	for i, a := range links {
 		if a.InfoHash == "" || a.Torrent == "" {
-			return nil, fmt.Errorf("%w: artifact %d lacks an info-hash or torrent location", ErrBadPointer, i)
+			return fmt.Errorf("%w: artifact %d lacks an info-hash or torrent location", ErrBadPointer, i)
 		}
 	}
-	return &p, nil
+	return nil
 }
 
 // Snapshot is what a resolver hands to the fetch stage: the raw signed bytes and

@@ -131,42 +131,63 @@ type DownloadSpec struct {
 // Download fetches one artifact from explicit peers and verifies its digest
 // before returning the local path.
 func Download(ctx context.Context, spec DownloadSpec) (string, error) {
-	info, err := artifact.Parse(spec.Metainfo)
+	info, peers, err := prepareDownload(spec)
 	if err != nil {
 		return "", err
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeoutOr(spec.Timeout))
+	defer cancel()
+	if err := transfer(ctx, spec, info, peers); err != nil {
+		return "", err
+	}
+	return verifyDownload(spec, info)
+}
+
+// prepareDownload validates the metainfo and peer list before any network work.
+func prepareDownload(spec DownloadSpec) (artifact.Info, []torrent.PeerInfo, error) {
+	info, err := artifact.Parse(spec.Metainfo)
+	if err != nil {
+		return artifact.Info{}, nil, err
+	}
 	if len(spec.Peers) == 0 {
-		return "", fmt.Errorf("download %s: no peers supplied", info.Name)
+		return artifact.Info{}, nil, fmt.Errorf("download %s: no peers supplied", info.Name)
 	}
 	peers, err := peerInfos(spec.Peers)
 	if err != nil {
-		return "", err
+		return artifact.Info{}, nil, err
 	}
-	timeout := spec.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	return info, peers, nil
+}
 
+func timeoutOr(d time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return DefaultTimeout
+}
+
+// transfer runs the client that fetches the artifact into spec.DataDir.
+func transfer(ctx context.Context, spec DownloadSpec, info artifact.Info, peers []torrent.PeerInfo) error {
 	client, err := torrent.NewClient(LoopbackConfig(spec.DataDir, ""))
 	if err != nil {
-		return "", fmt.Errorf("start download client: %w", err)
+		return fmt.Errorf("start download client: %w", err)
 	}
 	defer func() { _ = client.Close() }()
 
 	t, err := addMetainfo(client, spec.Metainfo)
 	if err != nil {
-		return "", fmt.Errorf("add torrent to download client: %w", err)
+		return fmt.Errorf("add torrent to download client: %w", err)
 	}
 	t.AddPeers(peers)
 	if err := waitForInfo(ctx, t, info.Name); err != nil {
-		return "", err
+		return err
 	}
 	t.DownloadAll()
-	if err := waitForComplete(ctx, t, info.Name); err != nil {
-		return "", err
-	}
+	return waitForComplete(ctx, t, info.Name)
+}
+
+// verifyDownload checks the downloaded bytes against the signed size and digest.
+func verifyDownload(spec DownloadSpec, info artifact.Info) (string, error) {
 	path := filepath.Join(spec.DataDir, info.Name)
 	digest, size, err := fsx.HashFile(path)
 	if err != nil {
