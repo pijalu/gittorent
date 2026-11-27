@@ -31,7 +31,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Fails fast and loudly when the site assets disappear, instead of deploying a
       # site that links to stylesheets which are not there.
       - name: Verify the site entry point and assets
@@ -42,9 +42,9 @@ jobs:
           test -s docs/seeding.md
           echo "site files present:"
           ls -l docs/index.html docs/assets/site.css docs/seeding.md
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: docs
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
