@@ -34,6 +34,9 @@
 7. **Helper stdin discipline.** After `connect git-upload-pack` the helper must hand the *unread remainder* of stdin to the child (buffered bytes first, then the raw fd). Implemented explicitly and covered by an e2e clone test that installs the real helper on `PATH`.
 8. **Publisher key location.** Keys must not be exported. Stored at `<git-dir>/got/keys/repository.ed25519` with `0600`, alongside publisher state — inside the live `.git` but never part of an artifact (bundles only contain refs/objects).
 
+8. **A pointer file is a side channel, and the spec has no share path that does not need one.** §8 assumes a mutable pointer (file, then BEP-44/46) that someone transmits before the first fetch.
+   → §3.2c adds magnet v1: the snapshot is published as its own single-file torrent, so its info-hash *is* the locator. The pointer stays supported unchanged; the magnet path removes the out-of-band step without changing the trust anchor (signature + signed digests).
+
 ### 1.3 Residual risks carried into implementation
 
 - Public DHT / NAT / third-party-client interoperability remains unproven (spec §1 confidence boundary). MVP tests are loopback-deterministic; DHT tests are milestone M7 and must be gated as such.
@@ -126,6 +129,46 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → `{gitx,sna
 - **One fetch per repository at a time.** A single `git clone` invokes the helper more than once; concurrent fetches take an exclusive `flock` on `<cache>/repos/<id>/lock` and build into `mirror.git.new-<pid>`, so a losing fetch can never install an empty mirror.
 - **Mirror swap is reversible.** A verified staging mirror replaces `mirror.git` by rename; on failure the previous mirror is restored and the client state is not advanced.
 
+### 3.2c Magnet v1 (normative for this repo)
+
+A pointer file is a side channel: someone has to hand it over, and it is rewritten on every publication. Magnet v1 removes it from the share path by making the **snapshot itself** the addressable object — published as its own single-file torrent, so the info-hash of those exact bytes *is* the locator. Nothing mutable is transmitted, so a link never goes stale in transit and no publisher-hosted service has to exist.
+
+**Snapshot torrent.** Every publication additionally stages one single-file v1 torrent whose sole content is the snapshot document:
+
+- name `<repoID>.<sequence>.snapshot.json` (repository ID as defined in §1.2 item 2), fixed piece length `artifact.PieceLength` (256 KiB), same metainfo builder and bounds as bundle artifacts;
+- the seeded bytes are byte-identical to `snapshots/<sequence>.json` — the exact encoding the signature was computed for;
+- its info-hash cannot appear inside the snapshot (self-reference is impossible): it is the magnet's `xt`, and it is recorded in publisher state so `got serve` re-seeds the same torrent after a restart;
+- metainfo lives at `<git-dir>/got/staging/<seq>/<repoID>.<seq>.snapshot.json.torrent`.
+
+**URI.**
+
+```
+magnet:?xt=urn:btih:<40 hex snapshot info-hash>&dn=<repoID>.<seq>.snapshot.json&xl=<bytes>&x.pe=127.0.0.1:51413
+```
+
+- `xt`: exactly one, `urn:btih:` only, 40 hex digits or 32 base32 characters; accepted forms are normalised to lowercase hex. `urn:btmh` and any other scheme ⇒ reject (this build supports v1 torrents only, §6).
+- `x.pe`: one parameter per seeder listen address, 1..64 entries, each validated by the same loopback-only policy as pointer peers. Absent or empty ⇒ hard error with the remedy text (`got publish` prints the magnet; after a restart run `got serve` and use the link it prints).
+- `dn` and `xl` are optional cross-checks only: when present they must equal the fetched snapshot torrent's name and byte length.
+- Unknown parameters — including `tr`, `ws`, `as`, `xs`, `kt`, `so` — ⇒ reject with an explicit "not supported in magnet v1" error. This build has no tracker, webseed or discovery service, and silently ignoring the parameter would promise reachability the client cannot deliver. Trackers arrive with a tracker milestone, not by tolerating the parameter.
+- The whole URI is bounded at 2048 bytes; the parser percent-decodes once and rejects malformed escapes and a repeated `xt`.
+
+**Resolution order** (extends §3.1; the trust anchor is unchanged — signature plus signed digests, nothing else):
+
+1. Parse the magnet strictly (§3.2c rules). The link carries an info-hash and peer hints, no content.
+2. BEP-9 metadata exchange against the `x.pe` peers only: obtain the snapshot torrent's info dict and validate it with the same bound/single-file/piece-length checks used for artifacts, plus the `<repoID>.<seq>.snapshot.json` name pattern.
+3. Download the snapshot file; its integrity against `xt` is guaranteed by the torrent piece hashes, so bytes and locator are bound.
+4. Decode strictly, then §3.1 steps 1–2: signature over canonical bytes against the Ed25519 key the repository ID decodes to, then `format` and `repository`.
+5. Cross-check the torrent name and length against the *verified* `repository` and `sequence` (a renamed snapshot torrent fails here even if it parses), plus `dn`/`xl` when present.
+6. For each signed artifact: BEP-9 metadata exchange for its info-hash from the same peers, `checkArtifactMetainfo` (info-hash and length against the signed descriptor), download, `sha256`/`size` verification, then §3.1 steps 3–6 unchanged.
+
+Consequences that are the point of the design:
+
+- A hostile magnet can only cause a client to fetch bytes that fail steps 3–6. Its power is choosing *which* content is requested and wasting the client's time, never injecting content or replaying an older one (`sequence` monotonicity is untouched).
+- Peer hints are transport metadata: swapping them re-points a fetch at a different peer, which cannot change what the client accepts.
+- Nothing here is a discovery mechanism. Magnet v1 shares an existing torrent with someone who already has the link.
+
+**Offline re-resolve.** A verified snapshot is cached under `<cache>/repos/<repoID>/snapshots/<seq>.json` and the magnet info-hash is recorded in the client state. Re-resolving a known magnet whose peers are gone reports the cached snapshot explicitly as `cached` (never as fresh), so a link that resolved once keeps describing what was verified.
+
 ### 3.3 Cache and publisher layouts
 
 ```
@@ -133,9 +176,11 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → `{gitx,sna
 <cache>/repos/<repoID>/snapshots/<seq>.json  # last valid descriptor per sequence
 <cache>/repos/<repoID>/artifacts/<infohash>/ # downloaded bundles (data dir)
 <cache>/repos/<repoID>/mirror.git            # verified bare mirror used by upload-pack
+<cache>/magnets/<snapshotInfoHash>/          # snapshot torrent data dir (magnet path)
 <git-dir>/got/keys/repository.ed25519        # 0600, never exported
 <git-dir>/got/state.json                     # publisher sequence, artifacts, ref snapshot
-<git-dir>/got/staging/<seq>/                 # immutable artifacts for this publish run
+<git-dir>/got/staging/<seq>/                 # immutable artifacts for this publish run,
+                                             # incl. <repoID>.<seq>.snapshot.json
 ```
 
 `GOT_CACHE` overrides `<cache>` (`$XDG_CACHE_HOME/got` default).
@@ -156,6 +201,7 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M7 | DHT pointer | BEP-44/46 publish/resolve via `anacrolix/dht`, hourly republication, offline cache | two-node local DHT resolve; fallback to cached descriptor when DHT empty |
 | M8 | Deltas (release) | prerequisite-based delta bundles, checkpoints | delta catch-up + missing-prerequisite backfill |
 | M9 | Docs/release | README, security notes, unsupported-feature errors, `got install` | manual smoke + `make check` |
+| M10 | Magnet v1 | snapshot-as-torrent publication, `magnet:` encode/parse, BEP-9 resolve | unit: round-trip + hostile URIs; e2e: `got publish` → magnet → clone over loopback with `git fsck --strict`, forged snapshot behind a magnet rejected, offline re-resolve marked cached |
 
 MVP = M0–M6. DHT (M7) is required for the product claim but is not on the deterministic test path; it is implemented behind `pointer.Resolver` so M0–M6 never depend on it.
 
@@ -169,4 +215,4 @@ MVP = M0–M6. DHT (M7) is required for the product claim but is not on the dete
 
 ## 6. Out of scope (MVP)
 
-`git push` (explicit error), private repositories, shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents, bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release").
+`git push` (explicit error), private repositories, shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents (`urn:btmh` magnets included), bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release"), tracker/webseed/discovery magnet parameters (no such service ships), discovery of a repository from its ID alone (that is M7's DHT problem, not magnet v1's).
