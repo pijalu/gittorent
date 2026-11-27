@@ -16,9 +16,22 @@ loopback tests are deterministic and do not exercise real-world NAT or third-par
 
 ## Install
 
+From the module path (no checkout needed):
+
 ```sh
-make install     # installs `got` and `git-remote-got` into $(go env GOBIN), else $(go env GOPATH)/bin
+# Go 1.16+; installs into $(go env GOBIN), else $(go env GOPATH)/bin
+go install github.com/pijalu/gittorent/cmd/got@latest
+go install github.com/pijalu/gittorent/cmd/git-remote-got@latest
 ```
+
+From a checkout:
+
+```sh
+make install     # installs and stamps `got` and `git-remote-got` into $(go env GOBIN), else $(go env GOPATH)/bin
+```
+
+`got version` prints the build version: the value stamped by `make install`, else the module
+version embedded by `go install module@version`, else `devel` for a plain source build.
 
 Requires Go and canonical `git` on `PATH` (`got` shells out to `git` for all Git semantics and
 never reimplements object or pack handling).
@@ -36,6 +49,7 @@ Usage:
               [--listen ADDR]
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
+  got version                                     print the build version
 ```
 
 Typical publish, then clone from another machine:

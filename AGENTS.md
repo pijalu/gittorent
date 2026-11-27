@@ -24,6 +24,7 @@ internal/artifact/      staging, sha256, v1 torrent metainfo creation
 internal/torrentx/      anacrolix/torrent client config, seeding, downloading
 internal/pointer/       pointer Resolver interface: file, http, (dht)
 internal/state/         publisher state (<git-dir>/got) + client cache state
+internal/version/       build version (linker stamp → module version → devel)
 internal/publish/       export → bundle → verify → metainfo → sign → seed → pointer
 internal/fetch/         resolve → verify → download → verify → mirror → upload-pack
 internal/helper/        remote-helper protocol loop
@@ -34,8 +35,8 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → shared pac
 ## Commands
 
 ```sh
-make build       # build ./bin/got and ./bin/git-remote-got
-make install     # go install both CLIs into GOBIN (default GOPATH/bin)
+make build       # build ./bin/got and ./bin/git-remote-got (version stamped from git describe)
+make install     # go install both CLIs into GOBIN (default GOPATH/bin), version stamped
 make test        # go test ./... -count=1
 make lint        # staticcheck + gocognit/gocyclo + file-size budget
 make loc         # file-size budget: warn > 500 lines, fail > 1000

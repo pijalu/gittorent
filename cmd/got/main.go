@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -21,6 +22,7 @@ import (
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/gittorent/internal/version"
 )
 
 const usage = `got - Git Over Torrent
@@ -33,6 +35,7 @@ Usage:
               [--listen ADDR]
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
+  got version                                     print the build version
 `
 
 func main() {
@@ -59,6 +62,8 @@ func run(args []string) error {
 		return runResolve(rest)
 	case "clone":
 		return runClone(rest)
+	case "version", "--version":
+		return runVersion(os.Stdout)
 	case "help", "-h", "--help":
 		fmt.Fprint(os.Stdout, usage)
 		return nil
@@ -66,6 +71,12 @@ func run(args []string) error {
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+// runVersion prints the build version reported by internal/version.
+func runVersion(w io.Writer) error {
+	_, err := fmt.Fprintf(w, "got %s\n", version.String())
+	return err
 }
 
 // seedFlags are shared by publish and serve.

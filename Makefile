@@ -1,18 +1,25 @@
 GO ?= go
 BIN := bin
 
+# VERSION stamps the binaries so `got version` reports what was built. A tagged
+# build reports the tag; a working copy reports the nearest tag plus a dirty
+# marker. Binaries installed with `go install module@version` do not need this:
+# they fall back to the module version embedded by the go command.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
+LDFLAGS := -X github.com/pijalu/gittorent/internal/version.stamped=$(VERSION)
+
 .PHONY: all build install test check vet lint license loc e2e clean
 
 all: check
 
 build:
 	@mkdir -p $(BIN)
-	$(GO) build -o $(BIN)/got ./cmd/got
-	$(GO) build -o $(BIN)/git-remote-got ./cmd/git-remote-got
+	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN)/got ./cmd/got
+	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN)/git-remote-got ./cmd/git-remote-got
 
 # install both CLIs into GOBIN ($(go env GOBIN), else $(go env GOPATH)/bin).
 install:
-	$(GO) install ./cmd/got ./cmd/git-remote-got
+	$(GO) install -ldflags "$(LDFLAGS)" ./cmd/got ./cmd/git-remote-got
 
 test:
 	$(GO) test ./... -count=1
