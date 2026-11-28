@@ -235,10 +235,10 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M10 | Magnet v1 | snapshot-as-torrent publication, `magnet:` encode/parse, BEP-9 resolve | unit: round-trip + hostile URIs; e2e: `got publish` → magnet → clone over loopback with `git fsck --strict`, forged snapshot behind a magnet rejected, offline re-resolve marked cached |
 | M11 | Chunked artifacts (G6) | content-addressed chunk torrents replacing the full bundle: attribution-based plan, pinned pack bytes, chunk store, multi-artifact snapshot/pointer, `index-pack` fetch path | unit: plan determinism, fork keeps upstream chunks, published chunks reconstruct the signed refs; e2e: fork republishes only its own chunks (same info-hashes for shared ones) and a clone completes from an upstream-only seeder plus a new-chunks-only seeder |
 | M12 | Full-path e2e (G7) | no new production code: the whole seeding/download path driven end to end on a realistic repository (multiple branches, a nested branch name, annotated tags, multi-chunk binary payload) | `make e2e` publishes repository A, an independent client (separate process, private `GOT_CACHE`) clones it and `git fsck --strict` is clean with every branch, tag object and binary byte reproduced; an update is published and the client `fetch` + `pull --ff-only` lands on the signed head; the same repository clones from nothing but its magnet link; and a re-resolve with the publisher gone still produces an intact copy from the client's cache |
-| M13 | Decentralised operation (G8) | serverless discovery per §9: a BEP-44 mutable item mapping `<repoID>` to the newest snapshot, BEP-5 peer discovery plus PEX, uTP, non-loopback peers, `got::<repoID>` as a remote URL, a `GOT_DHT` switch, honest offline and no-peer degradation | §9.10 criteria 1–9 green in the `dht`-tagged suite; the existing loopback e2e unchanged |
+| M13 | Decentralised operation (G8) | serverless discovery per §9: a BEP-44 mutable item mapping `<repoID>` to the newest snapshot, BEP-5 peer discovery plus PEX, uTP, non-loopback peers, `got::<repoID>` as a remote URL, a `GOT_DHT` switch, honest offline and no-peer degradation | §9.10 criteria 1–4 green in `internal/dhtx`, 1/7/8 green in the `e2e` suite over a private in-process DHT relay; 5, 6 and the live probe of 9 open (§9.10 status) |
 | M14 | Swarm (G10) | announce/peer-acquisition/serving work above: every holder announces (`swarm.Announces`), peer sets merged per info-hash and capped (`swarm.Normalize`), waiting for peers instead of failing, hybrid serve-while-downloading peer (`torrentx.Peer`), `got seed` for caches | unit: merge/cap/reject, announce cadence + deregistration + failure tolerance, serve-while-downloading sampled while the peer is still incomplete, wait-for-peers, vanished peer, cache scan; e2e: `git clone got::<repoID>` completes with two seeders holding disjoint chunk sets, both asserted on their own per-torrent upload counters |
 
-MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` and stays off the deterministic `make e2e` path: its tests use a private loopback DHT mesh. §9 is normative for the product claim and is reached through M7 (done) and M13; nothing in §3.1 changed when it landed.
+MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` and runs in `make e2e` like everything else, against a private in-process DHT relay rather than the public network, so the suite is deterministic without being less real. §9 is normative for the product claim and is reached through M7 (done) and M13; nothing in §3.1 changed when it landed.
 
 ## 5. Test strategy
 
@@ -247,7 +247,7 @@ MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` 
 - **Security tests are first-class:** secret exclusion, rollback, forged signature, path traversal in torrent metadata, symlink rejection, corrupt pack, oversized metainfo.
 - **Helper e2e:** build `got` + `git-remote-got` into `t.TempDir()/bin`, prepend to `PATH`, run real `git clone/fetch/pull`.
 - **No weakening:** a test that cannot run (missing binary, no network) is skipped explicitly with `t.Skip` and a reason, never silently passed.
-- **Discovery tests are separate.** Anything that needs the DHT is tagged `dht` and runs with a private DHT on loopback (§9.10), so the deterministic Git path (§3.1) never depends on a distributed service being up.
+- **Discovery never leaves loopback.** Anything that needs the DHT runs against a private in-process DHT relay (§9.10) instead of the public network, so the deterministic Git path (§3.1) never depends on a public DHT being reachable.
 
 ## 6. Out of scope (MVP)
 
@@ -433,7 +433,7 @@ Two rules bind every row: **fail closed** (cache, client state and mirror unchan
 
 ### 9.10 Acceptance criteria (promotion gates)
 
-`make e2e` stays loopback-deterministic (§5). Decentralised behaviour is proven by a separate suite tagged `dht`, driving real binaries with a private DHT on loopback:
+`make e2e` stays loopback-deterministic (§5): the decentralised criteria below run in the same `e2e` build (`-tag e2e`), driving real binaries against a private in-process DHT relay on loopback:
 
 1. **ID-only clone**: two nodes, `got publish` on A, then on B `git clone got::<repoID>` with no pointer, no magnet and no `--peer`; `git fsck --strict` clean.
 2. **Forged item**: an item at the rendezvous target signed by a foreign key is rejected, non-zero, nothing touched.
