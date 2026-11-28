@@ -137,5 +137,11 @@ e2e-network:
 e2e-nat:
 	@sh scripts/e2e-nat.sh
 
+# e2e-interop hands a got publication to a client this project does not own: aria2c, a
+# mainstream C++ BitTorrent client, downloads the seeder's chunk packs through a minimal
+# tracker, and every file is compared byte for byte. Needs docker; about half a minute.
+e2e-interop:
+	@sh scripts/e2e-interop.sh
+
 clean:
 	rm -rf $(BIN)

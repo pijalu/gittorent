@@ -275,6 +275,47 @@ require the description over `WANPPPConnection`, many rate-limit control request
 mapping renewal after a lease expires. It proves the protocol path this tool relies on end to end,
 against a gateway that changes the network rather than pretending to.
 
+## Talking to a BitTorrent client that is not this codebase
+
+Every test above, and the whole suite, runs `got` on both ends — which means both ends share
+`github.com/anacrolix/torrent`. A mistake in how the tool frames a torrent would be made and
+accepted by the same library, and the test would pass. Whether this speaks BitTorrent, rather than
+a private dialect of it, needs a client nobody here wrote.
+
+```sh
+$ make e2e-interop
+```
+
+The script publishes with `--chunk-bytes 64k` so the publication is 45 chunk packs instead of one,
+starts a minimal BEP-3 tracker, and gives `aria2c` the **seeder's own torrent files** with an
+announce URL added. The info dictionary is copied byte for byte: the info-hash is the identity the
+seeder serves by, so rewriting it would hand aria2 a torrent no one is seeding. aria2 runs with
+`--enable-dht=false --bt-enable-lpd=false`, so the tracker really is the only way it finds the
+seeder.
+
+```
+interop: seeder is 192.168.0.137:56847
+interop: seeder stages 45 chunk packs, each with its own torrent
+interop: starting the tracker on 192.168.0.137
+announce http://192.168.0.137:56974/announce
+interop: rewrote 46 of 46 torrents to point at the tracker
+interop: downloading with aria2c in alpine:3.20
+b0667e|OK  |    78KiB/s|/dl/chunk-fc2b71eec082cdd064f29d6a68dc172d4dbcac034eccda8493413dc61283b2d5.pack
+02dfe8|OK  |    11KiB/s|/dl/got1agfokvrztjy4vncxlfn2gmimqlfjkcqofqxocjcsw62hsl7dhqya.1.snapshot.json
+interop: all 46 files are byte-identical after transfer through aria2c
+interop: OK: an independent BitTorrent client fetched a got publication
+```
+
+46 files, because a publication is its 45 chunk packs plus the signed snapshot manifest. Every one
+is compared by SHA-256 against the publisher's own copy, and a missing file fails rather than
+comparing equal.
+
+What this proves: the wire protocol, the torrent framing, the piece size, and the tracker announce
+path are standard enough for a mainstream client to fetch a publication byte for byte. What it does
+not prove: interoperability with clients that only speak magnet/DHT (aria2 was given torrent files),
+swarm behaviour with many outside peers (all of them are local here), and trackerless publication on
+mainnet scale.
+
 ## Known gaps
 
 - **A DHT test used to fail only in a container, and no longer does.** The `linux/arm64` container
