@@ -28,14 +28,18 @@ const ObjectFormatSHA1 = "sha1"
 
 // Artifact kinds and roles.
 const (
-	KindGitBundle = "git-bundle"
-	RoleBase      = "base"
-	RoleDelta     = "delta"
+	// KindGitPack is a self-contained Git pack holding a content-addressed
+	// chunk of a publication's objects (plan.md §3.2d).
+	KindGitPack = "git-pack"
+	RoleBase   = "base"
+	RoleDelta  = "delta"
 )
 
-// Limits bound attacker-controlled input before allocation.
+// Limits bound attacker-controlled input before allocation. MaxArtifacts is
+// generous because one artifact is one chunk: a publication of a large repository
+// is a long list of small packs, not a single bundle.
 const (
-	MaxArtifacts     = 64
+	MaxArtifacts     = 4096
 	MaxPrerequisites = 128
 	MaxSnapshotBytes = 1 << 20
 )
@@ -272,7 +276,7 @@ func validateArtifacts(artifacts []Artifact) error {
 }
 
 func validateArtifact(a Artifact) error {
-	if a.Kind != KindGitBundle {
+	if a.Kind != KindGitPack {
 		return fmt.Errorf("%w: kind %q", ErrUnsupported, a.Kind)
 	}
 	if a.Role != RoleBase && a.Role != RoleDelta {

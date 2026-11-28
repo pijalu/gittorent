@@ -26,8 +26,13 @@ const Format = 1
 // MaxPointerBytes bounds a pointer document read from an untrusted source.
 const MaxPointerBytes = 1 << 20
 
-// MaxPeers bounds the peer list.
-const MaxPeers = 64
+// MaxPeers bounds the peer list. MaxArtifacts bounds the artifact links, so a
+// hostile pointer cannot make a consumer allocate unboundedly; it matches the
+// snapshot's own artifact ceiling.
+const (
+	MaxPeers     = 64
+	MaxArtifacts = 4096
+)
 
 var (
 	// ErrBadPointer reports a malformed or unsupported pointer document.
@@ -102,6 +107,9 @@ func validatePointer(p *Pointer) error {
 	}
 	if len(p.Artifacts) == 0 {
 		return fmt.Errorf("%w: pointer lists no artifacts", ErrBadPointer)
+	}
+	if len(p.Artifacts) > MaxArtifacts {
+		return fmt.Errorf("%w: %d artifacts exceeds limit %d", ErrBadPointer, len(p.Artifacts), MaxArtifacts)
 	}
 	return validateArtifactLinks(p.Artifacts)
 }

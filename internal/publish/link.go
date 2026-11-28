@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/pijalu/gittorent/internal/artifact"
@@ -41,16 +40,17 @@ func magnetLink(snapDesc artifact.Descriptor, peers []string) (string, error) {
 }
 
 // writePointer publishes the mutable pointer last, after the artifacts it names
-// are staged, hashed, and seeded.
-func writePointer(path, stateDir string, key *identity.Key, sequence int64, digest, snapshotRel string,
-	desc artifact.Descriptor, peers []string,
+// are staged, hashed, and seeded. It links the metainfo of every chunk; the
+// snapshot document travels by magnet, so it is not repeated here.
+func writePointer(path, stateDir string, key *identity.Key, sequence int64, digest string,
+	chunks []artifact.Descriptor, peers []string,
 ) error {
 	dir := filepath.Dir(path)
-	snapshotLocation, err := relativeTo(dir, filepath.Join(stateDir, snapshotRel))
+	snapshotLocation, err := relativeTo(dir, filepath.Join(stateDir, snapshotRel(sequence)))
 	if err != nil {
 		return err
 	}
-	torrentLocation, err := relativeTo(dir, desc.Path+".torrent")
+	links, err := artifactLinks(dir, chunks)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func writePointer(path, stateDir string, key *identity.Key, sequence int64, dige
 		Sequence:       sequence,
 		Snapshot:       snapshotLocation,
 		SnapshotSHA256: digest,
-		Artifacts:      []pointer.ArtifactLink{{InfoHash: desc.InfoHash, Torrent: torrentLocation}},
+		Artifacts:      links,
 		Peers:          peers,
 	}
 	data, err := json.Marshal(p)
@@ -71,6 +71,19 @@ func writePointer(path, stateDir string, key *identity.Key, sequence int64, dige
 		return fmt.Errorf("write pointer: %w", err)
 	}
 	return nil
+}
+
+// artifactLinks expresses every chunk's metainfo path relative to the pointer.
+func artifactLinks(dir string, chunks []artifact.Descriptor) ([]pointer.ArtifactLink, error) {
+	links := make([]pointer.ArtifactLink, 0, len(chunks))
+	for _, desc := range chunks {
+		location, err := relativeTo(dir, desc.Path+".torrent")
+		if err != nil {
+			return nil, err
+		}
+		links = append(links, pointer.ArtifactLink{InfoHash: desc.InfoHash, Torrent: location})
+	}
+	return links, nil
 }
 
 // relativeTo expresses target relative to dir when that stays inside dir, and
@@ -87,13 +100,4 @@ func relativeTo(dir, target string) (string, error) {
 	return rel, nil
 }
 
-// sortedRefNames returns ref names in a stable order so bundle bytes (and thus
-// info-hashes) are reproducible for identical ref state.
-func sortedRefNames(refs map[string]string) []string {
-	names := make([]string, 0, len(refs))
-	for name := range refs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
+

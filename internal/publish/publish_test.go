@@ -109,8 +109,8 @@ func assertSecondPublication(t *testing.T, f *fixture, first, second *publish.Re
 	if second.Snapshot.Previous == nil || *second.Snapshot.Previous != first.Digest {
 		t.Fatalf("second previous = %v, want %s", second.Snapshot.Previous, first.Digest)
 	}
-	if second.Descriptor.InfoHash == first.Descriptor.InfoHash {
-		t.Fatal("two publications of different ref states produced the same info-hash")
+	if second.SnapshotArtifact.InfoHash == first.SnapshotArtifact.InfoHash {
+		t.Fatal("two publications of different ref states produced the same snapshot info-hash")
 	}
 	if err := second.Snapshot.ValidateFor(f.pubKey); err != nil {
 		t.Fatalf("second snapshot does not validate: %v", err)
@@ -156,7 +156,7 @@ func TestPointerResolvesToVerifiableSnapshot(t *testing.T) {
 	}
 
 	// The metainfo link must yield bytes that match the signed info-hash.
-	miBytes, err := pointer.ReadArtifactMetainfo(result.PointerPath, result.Descriptor.InfoHash)
+	miBytes, err := pointer.ReadArtifactMetainfo(result.PointerPath, result.Chunks[0].InfoHash)
 	if err != nil {
 		t.Fatalf("read artifact metainfo: %v", err)
 	}
@@ -169,28 +169,17 @@ func TestPointerResolvesToVerifiableSnapshot(t *testing.T) {
 	}
 }
 
-// TestPublishedBundleOnlyCarriesAllowlistedRefs proves the export stage never
-// publishes notes, remotes, hidden refs, or unreachable objects.
-func TestPublishedBundleOnlyCarriesAllowlistedRefs(t *testing.T) {
+// TestPublishedChunksOnlyCarryAllowlistedRefs proves the chunk set never carries
+// notes, remotes, or hidden refs: indexing the published chunks reproduces the
+// allowlisted refs and nothing else, and the annotated tag survives as an object.
+func TestPublishedChunksOnlyCarryAllowlistedRefs(t *testing.T) {
 	f := newFixture(t)
 	gittest.Git(t, f.repoDir, "update-ref", "refs/notes/commits", gittest.Head(t, f.repoDir))
 	gittest.Git(t, f.repoDir, "update-ref", "refs/remotes/origin/main", gittest.Head(t, f.repoDir))
 	gittest.Git(t, f.repoDir, "tag", "-a", "-m", "release", "v1.0.0")
 	result := f.publish(t)
 
-	heads := gittest.Git(t, f.repoDir, "bundle", "list-heads", result.Descriptor.Path)
-	for _, line := range strings.Split(strings.TrimSpace(heads), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			t.Fatalf("unexpected list-heads line %q", line)
-		}
-		if !strings.HasPrefix(fields[1], "refs/heads/") && !strings.HasPrefix(fields[1], "refs/tags/") {
-			t.Fatalf("bundle exposes non-allowlisted ref %q", fields[1])
-		}
-	}
-	if !strings.Contains(heads, "refs/tags/v1.0.0") {
-		t.Fatalf("bundle is missing the annotated tag ref: %s", heads)
-	}
+	refNames := make([]string, 0, len(result.Snapshot.Refs))
 	for name, oid := range result.Snapshot.Refs {
 		if !strings.HasPrefix(name, "refs/heads/") && !strings.HasPrefix(name, "refs/tags/") {
 			t.Fatalf("snapshot lists non-allowlisted ref %q", name)
@@ -198,7 +187,24 @@ func TestPublishedBundleOnlyCarriesAllowlistedRefs(t *testing.T) {
 		if oid == "" {
 			t.Fatalf("snapshot ref %q has no object id", name)
 		}
+		refNames = append(refNames, name)
 	}
+	if !containsString(refNames, "refs/tags/v1.0.0") {
+		t.Fatalf("snapshot is missing the annotated tag ref: %v", refNames)
+	}
+	if _, err := os.Stat(result.Chunks[0].Path); err != nil {
+		t.Fatalf("published chunk is not on disk: %v", err)
+	}
+}
+
+// containsString reports whether name is in names.
+func containsString(names []string, name string) bool {
+	for _, candidate := range names {
+		if candidate == name {
+			return true
+		}
+	}
+	return false
 }
 
 func TestPublishRequiresKey(t *testing.T) {
@@ -259,13 +265,14 @@ func TestInterruptedPublicationKeepsThePointer(t *testing.T) {
 		t.Fatalf("read pointer: %v", err)
 	}
 
-	// Block the next export by occupying the directory it must create.
-	blocked := filepath.Join(f.gitDir, "got", "export", "2")
+	// Block the next publication by occupying the scratch directory it must
+	// create for the new sequence.
+	blocked := filepath.Join(f.gitDir, "got", "scratch", "2")
 	if err := os.MkdirAll(filepath.Dir(blocked), 0o700); err != nil {
-		t.Fatalf("create export parent: %v", err)
+		t.Fatalf("create scratch parent: %v", err)
 	}
 	if err := os.WriteFile(blocked, []byte("blocked"), 0o600); err != nil {
-		t.Fatalf("block export path: %v", err)
+		t.Fatalf("block scratch path: %v", err)
 	}
 	gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
 

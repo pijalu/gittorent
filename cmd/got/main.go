@@ -142,8 +142,9 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	defer result.Seeder.Close()
-	fmt.Printf("repository %s\nsequence %d\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
-		result.Repository, result.Sequence, result.Descriptor.InfoHash, result.Magnet, result.PointerPath,
+	fmt.Printf("repository %s\nsequence %d\nchunks %d (new %d, already staged %d)\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
+		result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(), result.ReusedChunks,
+		result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
 		result.Seeder.Addrs())
 	fmt.Println("serving; press ctrl-c to stop")
 	<-ctx.Done()

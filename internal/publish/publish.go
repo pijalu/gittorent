@@ -1,15 +1,21 @@
 // Copyright (C) 2026 Pierre Poissinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package publish implements the publisher half of the got protocol:
-// export an explicit ref allowlist into a Git bundle, verify it, describe it as
-// an immutable torrent artifact, sign the snapshot that names it, publish the
-// snapshot itself as a second immutable torrent, start seeding both, and only
-// then publish the mutable pointer.
+// Package publish implements the publisher half of the got protocol: split the
+// published refs into content-addressed Git pack chunks, verify they reconstruct
+// that ref state, describe each chunk as an immutable torrent artifact, sign the
+// snapshot that names them, publish the snapshot itself as a second immutable
+// torrent, start seeding, and only then publish the mutable pointer.
 //
 // The write order is a safety property, not an implementation detail: nothing a
 // consumer can reach may reference bytes that are not already staged, hashed,
 // and being seeded.
+//
+// Chunking is the write-amplification fix. A single full bundle changes whenever
+// any object changes, so every publish — and every fork — republished the whole
+// repository. A chunk is addressed by its content, so a fork with extra commits
+// keeps its upstream's chunks byte-identical and therefore seeds the very same
+// torrents (plan.md §3.2d).
 package publish
 
 import (
@@ -21,7 +27,6 @@ import (
 	"time"
 
 	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fsx"
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/snapshot"
@@ -30,7 +35,7 @@ import (
 )
 
 // KeyPath is the repository signing key location inside the publisher state
-// directory. It is never exported: bundles contain refs and objects only.
+// directory. It is never exported: publications contain refs and objects only.
 const KeyPath = "keys/repository.ed25519"
 
 // ErrNotInitialised reports a repository without a signing key.
@@ -58,12 +63,16 @@ type Result struct {
 	SnapshotPath     string
 	SnapshotBytes    []byte
 	Digest           string
-	Descriptor       artifact.Descriptor
+	Chunks           []artifact.Descriptor
+	ReusedChunks     int
 	SnapshotArtifact artifact.Descriptor
 	Magnet           string
 	PointerPath      string
 	Seeder           *torrentx.Seeder
 }
+
+// NewChunkCount reports how many chunks this publication added rather than reused.
+func (r *Result) NewChunkCount() int { return len(r.Chunks) - r.ReusedChunks }
 
 // Resume re-seeds the most recent publication without creating a new sequence.
 // It refreshes the pointer's peer list, which is how a publisher that restarted
@@ -86,36 +95,64 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	record, desc, snapDesc, snap, snapshotBytes := previous.record, previous.bundle, previous.snapshot,
-		previous.snapshotDoc, previous.snapshotBytes
-	seeder, err := torrentx.Seed(ctx, filepath.Dir(desc.Path), opts.ListenAddr, desc.Metainfo, snapDesc.Metainfo)
+	seeder, err := torrentx.Seed(ctx, DataDir(stateDir), opts.ListenAddr, metainfos(previous)...)
 	if err != nil {
 		return nil, err
 	}
-	link, err := magnetLink(snapDesc, seeder.Addrs())
-	if err != nil {
+	if err := republish(ctx, opts, key, stateDir, previous, seeder); err != nil {
 		seeder.Close()
 		return nil, err
 	}
+	return resumeResult(previous, seeder, opts, stateDir, key)
+}
+
+// metainfos collects every torrent a stored publication serves: its chunks, then
+// its snapshot document.
+func metainfos(previous *previousPublication) [][]byte {
+	all := make([][]byte, 0, len(previous.chunks)+1)
+	for _, desc := range previous.chunks {
+		all = append(all, desc.Metainfo)
+	}
+	return append(all, previous.snapshot.Metainfo)
+}
+
+// republish rewrites the pointer for an already staged publication.
+func republish(ctx context.Context, opts Options, key *identity.Key, stateDir string,
+	previous *previousPublication, seeder *torrentx.Seeder,
+) error {
+	_ = ctx
 	pointerFile, err := pointerPath(opts, stateDir)
 	if err != nil {
-		seeder.Close()
+		return err
+	}
+	record := previous.record
+	return writePointer(pointerFile, stateDir, key, record.Sequence, record.SnapshotDigest,
+		previous.chunks, seeder.Addrs())
+}
+
+// resumeResult reports a re-seeded publication.
+func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts Options,
+	stateDir string, key *identity.Key,
+) (*Result, error) {
+	pointerFile, err := pointerPath(opts, stateDir)
+	if err != nil {
 		return nil, err
 	}
-	if err := writePointer(pointerFile, stateDir, key, record.Sequence, record.SnapshotDigest,
-		record.Snapshot, desc, seeder.Addrs()); err != nil {
-		seeder.Close()
+	link, err := magnetLink(previous.snapshot, seeder.Addrs())
+	if err != nil {
 		return nil, err
 	}
+	record := previous.record
 	return &Result{
 		Repository:       key.ID(),
 		Sequence:         record.Sequence,
-		Snapshot:         snap,
+		Snapshot:         previous.snapshotDoc,
 		SnapshotPath:     filepath.Join(stateDir, record.Snapshot),
-		SnapshotBytes:    snapshotBytes,
+		SnapshotBytes:    previous.snapshotBytes,
 		Digest:           record.SnapshotDigest,
-		Descriptor:       desc,
-		SnapshotArtifact: snapDesc,
+		Chunks:           previous.chunks,
+		ReusedChunks:     len(previous.chunks),
+		SnapshotArtifact: previous.snapshot,
 		Magnet:           link,
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
@@ -186,23 +223,19 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 	if prev != nil {
 		sequence = prev.Sequence + 1
 	}
-	desc, err := stageBundle(ctx, repo, refSet, stateDir, sequence)
+	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence)
 	if err != nil {
 		return nil, err
 	}
-	published, err := publishSnapshot(ctx, opts, key, refSet, stateDir, prev, sequence, desc)
-	if err != nil {
-		return nil, err
-	}
-	return published, nil
+	return publishSnapshot(ctx, opts, key, refSet, stateDir, prev, sequence, staged)
 }
 
-// publishSnapshot signs the snapshot, stages it as its own torrent, seeds both
-// torrents, and only then writes state and the pointer.
+// publishSnapshot signs the snapshot, stages it as its own torrent, seeds every
+// chunk plus the snapshot, and only then writes state and the pointer.
 func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSet *gitx.RefSet,
-	stateDir string, prev *state.Publisher, sequence int64, desc artifact.Descriptor,
+	stateDir string, prev *state.Publisher, sequence int64, staged *stagedPublication,
 ) (*Result, error) {
-	snap, err := buildSnapshot(opts, key, refSet, prev, sequence, desc)
+	snap, err := buildSnapshot(opts, key, refSet, prev, sequence, staged.Chunks)
 	if err != nil {
 		return nil, err
 	}
@@ -214,39 +247,46 @@ func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSe
 	if err != nil {
 		return nil, err
 	}
-	snapshotRel, err := writeSnapshot(stateDir, sequence, snapshotBytes)
+	snapDesc, err := stageSnapshotDoc(stateDir, key.ID(), sequence, snapshotBytes)
 	if err != nil {
 		return nil, err
 	}
-	snapDesc, err := stageSnapshot(stateDir, snapshotRel, key.ID(), sequence)
+	seeder, err := torrentx.Seed(ctx, DataDir(stateDir), opts.ListenAddr,
+		chunkMetainfos(staged.Chunks, snapDesc)...)
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.Seed(ctx, filepath.Dir(desc.Path), opts.ListenAddr, desc.Metainfo, snapDesc.Metainfo)
-	if err != nil {
-		return nil, err
-	}
-	result, err := recordPublication(opts, key, snap, digest, snapshotRel, stateDir, desc, snapDesc, seeder, sequence)
+	result, err := recordPublication(opts, key, snap, digest, stateDir, staged.Chunks, snapDesc, seeder)
 	if err != nil {
 		seeder.Close()
 		return nil, err
 	}
 	result.SnapshotBytes = snapshotBytes
+	result.ReusedChunks = staged.Reused
 	return result, nil
 }
 
+// chunkMetainfos collects the torrents one publication seeds.
+func chunkMetainfos(chunks []artifact.Descriptor, snapDesc artifact.Descriptor) [][]byte {
+	all := make([][]byte, 0, len(chunks)+1)
+	for _, desc := range chunks {
+		all = append(all, desc.Metainfo)
+	}
+	return append(all, snapDesc.Metainfo)
+}
+
 // recordPublication persists the publication and advertises it.
-func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot, digest, snapshotRel,
-	stateDir string, desc, snapDesc artifact.Descriptor, seeder *torrentx.Seeder, sequence int64,
+func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot, digest, stateDir string,
+	chunks []artifact.Descriptor, snapDesc artifact.Descriptor, seeder *torrentx.Seeder,
 ) (*Result, error) {
-	if err := savePublisherState(stateDir, key, snap, digest, snapshotRel, desc, snapDesc); err != nil {
+	if err := savePublisherState(stateDir, key, snap, digest, chunks, snapDesc); err != nil {
 		return nil, err
 	}
 	pointerFile, err := pointerPath(opts, stateDir)
 	if err != nil {
 		return nil, err
 	}
-	if err := writePointer(pointerFile, stateDir, key, sequence, digest, snapshotRel, desc, seeder.Addrs()); err != nil {
+	if err := writePointer(pointerFile, stateDir, key, snap.Sequence, digest, chunks, seeder.Addrs()); err != nil {
 		return nil, err
 	}
 	link, err := magnetLink(snapDesc, seeder.Addrs())
@@ -255,76 +295,16 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 	}
 	return &Result{
 		Repository:       key.ID(),
-		Sequence:         sequence,
+		Sequence:         snap.Sequence,
 		Snapshot:         snap,
-		SnapshotPath:     filepath.Join(stateDir, snapshotRel),
+		SnapshotPath:     filepath.Join(stateDir, snapshotRel(snap.Sequence)),
 		Digest:           digest,
-		Descriptor:       desc,
+		Chunks:           chunks,
 		SnapshotArtifact: snapDesc,
 		Magnet:           link,
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
 	}, nil
-}
-
-// previousPublication is everything `got serve` needs to re-advertise the last
-// publication: the state record plus the two descriptor views of its artifacts.
-type previousPublication struct {
-	record        *state.Publisher
-	bundle        artifact.Descriptor
-	snapshot      artifact.Descriptor
-	snapshotDoc   *snapshot.Snapshot
-	snapshotBytes []byte
-}
-
-// loadPrevious reads and cross-checks the recorded publication against the
-// loaded key and the staged bytes.
-func loadPrevious(gitDir, stateDir string, key *identity.Key) (*previousPublication, error) {
-	record, err := state.LoadPublisher(stateDir)
-	if err != nil {
-		return nil, err
-	}
-	if record == nil {
-		return nil, fmt.Errorf("nothing published in %s yet; run `got publish` first", gitDir)
-	}
-	if record.Repository != key.ID() {
-		return nil, fmt.Errorf("published state belongs to %s, but the signing key is %s", record.Repository, key.ID())
-	}
-	desc, snapshotBytes, snap, err := loadPublishedArtifact(stateDir, record)
-	if err != nil {
-		return nil, err
-	}
-	snapDesc, err := loadSnapshotDescriptor(stateDir, record)
-	if err != nil {
-		return nil, err
-	}
-	return &previousPublication{
-		record:        record,
-		bundle:        desc,
-		snapshot:      snapDesc,
-		snapshotDoc:   snap,
-		snapshotBytes: snapshotBytes,
-	}, nil
-}
-
-// loadSnapshotDescriptor rebuilds the snapshot torrent descriptor from state.
-func loadSnapshotDescriptor(stateDir string, record *state.Publisher) (artifact.Descriptor, error) {
-	metainfo, err := loadSnapshotTorrent(stateDir, record)
-	if err != nil {
-		return artifact.Descriptor{}, err
-	}
-	desc := artifact.Descriptor{
-		Name:     record.SnapshotName,
-		Path:     filepath.Join(stateDir, stagingDir(record.Sequence), record.SnapshotName),
-		InfoHash: record.SnapshotInfoHash,
-		Metainfo: metainfo,
-	}
-	_, size, err := fsx.HashFile(desc.Path)
-	if err != nil {
-		return artifact.Descriptor{}, fmt.Errorf("stat staged snapshot: %w", err)
-	}
-	desc.Size = size
-	return desc, nil
 }
 
 // loadPublisherState reads the previous publisher record and checks that it

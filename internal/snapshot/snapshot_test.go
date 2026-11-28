@@ -45,7 +45,7 @@ func newSnapshot(t *testing.T, key *identity.Key) *Snapshot {
 			"refs/tags/v1":    testOID2,
 		},
 		Artifacts: []Artifact{{
-			Kind:          KindGitBundle,
+			Kind:          KindGitPack,
 			Role:          RoleBase,
 			InfoHash:      testIH,
 			SHA256:        testDigest,
@@ -278,7 +278,7 @@ func TestValidateRejects(t *testing.T) {
 			s.Artifacts = make([]Artifact, MaxArtifacts+1)
 			for i := range s.Artifacts {
 				s.Artifacts[i] = Artifact{
-					Kind: KindGitBundle, Role: RoleBase,
+					Kind: KindGitPack, Role: RoleBase,
 					InfoHash: strings.Repeat("0", 40), SHA256: testDigest, Size: 1,
 				}
 			}
