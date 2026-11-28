@@ -1,0 +1,183 @@
+# How `got` works
+
+This is the deep dive behind the [README](../README.md): what a publication is made of, what a
+consumer checks before it trusts anything, where the cache lives, and what the security model
+actually rests on. It stays at the level a user or an integrator needs; the normative decisions
+(schema, canonical encoding, exact verification order) live in [`plan.md`](plan.md), and the
+publisher's step-by-step guide is [`seeding.md`](seeding.md).
+
+## The two sides
+
+```
+publisher:  plan objects → chunk packs → verify → torrent per chunk → sign snapshot
+            → snapshot torrent → seed all → pointer + magnet link
+consumer:   pointer | magnet | name → verify signature → download missing chunks → verify
+            → index-pack → mirror → upload-pack
+```
+
+One publication writes:
+
+- **chunk files** — self-contained Git packs, one torrent each, named after the SHA-256 of their
+  bytes, built from an explicit ref allowlist in a staging directory (the live `.git` directory is
+  never published);
+- **torrent metainfo** per chunk;
+- a **signed snapshot** naming the repository ID, a monotonic `sequence`, the refs map and each
+  chunk's info-hash, sha256 and size;
+- a **separate torrent whose only content is that snapshot document**, which is what makes a
+  magnet link possible: the info-hash of the snapshot's own bytes is the whole locator;
+- the single mutable **pointer**, rewritten last — after the artifacts are staged, hashed and
+  seeding — so an interrupted publish leaves the previous pointer intact.
+
+Consumers apply the snapshot to a verified bare mirror and serve that mirror to
+`git upload-pack` through `cmd/git-remote-got`, which is why clones and pulls behave like any
+other remote.
+
+## Identity
+
+`got init` creates one Ed25519 key per repository under `<git-dir>/got/keys/repository.ed25519`
+(mode `0600`) and derives the repository's public name from it, e.g.
+`got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq`. The name is self-certifying: it is a
+hash of the public key, so a locator cannot be redirected to a different project without the
+consumer noticing.
+
+Losing the key loses the identity — consumers reject snapshots signed by a different repository
+ID. Never commit it; it is inside `.git`, not in the working tree.
+
+## Chunks, and why forks are cheap
+
+A chunk's name is the SHA-256 of its bytes, so **identical objects always produce the same
+torrent and the same info-hash**, whatever repository they appear in. Publishing a fork therefore
+re-publishes only the chunks it actually added, and a peer that holds only the upstream's chunks
+can still serve most of a fork's clone.
+
+One caveat, stated in [`plan.md` M18](plan.md): pack bytes are deterministic per engine, not
+across engines. The same objects packed by canonical `git` and by the built-in go-git engine are
+both valid packs but produce different chunk names, so a publication's chunks depend on the engine
+that built it. That is safe — the snapshot signs the digests it produced — but a fork seeds its
+upstream's chunks only when it publishes with the same engine.
+
+## Locators: pointer, magnet, name
+
+| locator | what it is | why you would use it |
+| --- | --- | --- |
+| **pointer file** | a small JSON file naming the newest snapshot and the peers serving it | local convenience, CI, a hand-off that is not public |
+| **magnet link** | `magnet:?xt=urn:btih:…` — the info-hash of the signed snapshot torrent, plus `x.pe` peer hints | self-contained sharing; nothing mutable is transmitted |
+| **repository name** | `got1…`, resolved through a signed BEP-44 DHT item | discovery with no pointer and no link |
+
+All three are **hints, never trust roots**. A locator decides *where* bytes are; the signature and
+the signed digests decide *what* they are. A hostile pointer or magnet can therefore only make a
+client fetch bytes that fail verification.
+
+Magnet v1 is strict on purpose: `xt` must be exactly one `urn:btih` hash (40 hex or 32 base32),
+`x.pe` must be at least one loopback address in this build, and tracker/webseed/discovery
+parameters (`tr`, `ws`, `as`, `xs`) are **rejected with a reason** instead of being ignored —
+nothing here would honour them:
+
+```console
+$ got resolve --magnet 'magnet:?xt=urn:btmh:1220deadbeef&x.pe=127.0.0.1:6881'
+got: invalid magnet link: xt "urn:btmh:1220deadbeef" is not a urn:btih: info-hash (v2/urn:btmh links are not supported)
+```
+
+`GOT_DHT=off` (or `--offline`) disables name discovery; `--bootstrap NODE` points a client at a
+private DHT instead of the public routers.
+
+## Verification order
+
+Fixed and load-bearing — every consumer runs it before a single object reaches Git:
+
+1. Ed25519 signature over the canonical snapshot bytes.
+2. Repository ID and snapshot format.
+3. Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is
+   fatal.
+4. Per-chunk info-hash plus the signed sha256 and size.
+5. `git index-pack` for every chunk and `git fsck --strict` (or the built-in engine's equivalent).
+6. Applied refs equal the signed refs map, exactly.
+
+On the magnet path the snapshot torrent's bytes are bound to the link's info-hash by the torrent
+piece hashes before the same order runs, which is why a hostile link fails at the signature stage
+and a renamed snapshot torrent fails the name/content cross-check.
+
+Discovery never becomes a verification step: anything that finds content may only decide what to
+*request*. Availability failures are reported as availability failures, never as integrity
+failures, or the reverse.
+
+## The consumer cache
+
+`$GOT_CACHE`, else `$XDG_CACHE_HOME/got`, else `~/.cache/got`, one directory per repository ID:
+
+```
+~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
+  mirror.git/                 verified bare mirror; upload-pack serves this
+  snapshots/<sequence>.json   verified snapshot history
+  state.json                  highest verified sequence + digest (rollback guard)
+  lock                        one fetch at a time per repository
+~/.cache/got/chunks/chunk-<sha256>.pack   content-addressed chunk store, shared by every
+                                          repository in this cache root: cloning a fork after
+                                          its upstream downloads only the new chunks
+~/.cache/got/dht/<repository>/            DHT peer state for name resolution
+~/.cache/got/magnets/<snapshot-infohash>/ snapshot torrent data dir (magnet path only)
+```
+
+`state.json` is the rollback guard: a snapshot whose sequence is lower than the recorded one, or
+equal with a different digest, is refused before any artifact is touched.
+
+## Git is optional
+
+`got` is an all-in-one Git client, not a wrapper: `init`, `add`, `commit`, `log`, `diff`, `show`,
+`branch`, `checkout`, `merge`, `tag`, `remote`, `publish`, `resolve` and `clone` all work with no
+`git` binary on `PATH`. If git is installed it is used, because it is the reference implementation
+and the authoritative path; on a machine without git the built-in
+[go-git](https://github.com/go-git/go-git) engine answers the same questions — pack assembly, pack
+indexing, ref reconciliation and a re-hash-based integrity check, in the same verification order,
+with the same refusals.
+
+One operation still needs canonical git: `git clone got://<repo>`, because that client *is* git —
+the helper serves the verified mirror through `git upload-pack`. `got clone` has no such
+requirement.
+
+A repository `got` writes is an ordinary repository: canonical `git` opens it without repair and
+`git fsck --strict` stays clean, which is a gate in the test suite rather than a claim.
+
+## Being a good peer
+
+Every verified chunk stays servable, so a consumer is a peer, not a leecher:
+
+```sh
+got seed --cache ~/.cache/got        # serve and announce everything this cache holds
+got clone --peer 127.0.0.1:6881 --magnet 'magnet:?xt=…' dir   # dial an explicit peer for bytes
+```
+
+`--peer ADDR[,ADDR]` adds dial hints to any clone, fetch or resolve; it supplements discovery
+rather than replacing the snapshot locator, because the bytes and the signed record are found
+separately. A bare repository name still needs its DHT item; a pointer or a magnet already
+carries everything except the addresses.
+
+`got publish` and `got serve` announce what they seed immediately, refresh every 30 minutes, and
+deregister on exit. A partial holder is useful: peers merge their sources per chunk, so the
+chunks you happen to have count. [`seeding.md` §7a](seeding.md) covers what a cache node serves
+and what it costs.
+
+## Security model
+
+Trust rests on the repository key, not on the transport:
+
+- a pointer or a magnet link is unauthenticated input, so a hostile one cannot inject content;
+- rollback and equal-sequence conflicts are fatal;
+- publishing is read-only, so there is no write path to attack;
+- published snapshots cannot be revoked, only superseded — if a secret reaches a published
+  commit, rotate the secret;
+- torrents add no privacy: publishing reveals peer addresses and there is no access control.
+
+Refused loudly, never partially published: SHA-256 repositories, shallow or partial repositories,
+alternates, symlinks inside artifacts, thin packs, LFS payload expectations, oversized metainfo.
+
+## What is proven, and what is not
+
+Proven: the vertical slice end to end against real `git` over loopback torrents (`make e2e` drives
+real clone, fetch and pull), interop in both directions with canonical git, rollback and equivocation
+refusal, forged signature and forged item refusal, path traversal and corrupt pack refusal, and the
+per-target build/test matrix in [`platforms.md`](platforms.md).
+
+Not proven: public-swarm behaviour, NAT traversal and interoperability with third-party BitTorrent
+clients. Peer addresses are validated as loopback in this build, so a publication is consumable on
+the publishing machine — treat the swarm as a working group of one until that changes.

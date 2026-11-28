@@ -235,6 +235,18 @@ text.
 
 Every code block on the site is a transcript of a real run — update the HTML when a command's
 output changes, and keep `docs/seeding.md` (the canonical publisher guide) in sync with it.
+`docs/concepts.md` is the deep dive: the site and the README stay high level and link to it rather
+than explaining chunks, snapshots and the verification order themselves. `docs/assets/quickstart.png`
+is a real screenshot of the site's quick-start section (re-capture it with headless Chrome after
+editing that section: `--headless --force-device-scale-factor=2 --window-size=1280,2380
+--screenshot=docs/assets/quickstart.png file://$PWD/docs/index.html`).
+
+## Agent skill
+
+`skills/got/SKILL.md` is a ready-made agent skill (YAML frontmatter + instructions) so an agent can
+drive `got` without rediscovering the flags and the failure modes. It is user-facing documentation,
+not part of the binary: update it in the same commit as any change to a command's flags, output
+fields, or error strings.
 
 ## Testing rules
 

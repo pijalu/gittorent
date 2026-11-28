@@ -277,4 +277,6 @@ private key, impersonate it — which is why the key is the whole security model
   offline behaviour, threat model, acceptance gates.
 - [`seeding.md`](seeding.md) — publishing, re-seeding and sharing in practice, today's commands.
 - [`feasibility.md`](feasibility.md) — the evidence behind the DHT/mutable-pointer approach.
-- [`../README.md`](../README.md) — install, limits, security summary.
+- [`concepts.md`](concepts.md) — how a publication is built and verified: chunks, snapshots,
+  locators, cache layout, verification order, security model.
+- [`../README.md`](../README.md) — install, the command map, limits, and where to read next.

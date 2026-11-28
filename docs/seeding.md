@@ -3,7 +3,7 @@
 This guide is for the person who **publishes** a Git repository and keeps it available:
 it covers the one-time key setup, the publish/update/re-seed loop, what `got` writes into
 your `.git` directory, what you can and cannot share today, and every error you are likely
-to hit. For cloning on the consumer side see [`../README.md`](../README.md#clone-and-update);
+to hit. For cloning on the consumer side see [`../README.md`](../README.md);
 for the normative protocol decisions see [`plan.md`](plan.md).
 
 Every command below was run against a real repository and its output is pasted verbatim from
@@ -701,7 +701,8 @@ Consequences for you as a publisher:
 
 ## 13. Related documents
 
-- [`../README.md`](../README.md) — what `got` is, install, clone/update, limits.
+- [`../README.md`](../README.md) — what `got` is, install, the command map, limits.
+- [`concepts.md`](concepts.md) — how a publication is built and verified: chunks, snapshots, cache layout, security model.
 - [`decentralization.md`](decentralization.md) — the no-server model, threat model, offline behaviour, and what is shipped versus specified.
 - [`plan.md`](plan.md) — normative protocol decisions, milestones (M7 = DHT pointer, M13 = decentralised operation).
 - [`feasibility.md`](feasibility.md) — evidence-backed spec (research output).
