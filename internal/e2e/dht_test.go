@@ -32,7 +32,7 @@ func dhtRelay(t *testing.T) *dhtx.Node {
 // dhtEnv is the environment a consumer needs to find a repository by name: a
 // bootstrap node and a cache root. No pointer, no magnet, no peer address.
 func (h *harness) dhtEnv(relay string) []string {
-	return append(h.gitEnv(), "GOT_DHT_BOOTSTRAP="+relay, "GOT_DHT=on")
+	return envWith(h.gitEnv(), "GOT_DHT_BOOTSTRAP="+relay, "GOT_DHT=on")
 }
 
 // TestE2EDHTNameOnlyClone is the M7 acceptance test (§9.10 criterion 1): a
@@ -41,7 +41,7 @@ func (h *harness) dhtEnv(relay string) []string {
 func TestE2EDHTNameOnlyClone(t *testing.T) {
 	h := newHarness(t)
 	relay := dhtRelay(t)
-	publisher := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	publisher := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	if err := h.waitForSequence(1, 90*time.Second); err != nil {
 		t.Fatalf("publish: %v\n%s", err, publisher.output())
@@ -79,7 +79,7 @@ func TestE2EDHTNameOnlyClone(t *testing.T) {
 func TestE2EDHTNameOnlyCLIClone(t *testing.T) {
 	h := newHarness(t)
 	relay := dhtRelay(t)
-	publisher := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	publisher := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	if err := h.waitForSequence(1, 90*time.Second); err != nil {
 		t.Fatalf("publish: %v\n%s", err, publisher.output())
@@ -101,7 +101,7 @@ func TestE2EDHTNameOnlyCLIClone(t *testing.T) {
 // discovery switched off the failure is bounded, explicit, and names the way out.
 func TestE2EDHTOfflineNamesTheRemedy(t *testing.T) {
 	h := newHarness(t)
-	offline := append(h.gitEnv(), "GOT_DHT=off")
+	offline := envWith(h.gitEnv(), "GOT_DHT=off")
 	resolve := startProcess(t, offline, filepath.Join(binaries, "got"), "resolve", "--id", h.pubKey)
 	err := resolve.wait()
 	if err == nil {
@@ -112,8 +112,9 @@ func TestE2EDHTOfflineNamesTheRemedy(t *testing.T) {
 		t.Fatalf("offline failure does not name the remedy:\n%s", out)
 	}
 
-	// --offline is the same switch on the command line, and it never dials.
-	flagOffline := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	// --offline is the same switch on the command line, and it never dials. Discovery is
+	// enabled here so the flag, not the environment, is what refuses.
+	flagOffline := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"resolve", "--id", h.pubKey, "--offline")
 	if err := flagOffline.wait(); err == nil {
 		t.Fatalf("got resolve --offline succeeded:\n%s", flagOffline.output())

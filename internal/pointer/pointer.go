@@ -221,6 +221,19 @@ func resolveLocal(pointerPath, location string) (string, error) {
 	return joined, nil
 }
 
+// ReadFile reads and validates one pointer document.
+//
+// It exists for the callers that must learn a repository ID from a pointer without
+// resolving it: a clone records `follow:` in front of the locator it was given, and a
+// pointer file names the repository in its `repository` field.
+func ReadFile(path string) (*Pointer, error) {
+	data, err := readBoundedPointer(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(data)
+}
+
 func readBoundedPointer(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {

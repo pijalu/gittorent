@@ -201,8 +201,8 @@ against real `git`. These limits are deliberate scope, not bugs:
   inside artifacts, LFS payloads, oversized metainfo.
 
 [`docs/production-readiness.md`](docs/production-readiness.md) lists the gaps that stand between this
-and software you rely on for work — cache growth, resource limits, and one locator that cannot follow
-updates — each ranked and tracked as an issue.
+and software you rely on for work — cache growth, no resource limits on a seeder, the cost of an
+update — each ranked and tracked as an issue.
 
 ## Platform support
 

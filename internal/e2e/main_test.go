@@ -100,13 +100,40 @@ func (h *harness) publish() *publish.Result {
 }
 
 // gitEnv is the environment a git client needs to reach a got remote.
+//
+// Discovery is off by default: the suite publishes in-process on loopback, where no DHT can
+// advertise anything, and a name lookup that reaches the public routers would only add
+// minutes of waiting before the pinned locator answers. A test that exercises discovery
+// asks for it with envWith.
 func (h *harness) gitEnv() []string {
 	return append(os.Environ(),
 		"PATH="+binaries+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GOT_CACHE="+h.cache,
+		"GOT_DHT=off",
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
 	)
+}
+
+// envWith adds variables to base, replacing any previous value for the same key so the
+// child process never sees a duplicate that depends on which copy its libc reads first.
+func envWith(base []string, pairs ...string) []string {
+	replaced := make(map[string]struct{}, len(pairs))
+	for _, pair := range pairs {
+		if i := strings.IndexByte(pair, '='); i > 0 {
+			replaced[pair[:i]] = struct{}{}
+		}
+	}
+	kept := make([]string, 0, len(base)+len(pairs))
+	for _, entry := range base {
+		if i := strings.IndexByte(entry, '='); i > 0 {
+			if _, drop := replaced[entry[:i]]; drop {
+				continue
+			}
+		}
+		kept = append(kept, entry)
+	}
+	return append(kept, pairs...)
 }
 
 // git runs a real git command in dir and returns combined output.

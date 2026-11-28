@@ -121,6 +121,10 @@ the pin, never a requirement, so no locator form is made mandatory.
 `got pull --follow` applies the same behaviour to a locator you typed, and the printed remedy for an
 old clone is `got remote set-url origin got::follow:<locator>`.
 
+Every pin follows, including a pointer file: it names its repository inside its own document, so a
+clone from `--pointer` records `got::follow:/path/to/pointer.json`. The path keeps answering when
+discovery is off, which is why it is recorded rather than the name it contains.
+
 A `.torrent` file is the same publication in BitTorrent's own document format. Its info dict is
 copied byte for byte from the snapshot torrent, so the info-hash it carries is the one the magnet
 and packed links carry; got adds a `nodes` list (BEP 5) holding the publisher's dialable

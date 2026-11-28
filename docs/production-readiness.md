@@ -27,7 +27,7 @@ guess about intent; each finding states the command, the output, and the consequ
 
 | # | Finding | Blast radius | Issue | Status |
 | --- | --- | --- | --- | --- |
-| 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators has no update path | [#8](https://github.com/pijalu/gittorent/issues/8) | open |
+| 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators had no update path | [#8](https://github.com/pijalu/gittorent/issues/8) | **fixed** |
 | 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | open |
 | 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | open |
 | 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | open |
@@ -35,6 +35,15 @@ guess about intent; each finding states the command, the output, and the consequ
 | 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | open |
 
 ## 1. A pointer clone cannot move forward
+
+**Fixed.** A pointer names its repository in its own document, so `got clone --pointer` now records
+`got::follow:/path/pointer.json`: `internal/pointer.ReadFile` lets `source.RepositoryOf` and
+`source.PeersOf` answer for a pointer, and `source.Follow` treats it like any other pin — newest
+publication first, pointer as the fallback. `TestE2EPullFromAPointerOriginFollowsToo` publishes
+twice and asserts the pull lands `two.txt`; `TestFollowWrapsAPointerFile` covers the wiring, and an
+offline pull stays silent (a deliberate `GOT_DHT=off` is not a failure to warn about).
+
+The original reproduction, kept for the record:
 
 ```
 $ got clone --pointer /tmp/g/p1.json /tmp/g/clone
@@ -137,8 +146,7 @@ Worth stating so the list above is not mistaken for "nothing works":
 
 ## Order of work
 
-1. [#8](https://github.com/pijalu/gittorent/issues/8) pointer follow — a dead-end locator breaks the
-   main promise ("share, then keep receiving updates").
+1. ~~[#8](https://github.com/pijalu/gittorent/issues/8) pointer follow~~ — done.
 2. [#13](https://github.com/pijalu/gittorent/issues/13) log hygiene — cheap, and it protects every other
    signal the tool emits.
 3. [#9](https://github.com/pijalu/gittorent/issues/9) cache pruning — the first thing that will

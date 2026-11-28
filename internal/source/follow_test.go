@@ -5,6 +5,7 @@ package source_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/packed"
+	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/source"
 )
 
@@ -78,6 +80,23 @@ func testTorrentFile(t *testing.T, name string) string {
 	return path
 }
 
+// testPointerFile writes a valid pointer document naming the fixture repository, the
+// way `got publish` does, and returns its path.
+func testPointerFile(t *testing.T) string {
+	t.Helper()
+	document := fmt.Sprintf(`{"format":%d,"repository":%q,"sequence":2,`+
+		`"snapshot":"snapshot.json","snapshotSha256":%q,`+
+		`"artifacts":[{"infoHash":%q,"torrent":"artifact.torrent"}],`+
+		`"peers":["192.168.0.137:58540"]}`,
+		pointer.Format, identity.RepoIDFromPublic(testRepository()),
+		strings.Repeat("a", 64), "b73d4b9215cf138fc16d56bae909f494df863696")
+	path := filepath.Join(t.TempDir(), "pointer.json")
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatalf("write pointer: %v", err)
+	}
+	return path
+}
+
 // TestRepositoryOfReadsEveryLocatorForm proves the follow marker can be derived from
 // any locator that names a repository — which is what decides whether asking for the
 // newest publication is even possible.
@@ -96,7 +115,9 @@ func TestRepositoryOfReadsEveryLocatorForm(t *testing.T) {
 		{label: "repository id", locator: repoID, want: repoID},
 		{label: "with the remote prefix", locator: "got::" + repoID, want: repoID},
 		{label: "with the follow marker", locator: source.FollowPrefix + repoID, want: repoID},
-		{label: "pointer file", locator: "/tmp/pointer.json", want: ""},
+		{label: "pointer file", locator: testPointerFile(t), want: repoID},
+		{label: "pointer file with the file scheme", locator: "file:" + testPointerFile(t), want: repoID},
+		{label: "a path that is not a pointer", locator: "/tmp/not-a-pointer.json", want: ""},
 		{label: "empty", locator: "", want: ""},
 		{label: "foreign name", locator: "magnet:?xt=urn:btih:b73d4b9215cf138fc16d56bae909f494df863696&dn=holiday.tar&xl=801", want: ""},
 	}
@@ -123,7 +144,8 @@ func TestPeersOfKeepsThePublishersAddress(t *testing.T) {
 		{label: "magnet link", locator: testMagnet(t, repoID+".2"+magnet.SnapshotSuffix), wantPeers: 1},
 		{label: "torrent file", locator: testTorrentFile(t, repoID+".2"+magnet.SnapshotSuffix), wantPeers: 1},
 		{label: "repository id", locator: repoID, wantPeers: 0},
-		{label: "pointer file", locator: "/tmp/pointer.json", wantPeers: 0},
+		{label: "pointer file", locator: testPointerFile(t), wantPeers: 1},
+		{label: "missing pointer file", locator: "/tmp/not-a-pointer.json", wantPeers: 0},
 		{label: "damaged packed link", locator: "gotp1:!!!!", wantPeers: 0},
 	}
 	for _, tc := range cases {
@@ -187,6 +209,34 @@ func TestFollowOnARepositoryKeepsBothHalves(t *testing.T) {
 	}
 }
 
+// TestFollowWrapsAPointerFile proves the pointer form follows too. A pointer names the
+// repository in its own document, so a clone can record "follow this repository" even
+// though the locator is a path — without this, a pointer clone could never move past the
+// publication it was handed.
+func TestFollowWrapsAPointerFile(t *testing.T) {
+	path := testPointerFile(t)
+	resolved, err := source.For(source.FollowPrefix+path, t.TempDir(), 0, func(string) {})
+	if err != nil {
+		t.Fatalf("For(follow: <pointer>): %v", err)
+	}
+	defer closeSource(t, resolved)
+	hinted, ok := resolved.(interface{ Peers() []string })
+	if !ok {
+		t.Fatalf("%T reports no peer hints, so name resolution would lose the pointer's address", resolved)
+	}
+	if len(hinted.Peers()) != 1 {
+		t.Fatalf("hints %v, want the pointer's peer", hinted.Peers())
+	}
+	want := source.FollowPrefix + identity.RepoIDFromPublic(testRepository())
+	named, ok := resolved.(interface{ String() string })
+	if !ok {
+		t.Fatalf("%T renders no location", resolved)
+	}
+	if named.String() != want {
+		t.Fatalf("location %q, want %q", named.String(), want)
+	}
+}
+
 // TestForRejectsAnEmptyFollowTarget proves a bare marker is a locator error, not a
 // path that gets opened: the empty locator message has to win.
 func TestForRejectsAnEmptyFollowTarget(t *testing.T) {
@@ -206,6 +256,8 @@ func closeSource(t *testing.T, resolved any) {
 // TestFollowDegradesWhenDiscoveryIsOff proves following is an improvement, not a
 // requirement: with discovery disabled the pin is a complete locator, so a pull that
 // asked to follow still reaches the publication the origin names instead of failing.
+// It says nothing about it either: the user asked for no network, and warning on every
+// offline pull would train them to ignore warnings.
 func TestFollowDegradesWhenDiscoveryIsOff(t *testing.T) {
 	t.Setenv("GOT_DHT", "off")
 	link := testPackedLink(t)
@@ -217,8 +269,8 @@ func TestFollowDegradesWhenDiscoveryIsOff(t *testing.T) {
 		t.Fatalf("For(follow: <packed>) with discovery off: %v", err)
 	}
 	defer closeSource(t, resolved)
-	if len(warned) != 1 || !strings.Contains(warned[0], "using the publication the origin pins") {
-		t.Fatalf("warnings %v, want one line naming the fallback", warned)
+	if len(warned) != 0 {
+		t.Fatalf("warnings %v, want none: a deliberate offline run is not a failure", warned)
 	}
 	named, ok := resolved.(interface{ String() string })
 	if !ok {

@@ -602,6 +602,10 @@ got: invalid magnet link: x.pe "0.0.0.0:6882": peer address "0.0.0.0:6882" is no
 | a file that any BitTorrent-minded tool recognises | the `.torrent` file `--torrent` writes |
 | "just the name" that always follows your latest publication | the `repository got1…` line, resolved through the DHT |
 
+Every one of those is a pin, and every pin follows: a clone records the locator it was given with a
+`follow:` marker in front of it, including a pointer file, whose own document names the repository.
+The clone itself stays exactly what was shared.
+
 ### What does not work yet, and why
 
 - Reachability depends on the network between you and the consumer. `got` listens on every

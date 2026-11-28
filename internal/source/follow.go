@@ -18,10 +18,12 @@ package source
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/pijalu/gittorent/internal/dhtx"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
@@ -58,8 +60,10 @@ func Follow(inner, cacheRoot string, timeout time.Duration, warn func(string)) (
 	if err != nil {
 		// Discovery is unavailable — the user asked for offline, or the node could not
 		// start. Following is an improvement over the pin, not a requirement, so the
-		// pin answers instead of the command failing.
-		if warn != nil {
+		// pin answers instead of the command failing. A deliberate offline run stays
+		// silent: the user already said no network, so warning about it every time is
+		// noise; an attempt that failed is worth one line.
+		if warn != nil && !errors.Is(err, dhtx.ErrDiscoveryOff) {
 			warn(fmt.Sprintf("cannot follow %s (%v); using the publication the origin pins", repoID, err))
 		}
 		return pinned, nil
@@ -134,7 +138,8 @@ func (f *following) warnf(format string, args ...any) {
 
 // RepositoryOf returns the repository ID a locator names, or "" when it names none.
 // It reads the locator and nothing else: no file is opened except by the torrent-file
-// branch, which is a local read of a document the caller already points at.
+// and pointer branches, which are local reads of documents the caller already points
+// at.
 func RepositoryOf(locator string) string {
 	target := strings.TrimPrefix(strings.TrimPrefix(locator, Prefix), FollowPrefix)
 	switch {
@@ -161,6 +166,11 @@ func RepositoryOf(locator string) string {
 			return ""
 		}
 		return target
+	}
+	// A pointer file is the remaining form: it names the repository in its own
+	// document, so read it. Anything that is not a pointer leaves "".
+	if ptr, err := pointer.ReadFile(strings.TrimPrefix(target, "file:")); err == nil {
+		return ptr.Repository
 	}
 	return ""
 }
@@ -199,6 +209,9 @@ func PeersOf(locator string) []string {
 			return nil
 		}
 		return file.Peers
+	}
+	if ptr, err := pointer.ReadFile(strings.TrimPrefix(target, "file:")); err == nil {
+		return ptr.Peers
 	}
 	return nil
 }

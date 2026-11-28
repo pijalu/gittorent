@@ -37,7 +37,7 @@ func TestE2EDHTMultiSeederClone(t *testing.T) {
 	relay := dhtRelay(t)
 
 	// Seeder A: the upstream publisher, announcing everything it holds.
-	seederA := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	seederA := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	if err := h.waitForSequence(1, 90*time.Second); err != nil {
 		t.Fatalf("upstream publish: %v\n%s", err, seederA.output())
@@ -64,7 +64,7 @@ func TestE2EDHTMultiSeederClone(t *testing.T) {
 	// B holds real bytes and real metainfo now; the fork publisher has no role
 	// left in the swarm, and its announces would blur the split being proven.
 	forkPublisher.kill()
-	seederB := startProcess(t, append(h.gitEnv(), "GOT_CACHE="+seederBCache), filepath.Join(binaries, "got"),
+	seederB := startProcess(t, envWith(h.gitEnv(), "GOT_CACHE="+seederBCache, "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"seed", "--cache", seederBCache, "--bootstrap", relay.Addr())
 	if err := seederB.waitForOutput("torrents ", 60*time.Second); err != nil {
 		t.Fatalf("seeder B did not start serving: %v\n%s", err, seederB.output())
@@ -108,7 +108,7 @@ func publishForkProcess(t *testing.T, h *harness, relay string) (dir, pointerPat
 		t.Fatalf("init fork repository: %v", err)
 	}
 	pointerPath = filepath.Join(h.root, "fork-pointer.json")
-	publisher = startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	publisher = startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", dir, "--pointer", pointerPath, "--bootstrap", relay, "--announce=false")
 	if err := publisher.waitForOutput("serving; press ctrl-c", 120*time.Second); err != nil {
 		t.Fatalf("fork publish: %v\n%s", err, publisher.output())
@@ -143,7 +143,7 @@ func waitForItem(t *testing.T, relay, repoID string) {
 func fillCacheFromMagnet(t *testing.T, h *harness, publisher *process, cloneDir, cache string) {
 	t.Helper()
 	link := magnetLine(t, publisher)
-	clone := startProcess(t, append(h.gitEnv(), "GOT_CACHE="+cache), filepath.Join(binaries, "got"),
+	clone := startProcess(t, envWith(h.gitEnv(), "GOT_CACHE="+cache, "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"clone", "--magnet", link, cloneDir)
 	if err := clone.wait(); err != nil {
 		t.Fatalf("fill seeder B's cache: %v\n%s", err, clone.output())
@@ -347,7 +347,7 @@ func TestE2EExplicitPeerAlwaysWorks(t *testing.T) {
 	writePointerWithoutPeers(t, h.pointer, pinned)
 
 	cloneDir := filepath.Join(h.root, "pinned-clone")
-	clone := startProcess(t, append(h.gitEnv(), "GOT_DHT=off", "GOT_CACHE="+filepath.Join(h.root, "pinned-cache")),
+	clone := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=off", "GOT_CACHE="+filepath.Join(h.root, "pinned-cache")),
 		filepath.Join(binaries, "got"), "clone", "--pointer", pinned, "--peer", doc.Peers[0], cloneDir)
 	if err := clone.wait(); err != nil {
 		t.Fatalf("clone with only --peer: %v\n%s", err, clone.output())

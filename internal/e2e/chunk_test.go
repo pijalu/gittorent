@@ -216,7 +216,7 @@ func cloneFromPointer(t *testing.T, h *harness, pointerPath, name string) string
 	t.Helper()
 	cloneDir := filepath.Join(h.root, name)
 	cache := filepath.Join(h.root, name+"-cache")
-	env := append(h.gitEnv(), "GOT_CACHE="+cache)
+	env := envWith(h.gitEnv(), "GOT_CACHE="+cache)
 	cmd := startProcess(t, env, filepath.Join(binaries, "got"), "clone", "--pointer", pointerPath, cloneDir)
 	if err := cmd.wait(); err != nil {
 		t.Fatalf("got clone --pointer: %v\n%s", err, cmd.output())

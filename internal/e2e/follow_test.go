@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/gittorent/internal/source"
 )
 
 // TestE2EPullFollowsTheNewestPublicationFromAPackedOrigin is the acceptance test for
@@ -30,7 +31,7 @@ func TestE2EPullFollowsTheNewestPublicationFromAPackedOrigin(t *testing.T) {
 	// Publish through the CLI so the publication is announced to the private swarm:
 	// following by name is what this test is about, and a name nobody published is
 	// not findable.
-	first := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	first := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	firstShare := h.packedFrom(t, first)
 
@@ -44,7 +45,7 @@ func TestE2EPullFollowsTheNewestPublicationFromAPackedOrigin(t *testing.T) {
 	}
 
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
-	second := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	// The share line is printed after the DHT item is published, so waiting for it is
 	// what makes the follow lookup below race-free.
@@ -65,6 +66,43 @@ func TestE2EPullFollowsTheNewestPublicationFromAPackedOrigin(t *testing.T) {
 	}
 }
 
+// TestE2EPullFromAPointerOriginFollowsToo proves the pointer form is not a dead end. A
+// pointer names its repository inside its own document, so a clone records the follow
+// marker in front of the pointer path: the path still answers when discovery is off, and
+// a plain `got pull` reaches the newest publication when it is on.
+func TestE2EPullFromAPointerOriginFollowsToo(t *testing.T) {
+	h := newHarness(t)
+	relay := dhtRelay(t)
+	gittest.Commit(t, h.repoDir, "one.txt", "one\n", "first commit")
+	first := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
+		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
+	h.packedFrom(t, first)
+
+	cloneDir := filepath.Join(h.root, "pointer-follow")
+	if out, err := runGot(t, gotOnlyEnv(h.cache), "clone", "--pointer", h.pointer, cloneDir); err != nil {
+		t.Fatalf("got clone from a pointer: %v\n%s", err, out)
+	}
+	origin := strings.TrimSpace(h.mustGit(cloneDir, "config", "--get", "remote.origin.url"))
+	if want := "got::" + source.FollowPrefix + h.pointer; origin != want {
+		t.Fatalf("origin is %q, want %q: a pointer clone must record that it follows", origin, want)
+	}
+
+	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
+	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
+		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
+	// The share line is printed after the DHT item is published, so waiting for it is
+	// what makes the follow lookup below race-free.
+	h.packedFrom(t, second)
+
+	out, err := runGot(t, h.dhtEnv(relay.Addr()), "pull", "--repo", cloneDir)
+	if err != nil {
+		t.Fatalf("got pull in a clone made from a pointer: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(cloneDir, "two.txt")); err != nil {
+		t.Fatalf("pull did not follow the newest publication: %v\n%s", err, out)
+	}
+}
+
 // TestE2EGitPullFollowsTheNewestPublication proves the marker is not a got-only
 // convenience: `git pull` in the same clone follows too, because the remote helper and
 // the CLI resolve locators through the same mapping.
@@ -72,7 +110,7 @@ func TestE2EGitPullFollowsTheNewestPublication(t *testing.T) {
 	h := newHarness(t)
 	relay := dhtRelay(t)
 	gittest.Commit(t, h.repoDir, "one.txt", "one\n", "first commit")
-	first := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	first := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	firstShare := h.packedFrom(t, first)
 
@@ -81,7 +119,7 @@ func TestE2EGitPullFollowsTheNewestPublication(t *testing.T) {
 		t.Fatalf("got clone from a packed link: %v\n%s", err, out)
 	}
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
-	second := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	// The share line is printed after the DHT item is published, so waiting for it is
 	// what makes the follow lookup below race-free.
@@ -139,7 +177,7 @@ func TestE2EPullFollowIsOptInForAnExplicitPin(t *testing.T) {
 	h.mustGit(cloneDir, "remote", "set-url", "origin", "got::"+first.Packed)
 
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
-	second := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
 	// The share line is printed after the DHT item is published, so waiting for it is
 	// what makes the follow lookup below race-free.
