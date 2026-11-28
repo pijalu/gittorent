@@ -61,9 +61,9 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 ## Layout
 
 ```
-cmd/got/                CLI: init, publish/serve/seed, clone, resolve, version, help, and the local
-                        Git vocabulary: add/status/commit/log/diff/show/branch/checkout/switch/
-                        tag/merge/remote — every command with its own help topic
+cmd/got/                CLI: init, publish/serve/seed, clone, resolve, pull, cache, version, help,
+                        and the local Git vocabulary: add/status/commit/log/diff/show/branch/
+                        checkout/switch/tag/merge/remote — every command with its own help topic
 cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
 internal/gitops/        the engine contract: Repo/RefSet/LoggedCommit types + Ops interface, no
                         implementation, imported by both engines and by the pipeline above them
@@ -76,21 +76,43 @@ internal/gitlocal/      go-git engine: the local repository vocabulary (discover
                         clone, identity) and the same Ops pack/index/refs/fsck operations, used when
                         git is absent; no wire protocol (upload-pack stays canonical)
 internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
+internal/refs/          ref name + OID validation under the publication allowlist (syntactic;
+                        canonical git check-ref-format stays the authority)
 internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
 internal/chunk/         content-addressed chunk plan, pack bytes, publish-side verification
-internal/artifact/      staging, sha256, v1 torrent metainfo creation
+internal/artifact/      staging, sha256, v1 torrent metainfo creation, VerifyData (piece hashes)
 internal/torrentx/      anacrolix/torrent client config: hybrid peer (download + serve),
                         seeder, BEP-9 metadata exchange
 internal/swarm/         swarm policy: peer-set merge/cap/validation, announce loop
                         (cadence + deregistration); consumed by fetch/publish/seed
 internal/seed/          serve and announce everything a client cache holds (`got seed`)
-internal/pointer/       pointer Resolver interface: file, http, (dht)
+internal/pointer/       the pointer Resolver interface and the pointer file form (a local path
+                        or file: URL); http(s) locators are refused loudly by the router
 internal/magnet/        magnet v1 link parse/encode + BEP-9 resolver (fetch.Source)
+internal/packed/        the gotp1: packed link — a publication in ~90 characters
+                        (parse/render/canonicalise, fetch.Source over its peer hints)
+internal/dhtx/          BEP-44 signed items + the DHT resolver for a bare repository ID
+                        (cancellation propagates, availability falls back to re-verified cache)
+internal/source/        locator routing: one string, one resolver — pointer file, magnet, packed
+                        link, torrent file, repository ID, follow; the disk wins over the got1 prefix
+internal/torrentfile/   the .torrent document form: a publication handed over as a file
+                        (read, validate, render as its magnet link)
+internal/mirror/        the bare Git mirror a verified snapshot is applied to: index-pack per
+                        chunk, ref reconciliation, integrity check, atomic swap into the cache
+internal/cache/         cache description + prune: retention, dry-run, the cache's exclusive lock
 internal/state/         publisher state (<git-dir>/got) + client cache state
+internal/fsx/           small filesystem helpers shared by got packages
+internal/logx/          how much of the torrent libraries' own logging reaches the terminal
 internal/version/       build version (linker stamp → module version → devel)
 internal/publish/       plan → chunk → verify → metainfo → sign → seed → pointer
-internal/fetch/         resolve → verify → download chunks → index-pack → mirror → upload-pack
+internal/fetch/         resolve → verify → download chunks → apply (mirror) → upload-pack;
+                        owns the cache-root advisory lock (shared for fetch/seed, exclusive for prune)
 internal/helper/        remote-helper protocol loop
+internal/gittest/       test helpers driving real canonical git (test-only)
+internal/testtracker/   test-only BEP-3 tracker + torrent rewriter, for client-interop proofs
+internal/testigd/       test-only UPnP Internet Gateway Device, for NAT-mapping proofs
+internal/e2e/           end-to-end suites (`go test -tags e2e`): real git, loopback torrents,
+                        private DHT (`make e2e`)
 ```
 
 Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → shared packages. No package imports `cmd`.

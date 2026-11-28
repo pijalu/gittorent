@@ -60,6 +60,13 @@ Discovery flags on `publish`/`serve`/`seed`/`resolve`/`clone`: `--offline` (no n
 discovery), `--no-announce` (seed silently), `--bootstrap NODES` (private DHT),
 `--peer ADDRS` (dial hints for bytes; it does not replace the snapshot locator).
 
+Serving scope: `got seed` serves everything in the cache on purpose, and a fetch that answers
+from a cache that already holds the publication (`got clone`/`got pull`/`git fetch` re-run) holds
+and announces every torrent that shared chunk cache describes — chunks of other repositories
+included — for as long as the command runs. A fresh download holds only the chunks of the
+snapshot it verified. Give a command its own `--cache`/`GOT_CACHE` directory if a pull of one
+repository should not advertise the rest of the cache.
+
 ## 3. The publish → clone loop
 
 `got publish` and `got serve` stay in the **foreground**: that process is the swarm. Run them

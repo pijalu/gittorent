@@ -427,6 +427,18 @@ re-announced every 30 minutes; on ctrl-c the announces are dropped and the proce
 answering, which is as close to "leaving the swarm" as BEP-5 allows. With `--offline` or
 `GOT_DHT=off` the node serves without advertising: legal, just not findable.
 
+`got seed` is the deliberate wide case, but it is not the only one. Every command that fetches —
+`got clone`, `got pull`, `git fetch` through the helper — holds a serving peer for as long as it
+runs, and what that peer serves follows one rule: a torrent is held once its bytes verified, and
+only chunks of the repository being fetched are picked up during a download. The exception is the
+cache hit: when a fetch answers from a cache that already holds the exact publication, the peer
+registers *every* torrent the shared chunk cache describes, chunks of other repositories included,
+and announces them until the command exits. Chunks are content-addressed and shared by every
+repository in one cache, so a machine that clones repo A and repo B serves both from one copy —
+that is the reuse the protocol is built on, not a leak. If you do not want a pull of one
+repository to advertise the rest of your cache while it runs, give the command its own
+`--cache` (or `GOT_CACHE`) directory; `got serve` and `got seed` have the same answer.
+
 An announce that cannot reach a DHT node is reported and retried, never fatal — a publisher with
 no network still publishes:
 
