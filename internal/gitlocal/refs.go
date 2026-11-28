@@ -58,6 +58,20 @@ func (r *Repo) CurrentBranch() (string, error) {
 	return shortBranch(string(ref.Target())), nil
 }
 
+// BranchCommit returns the commit a local branch points at, as a hex id. It is what
+// an update compares against: the branch is either already at the snapshot's commit
+// or it is behind it.
+func (r *Repo) BranchCommit(name string) (string, error) {
+	ref, err := r.repo.Reference(plumbing.NewBranchReferenceName(name), false)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return "", fmt.Errorf("branch %q does not exist in %s", name, r.path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read branch %q of %s: %w", name, r.path, err)
+	}
+	return ref.Hash().String(), nil
+}
+
 // Branches lists the local branches, sorted by name.
 func (r *Repo) Branches() ([]Branch, error) {
 	current, err := r.CurrentBranch()

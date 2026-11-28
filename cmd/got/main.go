@@ -21,8 +21,8 @@ import (
 	"time"
 
 	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitlocal"
 	"github.com/pijalu/gittorent/internal/gitengine"
+	"github.com/pijalu/gittorent/internal/gitlocal"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/pointer"
@@ -51,6 +51,8 @@ Usage:
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
   got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
   got clone   got1… DIRECTORY                     same, with the name as the first argument
+  got pull    [--repo PATH]                       update a clone to the newest snapshot
+  got pull    [--pointer PATH | --magnet URI | --id got1…]  update from an explicit locator
   got version                                     print the build version
 
 Local Git commands (in-process through go-git, no git binary needed):
@@ -116,6 +118,8 @@ func dispatch(command string, rest []string) error {
 		return runResolve(rest)
 	case "clone":
 		return runClone(rest)
+	case "pull":
+		return runPull(rest)
 	case "version", "--version":
 		return runVersion(os.Stdout)
 	case "help", "-h", "--help":

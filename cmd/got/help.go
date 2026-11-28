@@ -163,6 +163,35 @@ var helpTopics = map[string]helpEntry{
 			`--offline            forbid network discovery; use only hints and the cache`,
 		},
 	},
+	"pull": {
+		summary: "update a clone to the newest published snapshot, without git",
+		usage: []string{
+			"got pull [--repo PATH]",
+			"got pull [--repo PATH] --pointer PATH | --magnet URI | --id got1…",
+		},
+		notes: []string{
+			"Fetches and verifies the newest snapshot of the origin this working copy was cloned from,",
+			"then fast-forwards the checked-out branch and brings the files with it — the update half of",
+			"`got clone`, with no `git` binary involved.",
+			"",
+			"With no locator flag the clone's own origin is used, so `got pull` in a fresh clone needs no",
+			"arguments. A branch that has diverged from the snapshot is refused with the reason rather",
+			"than merged, because merge commits are out of scope.",
+			"",
+			"Nothing is transferred when the clone already holds that snapshot: it prints",
+			"`Already up to date.`",
+		},
+		flags: []string{
+			`--repo PATH          path inside the working copy (default ".")`,
+			`--pointer PATH       update from this pointer file instead of the origin`,
+			`--magnet URI         update from this magnet link`,
+			`--id got1…           update from this repository ID, resolved through the DHT`,
+			`--timeout DURATION   bound on discovery and transfer (default 5m)`,
+			`--bootstrap NODES    comma-separated DHT nodes to start from`,
+			`--peer ADDRS         comma-separated peer addresses to dial directly`,
+			`--offline            forbid network discovery; use only hints and the cache`,
+		},
+	},
 	"add": {
 		summary: "stage changes (all of them by default)",
 		usage: []string{

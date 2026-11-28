@@ -21,11 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitx"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/source"
 	"github.com/pijalu/gittorent/internal/swarm"
 )
 
@@ -155,38 +153,11 @@ func warnStderr(line string) {
 	fmt.Fprintf(os.Stderr, "got: %s\n", line)
 }
 
-// sourceFor maps a remote URL to a resolver. Four forms are accepted: a magnet
-// link, a pointer file path, a file: URL, and a bare repository ID, which is
-// resolved through the DHT (plan.md §9.3).
+// sourceFor maps a remote URL to a resolver. The locator forms and their meaning
+// live in internal/source, because `got pull` resolves the same origin URL from
+// the CLI and the two must not drift apart.
 func sourceFor(url, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
-	target := strings.TrimPrefix(url, "got::")
-	switch {
-	case target == "":
-		return nil, fmt.Errorf("remote URL %q has no pointer path or magnet link", url)
-	case strings.HasPrefix(target, magnet.Scheme):
-		return magnet.NewSource(target, cacheRoot, timeout)
-	case strings.HasPrefix(target, "got1"):
-		return dhtSource(target, cacheRoot, timeout)
-	case strings.HasPrefix(target, "file:"):
-		return pointer.FileResolver{Path: strings.TrimPrefix(target, "file:")}, nil
-	default:
-		return pointer.FileResolver{Path: target}, nil
-	}
-}
-
-// dhtSource resolves a repository ID through the DHT. Discovery decisions never
-// become verification steps: the resolver only names bytes, and fetch verifies
-// them exactly as it does for a pointer or a magnet (§9.4).
-func dhtSource(repoID, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
-	resolver, err := dhtx.NewResolver(cacheRoot, repoID, timeout)
-	if err != nil {
-		// A name still needs the signed item, which only the DHT holds: explicit
-		// peers supplement discovery for the bytes, they cannot supply the record.
-		return nil, fmt.Errorf("resolve %s: %w (use got::magnet:?xt=urn:btih:… or a pointer file instead)", repoID, err)
-	}
-	resolver.Peers = swarm.FromEnv()
-	resolver.Warn = warnStderr
-	return resolver, nil
+	return source.For(url, cacheRoot, timeout, warnStderr)
 }
 
 func writeFlush(out *bufio.Writer, s string) error {
