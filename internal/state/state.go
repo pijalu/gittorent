@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/pijalu/gittorent/internal/fsx"
 )
@@ -55,11 +56,11 @@ type ArtifactRecord struct {
 
 // Publisher is the publisher's record of its most recent publication.
 type Publisher struct {
-	Format         int               `json:"format"`
-	Repository     string            `json:"repository"`
-	Sequence       int64             `json:"sequence"`
-	SnapshotDigest string            `json:"snapshotDigest"`
-	Snapshot       string            `json:"snapshot"`
+	Format         int    `json:"format"`
+	Repository     string `json:"repository"`
+	Sequence       int64  `json:"sequence"`
+	SnapshotDigest string `json:"snapshotDigest"`
+	Snapshot       string `json:"snapshot"`
 	// SnapshotName is the file and torrent name of the snapshot document.
 	SnapshotName string `json:"snapshotName"`
 	// SnapshotInfoHash is the info-hash of the snapshot document's own torrent,
@@ -111,6 +112,86 @@ func (p *Publisher) Save(dir string) error {
 		return fmt.Errorf("write publisher state: %w", err)
 	}
 	return nil
+}
+
+// PublicationsDir is the state-directory subdirectory holding one archived
+// record per superseded publication, named `<sequence>.json`.
+const PublicationsDir = "publications"
+
+// ArchivePublisher saves a superseded publisher record by sequence, so a
+// restart can re-seed every publication whose staged bytes are still on disk
+// instead of only the newest one. A nil record (nothing published yet) is a
+// no-op; re-archiving the same sequence overwrites atomically, because a
+// publication record is immutable once written.
+func ArchivePublisher(dir string, p *Publisher) error {
+	if p == nil {
+		return nil
+	}
+	p.Format = Format
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode archived publication %d: %w", p.Sequence, err)
+	}
+	archiveDir := filepath.Join(dir, PublicationsDir)
+	if err := os.MkdirAll(archiveDir, 0o700); err != nil {
+		return fmt.Errorf("create publication archive directory: %w", err)
+	}
+	name := filepath.Join(archiveDir, fmt.Sprintf("%d.json", p.Sequence))
+	if err := fsx.WriteFileAtomic(name, append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("archive publication %d: %w", p.Sequence, err)
+	}
+	return nil
+}
+
+// LoadArchivedPublishers reads every archived publisher record, ascending by
+// sequence. A record that names a different repository is kept — the caller
+// knows the key and can warn precisely — but a file that exists yet does not
+// parse is skipped and reported as a warning, because one damaged archive
+// entry must not stop the others from being re-seeded. A missing archive
+// directory is an empty archive, not an error.
+func LoadArchivedPublishers(dir string) (records []*Publisher, warnings []string, err error) {
+	entries, readErr := os.ReadDir(filepath.Join(dir, PublicationsDir))
+	if errors.Is(readErr, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if readErr != nil {
+		return nil, nil, fmt.Errorf("read publication archive: %w", readErr)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		record, err := loadArchivedRecord(dir, entry.Name())
+		if err != nil {
+			warnings = append(warnings, err.Error())
+			continue
+		}
+		records = append(records, record)
+	}
+	sort.Slice(records, func(i, j int) bool { return records[i].Sequence < records[j].Sequence })
+	return records, warnings, nil
+}
+
+// loadArchivedRecord decodes one archived publication file.
+func loadArchivedRecord(dir, name string) (*Publisher, error) {
+	path := filepath.Join(dir, PublicationsDir, name)
+	data, err := readBounded(path)
+	if err != nil {
+		return nil, fmt.Errorf("read archived publication %s: %w", name, err)
+	}
+	var record Publisher
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil, fmt.Errorf("decode archived publication %s: %v", name, err)
+	}
+	if record.Format != Format {
+		return nil, fmt.Errorf("%w: archived publication %s has format %d, this build supports %d",
+			ErrBadState, name, record.Format, Format)
+	}
+	if record.Sequence < 0 {
+		return nil, fmt.Errorf("%w: archived publication %s has negative sequence %d",
+			ErrBadState, name, record.Sequence)
+	}
+	return &record, nil
 }
 
 // Client is the client cache's record of the highest verified snapshot.

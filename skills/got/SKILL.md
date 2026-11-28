@@ -49,7 +49,7 @@ Keep the cache explicit in anything you script: `export GOT_CACHE=/tmp/got-cache
 | create a repository + signing key | `got init --user "Name <email>"` (`--branch`, `--bare`) |
 | local Git, no `git` needed | `got add .` · `got commit -m "msg"` (also `-a`, `--amend`) · `got status` · `got log --oneline` · `got diff [--cached] [FROM TO]` · `got show REV` · `got branch` · `got checkout` · `got switch -c NAME` · `got merge NAME` (fast-forward only) · `got tag -m "msg" NAME` · `got remote add origin URL` |
 | publish + seed | `got publish --repo PATH --pointer P.json` (`--torrent OUT.torrent` also writes the publication as a torrent file) |
-| re-seed the last publication | `got serve --repo PATH --pointer P.json` |
+| re-seed every recorded publication | `got serve --repo PATH --pointer P.json` |
 | serve everything in a cache | `got seed --cache DIR` |
 | clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --torrent REPO.torrent DIR` · `got clone --id got1… DIR` · `got clone P.json DIR` (an existing file is always read as a file, even one named `got1…`) |
 | hand a repository over as a file | `got publish --torrent repo.torrent` then send `repo.torrent`; a clone records the magnet link inside it as the origin |
@@ -129,6 +129,9 @@ to let someone else clone this repository, send them the line above starting wit
   longer form of the same locator. `x.pe` carries the seeder addresses.
 - `pointer` — local convenience file, rewritten on every publication. It names paths on this
   machine, so it is not shareable off-host; use the `share` line for that.
+- `publications` — printed when `got serve` re-seeds more than the newest publication: the
+  sequences now being served, oldest first (e.g. `publications [1 2]`). Old magnet links come
+  back to life — serve holds their torrents and re-announces them.
 
 `got resolve` prints what verification produced: `repository`, `sequence`, `digest`, `head`,
 `cached`, then one `ref` line per ref and one `artifact <infohash> <sha256> <size>` line per

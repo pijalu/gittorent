@@ -191,20 +191,29 @@ Usage:
   got init    [--repo PATH] [--branch NAME] [--bare] create a repository here if needed
               [--user "Name <email>"]              and the repository signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
-              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
-  got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
-              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
+              [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
+  got serve   [--repo PATH] [--pointer PATH]      re-seed every recorded publication
+              [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
   got seed    [--cache DIR]                       serve and announce everything
               [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
                                                   the cache holds (you become a peer)
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
+  got resolve --packed gotp1:…                    same, from a short shareable link
+  got resolve --torrent FILE.torrent              same, from a .torrent file
   got resolve --id got1…                          same, resolving a repository name only
   got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
+  got clone   gotp1:… DIRECTORY                   same, from a short link (paste-friendly)
+  got clone   --torrent FILE.torrent DIRECTORY    same, from a .torrent file
   got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
   got clone   got1… DIRECTORY                     same, with the name as the first argument
+  got pull    [--repo PATH]                       update a clone to the newest snapshot
+  got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
+                                                  update from an explicit locator
+  got pull    --follow                            follow the newest publication of the origin
+  got cache   info | prune [--keep N] [--dry-run] inspect the cache, drop unreferenced packs
   got version                                     print the build version
 
 Local Git commands (in-process through go-git, no git binary needed):
@@ -233,8 +242,9 @@ A normal Git workflow needs nothing but this binary:
   got init --user "You <you@example.com>"
   got add . && got commit -m "first commit"
   got branch topic && got checkout topic && got log --oneline && got diff
-  got tag -m "release" v1 && got publish --pointer /tmp/pointer.json
-  got clone --pointer /tmp/pointer.json ./copy        # or --magnet URI, or --id got1…
+  got tag -m "release" v1 && got publish --pointer /tmp/pointer.json --torrent /tmp/repo.torrent
+  got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
+  got clone --torrent /tmp/repo.torrent ./other-copy  # or the .torrent file itself
 ```
 
 Defaults: `--repo .`, `--pointer <git-dir>/got/pointer.json`, `--listen 127.0.0.1:0` (random
@@ -269,6 +279,11 @@ one publication of a two-chunk repository the tree is (paths from a real run, si
   `.torrent` metainfo next to it. This is the only directory a seeder serves.
 - `state.json` — the publisher's highest published sequence, the chunk list and digests. Do not
   hand-edit.
+
+After the update in [§6](#6-publishing-an-update) the directory also holds
+`publications/1.json`: the superseded sequence-1 record, archived by sequence so
+[§7](#7-re-seeding-after-a-restart) can bring every recorded publication back after a restart.
+`state.json` itself always describes the newest sequence.
 
 Chunk file names are content addresses, so `data/` never holds two copies of the same bytes:
 republishing an unchanged repository rewrites nothing, and a re-published fork keeps its
@@ -307,7 +322,9 @@ sequence 2 is a different link from sequence 1) — but only **one new chunk**: 
 the previous tip was extended by the new commit, and the other chunk kept its content address,
 its file, its torrent and its info-hash. Consumers that already have sequence 1 fast-forward; see
 [Verifying your own publication](#9-verifying-your-own-publication). The pointer is rewritten only after the chunks are staged, verified and seeding, so an
-interrupted publish leaves the previous pointer intact.
+interrupted publish leaves the previous pointer intact. The superseded sequence-1 record is
+not thrown away either: it moves into `publications/1.json` under `.git/got`, where
+[§7](#7-re-seeding-after-a-restart)'s re-seed finds it.
 
 ---
 
@@ -361,8 +378,12 @@ that one repository supersedes another is not something the protocol claims.
 
 ## 7. Re-seeding after a restart
 
-`got serve` re-seeds the **last** publication without minting a new sequence — same snapshot,
-same info-hash, new listen address:
+`got serve` re-seeds the **recorded publications** without minting a new sequence — same
+snapshots, same info-hashes, new listen address. The newest publication comes from the
+pointer; every earlier one is restored from the `publications/` archive
+([§5](#5-what-got-wrote-into-your-git)) as long as its chunks are still staged. A publication
+whose staged files are gone — deleted to reclaim space, or a repository directory copied
+without its `.git/got/data` — is skipped with a warning on stderr; the rest still come back:
 
 ```sh
 cd /tmp/got-g6
@@ -380,10 +401,16 @@ seeders [127.0.0.1:57243]
 serving; press ctrl-c to stop
 ```
 
+The example has one publication, so the output looks like the publish that wrote it. When more
+than one publication is re-seeded, a `publications [1 2]` line names the sequences now being
+served, oldest first.
+
 Sequence and the info-hash are unchanged, and `new 0` says nothing had to be re-derived: the
 same immutable chunks are re-advertised. What changes is the address (`57243` instead of
 `57231`) and therefore the `x.pe` hint in the magnet: the locator is immutable, the way to reach
-it is not. Keep seeding in a supervisor
+it is not. Re-seeding the archive also revives the magnet links of **older** sequences —
+the torrents are held and announced again — so a link handed out before the latest update
+works again without asking the publisher for a fresh one. Keep seeding in a supervisor
 (`systemd`, `runit`, `launchd`, `tmux`) if the repository should stay reachable, and re-share
 the freshly printed link if peers need the new address.
 

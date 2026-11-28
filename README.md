@@ -154,7 +154,7 @@ got v0.1.2
 | branch, merge, tag, remotes | `got branch topic` · `got checkout topic` · `got merge topic` · `got tag -m "release" v1` · `got remote add origin URL` |
 | publish a snapshot and seed it | `got publish --pointer pointer.json` |
 | hand the publication over as a file | `got publish --pointer pointer.json --torrent repo.torrent` |
-| re-seed the last publication | `got serve --pointer pointer.json` |
+| re-seed every recorded publication | `got serve --pointer pointer.json` |
 | serve everything this cache holds | `got seed` |
 | share it with someone | send them the `share gotp1:…` line `got publish` prints |
 | clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |

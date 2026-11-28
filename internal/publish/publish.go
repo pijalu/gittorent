@@ -62,6 +62,10 @@ type Options struct {
 	// Limits bounds what the seeder may consume. Zero fields mean unlimited, which is
 	// the right answer for a laptop; a service sets them once.
 	Limits torrentx.Limits
+	// Warn receives one line per degraded result: an archived publication whose
+	// staged bytes are gone is skipped with a warning instead of failing the
+	// re-seed. Nil warnings are dropped.
+	Warn func(string)
 	// Now supplies the publication timestamp; tests pin it.
 	Now func() time.Time
 }
@@ -69,8 +73,12 @@ type Options struct {
 // Result reports what one publication produced. The caller owns Seeder and
 // must close it when it stops serving.
 type Result struct {
-	Repository       string
-	Sequence         int64
+	Repository string
+	Sequence   int64
+	// Seeded lists every sequence this process is serving, ascending, newest
+	// last. Publish seeds exactly one; a resume seeds every recorded
+	// publication whose staged bytes are still present.
+	Seeded           []int64
 	Snapshot         *snapshot.Snapshot
 	SnapshotPath     string
 	SnapshotBytes    []byte
@@ -88,9 +96,13 @@ type Result struct {
 // NewChunkCount reports how many chunks this publication added rather than reused.
 func (r *Result) NewChunkCount() int { return len(r.Chunks) - r.ReusedChunks }
 
-// Resume re-seeds the most recent publication without creating a new sequence.
-// It refreshes the pointer's peer list, which is how a publisher that restarted
-// keeps serving the same immutable artifacts and the same magnet link.
+// Resume re-seeds every recorded publication without minting a new sequence —
+// the newest one, plus every earlier publication the archive still holds staged
+// bytes for. It refreshes the pointer's peer list, which is how a publisher that
+// restarted keeps serving the same immutable artifacts and the same magnet link;
+// the older publications stay answerable through the pinned links that name them.
+// An archived publication whose files are gone is skipped with a warning, never a
+// failure: the newest one must still come up.
 func Resume(ctx context.Context, opts Options) (*Result, error) {
 	runner, err := gitengine.Open(ctx)
 	if err != nil {
@@ -109,7 +121,12 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, metainfos(previous)...)
+	archived, err := loadArchivedPublications(stateDir, key, opts.Warn)
+	if err != nil {
+		return nil, err
+	}
+	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits,
+		seedMetainfos(archived, previous)...)
 	if err != nil {
 		return nil, err
 	}
@@ -117,17 +134,76 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 		seeder.Close()
 		return nil, err
 	}
-	return resumeResult(previous, seeder, opts, stateDir, key)
+	return resumeResult(previous, archived, seeder, opts, stateDir, key)
 }
 
-// metainfos collects every torrent a stored publication serves: its chunks, then
-// its snapshot document.
-func metainfos(previous *previousPublication) [][]byte {
-	all := make([][]byte, 0, len(previous.chunks)+1)
-	for _, desc := range previous.chunks {
-		all = append(all, desc.Metainfo)
+// loadArchivedPublications validates every archived record against the staged
+// bytes and the signing key. Anything that cannot be re-seeded is reported
+// through warn (when set) and dropped; the function fails only when the
+// archive itself cannot be read.
+func loadArchivedPublications(stateDir string, key *identity.Key, warn func(string)) ([]*previousPublication, error) {
+	records, warnings, err := state.LoadArchivedPublishers(stateDir)
+	if err != nil {
+		return nil, err
 	}
-	return append(all, previous.snapshot.Metainfo)
+	for _, line := range warnings {
+		warnf(warn, "%s", line)
+	}
+	var loaded []*previousPublication
+	for _, record := range records {
+		pub, err := archivedPublication(stateDir, record, key)
+		if err != nil {
+			warnf(warn, "not re-seeding archived publication %d: %v", record.Sequence, err)
+			continue
+		}
+		loaded = append(loaded, pub)
+	}
+	return loaded, nil
+}
+
+// archivedPublication cross-checks one archived record the way loadPrevious
+// checks the newest one: the key must own it and every recorded chunk and the
+// snapshot torrent must still describe bytes on disk.
+func archivedPublication(stateDir string, record *state.Publisher, key *identity.Key) (*previousPublication, error) {
+	if record.Repository != key.ID() {
+		return nil, fmt.Errorf("belongs to %s, but the signing key is %s", record.Repository, key.ID())
+	}
+	chunks, err := loadChunkDescriptors(stateDir, record)
+	if err != nil {
+		return nil, err
+	}
+	for _, desc := range chunks {
+		if _, err := os.Stat(desc.Path); err != nil {
+			return nil, fmt.Errorf("chunk %s is gone from %s", desc.Name, DataDir(stateDir))
+		}
+	}
+	snapDesc, err := loadSnapshotDescriptor(stateDir, record)
+	if err != nil {
+		return nil, err
+	}
+	return &previousPublication{record: record, chunks: chunks, snapshot: snapDesc}, nil
+}
+
+// seedMetainfos collects every torrent the publisher seeds: each archived
+// publication's chunks and snapshot, then the newest one's, deduplicated by
+// info-hash because chunks are content-addressed and shared between
+// publications.
+func seedMetainfos(archived []*previousPublication, previous *previousPublication) [][]byte {
+	all := make([]*previousPublication, 0, len(archived)+1)
+	all = append(all, archived...)
+	all = append(all, previous)
+	seen := make(map[string]bool)
+	var metainfos [][]byte
+	for _, pub := range all {
+		for _, desc := range append(append([]artifact.Descriptor{}, pub.chunks...), pub.snapshot) {
+			if seen[desc.InfoHash] {
+				continue
+			}
+			seen[desc.InfoHash] = true
+			metainfos = append(metainfos, desc.Metainfo)
+		}
+	}
+	return metainfos
 }
 
 // republish rewrites the pointer for an already staged publication.
@@ -144,9 +220,10 @@ func republish(ctx context.Context, opts Options, key *identity.Key, stateDir st
 		previous.chunks, seeder.Addrs())
 }
 
-// resumeResult reports a re-seeded publication.
-func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts Options,
-	stateDir string, key *identity.Key,
+// resumeResult reports a re-seeded publication. Seeded lists every sequence the
+// process is serving, ascending, newest last.
+func resumeResult(previous *previousPublication, archived []*previousPublication,
+	seeder *torrentx.Seeder, opts Options, stateDir string, key *identity.Key,
 ) (*Result, error) {
 	pointerFile, err := pointerPath(opts, stateDir)
 	if err != nil {
@@ -165,9 +242,15 @@ func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts O
 		return nil, err
 	}
 	record := previous.record
+	seeded := make([]int64, 0, len(archived)+1)
+	for _, pub := range archived {
+		seeded = append(seeded, pub.record.Sequence)
+	}
+	seeded = append(seeded, record.Sequence)
 	return &Result{
 		Repository:       key.ID(),
 		Sequence:         record.Sequence,
+		Seeded:           seeded,
 		Snapshot:         previous.snapshotDoc,
 		SnapshotPath:     filepath.Join(stateDir, record.Snapshot),
 		SnapshotBytes:    previous.snapshotBytes,
@@ -181,6 +264,15 @@ func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts O
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
 	}, nil
+}
+
+// warnf reports one degraded result through the caller's callback, dropping
+// the line when no callback is configured.
+func warnf(warn func(string), format string, args ...any) {
+	if warn == nil {
+		return
+	}
+	warn(fmt.Sprintf(format, args...))
 }
 
 // Init creates a repository signing key if one does not exist yet and returns

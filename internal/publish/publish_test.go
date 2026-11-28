@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/pijalu/gittorent/internal/publish"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
 type fixture struct {
@@ -308,4 +310,125 @@ func mustLoadPublisher(t *testing.T, gitDir string) *state.Publisher {
 		t.Fatal("publisher state is missing after publishing")
 	}
 	return p
+}
+
+// resume runs publish.Resume with the fixture's repository and collects its
+// warnings, so the tests can assert both what came up and what was skipped.
+func (f *fixture) resume(t *testing.T) (*publish.Result, []string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	var warnings []string
+	result, err := publish.Resume(ctx, publish.Options{
+		RepoPath: f.repoDir,
+		Warn:     func(line string) { warnings = append(warnings, line) },
+		Now:      func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	t.Cleanup(result.Seeder.Close)
+	return result, warnings
+}
+
+// hashSet maps a seeder's held info-hashes for membership checks.
+func hashSet(seeder *torrentx.Seeder) map[string]bool {
+	set := make(map[string]bool)
+	for _, hash := range seeder.Hashes() {
+		set[hash] = true
+	}
+	return set
+}
+
+// TestPublishArchivesTheSupersededRecord proves the second publication archives
+// the first one's record, so a restart knows about both: state.json moves to
+// sequence 2 and publications/1.json keeps the record the first magnet link
+// was named after.
+func TestPublishArchivesTheSupersededRecord(t *testing.T) {
+	f := newFixture(t)
+	first := f.publish(t)
+	gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
+	second := f.publish(t)
+
+	archived, warnings, err := state.LoadArchivedPublishers(state.PublisherDir(f.gitDir))
+	if err != nil {
+		t.Fatalf("load archive: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("archive produced warnings %v, want none", warnings)
+	}
+	if len(archived) != 1 {
+		t.Fatalf("archive holds %d records, want exactly the superseded sequence 1", len(archived))
+	}
+	if archived[0].Sequence != first.Sequence || archived[0].SnapshotInfoHash != first.SnapshotArtifact.InfoHash {
+		t.Fatalf("archived record = sequence %d infohash %s, want the first publication's",
+			archived[0].Sequence, archived[0].SnapshotInfoHash)
+	}
+	current := mustLoadPublisher(t, f.gitDir)
+	if current.Sequence != second.Sequence {
+		t.Fatalf("state.json sequence = %d, want %d", current.Sequence, second.Sequence)
+	}
+}
+
+// TestResumeSeedsEveryRecordedPublication proves a restart revives older
+// publications: the seeder holds the first publication's snapshot torrent (and
+// its chunks) beside the newest one's, and reports the sequences it serves.
+func TestResumeSeedsEveryRecordedPublication(t *testing.T) {
+	f := newFixture(t)
+	first := f.publish(t)
+	firstHash := first.SnapshotArtifact.InfoHash
+	gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
+	second := f.publish(t)
+
+	resumed, warnings := f.resume(t)
+	if len(warnings) != 0 {
+		t.Fatalf("resume produced warnings %v, want none", warnings)
+	}
+	if want := []int64{first.Sequence, second.Sequence}; !reflect.DeepEqual(resumed.Seeded, want) {
+		t.Fatalf("Seeded = %v, want %v", resumed.Seeded, want)
+	}
+	held := hashSet(resumed.Seeder)
+	if !held[firstHash] {
+		t.Fatalf("the seeder does not hold the first publication's snapshot torrent %s; held %v",
+			firstHash, held)
+	}
+	if !held[second.SnapshotArtifact.InfoHash] {
+		t.Fatalf("the seeder does not hold the newest publication's snapshot torrent; held %v", held)
+	}
+}
+
+// TestResumeSkipsAPublicationWhoseFilesAreGone proves warn-not-fail: removing an
+// archived publication's staged bytes drops it from the re-seed with a warning,
+// while the newest publication still comes up.
+func TestResumeSkipsAPublicationWhoseFilesAreGone(t *testing.T) {
+	f := newFixture(t)
+	first := f.publish(t)
+	gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
+	second := f.publish(t)
+
+	// Remove one staged chunk the archived record names. The chunks the two
+	// publications share are content-addressed, so pick one the newest record
+	// does not reuse — the first snapshot document is unique to sequence 1.
+	dataDir := filepath.Join(state.PublisherDir(f.gitDir), "data")
+	gone := filepath.Join(dataDir, first.SnapshotArtifact.Name)
+	if err := os.Remove(gone); err != nil {
+		t.Fatalf("remove staged snapshot of sequence 1: %v", err)
+	}
+
+	resumed, warnings := f.resume(t)
+	if want := []int64{second.Sequence}; !reflect.DeepEqual(resumed.Seeded, want) {
+		t.Fatalf("Seeded = %v, want only the newest %v", resumed.Seeded, want)
+	}
+	if len(warnings) == 0 {
+		t.Fatal("resume said nothing about the publication it could not revive")
+	}
+	joined := false
+	for _, line := range warnings {
+		if strings.Contains(line, "1") {
+			joined = true
+		}
+	}
+	if !joined {
+		t.Fatalf("warnings %v do not name the skipped sequence", warnings)
+	}
 }

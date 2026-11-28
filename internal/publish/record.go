@@ -200,10 +200,18 @@ func artifactEntries(chunks []artifact.Descriptor, sequence int64) []snapshot.Ar
 
 // savePublisherState records the publication, including every chunk and the
 // snapshot torrent so `got serve` can re-advertise the same magnet link after a
-// restart.
+// restart. The record this publication supersedes is archived first, so the
+// restart re-seeds every pinned publication, not only the newest.
 func savePublisherState(stateDir string, key *identity.Key, snap *snapshot.Snapshot,
 	digest string, chunks []artifact.Descriptor, snapDesc artifact.Descriptor,
 ) error {
+	superseded, err := state.LoadPublisher(stateDir)
+	if err != nil {
+		return err
+	}
+	if err := state.ArchivePublisher(stateDir, superseded); err != nil {
+		return err
+	}
 	records := make([]state.ArtifactRecord, 0, len(chunks))
 	for _, desc := range chunks {
 		records = append(records, state.ArtifactRecord{

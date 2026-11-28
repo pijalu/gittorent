@@ -35,7 +35,7 @@ Usage:
               [--user "Name <email>"]              and the repository signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
               [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
-  got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
+  got serve   [--repo PATH] [--pointer PATH]      re-seed every recorded publication
               [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
   got seed    [--cache DIR]                       serve and announce everything
               [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
@@ -248,6 +248,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		TorrentPath: flags.torrent,
 		Limits:      limits,
 		ChunkBytes:  chunkBytes,
+		Warn:        warn,
 	})
 	if err != nil {
 		return err
@@ -265,6 +266,11 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		result.Packed, result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(),
 		result.ReusedChunks, result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
 		result.Seeder.Addrs())
+	// A resume that revived more than the newest publication says so: each of
+	// these sequences answers the pinned links that name it.
+	if len(result.Seeded) > 1 {
+		fmt.Printf("publications %v\n", result.Seeded)
+	}
 	if result.TorrentPath != "" {
 		fmt.Printf("torrent %s\n", result.TorrentPath)
 	}

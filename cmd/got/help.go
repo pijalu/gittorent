@@ -61,8 +61,8 @@ var helpTopics = map[string]helpEntry{
 			"magnet link) that a cloner can verify. Every publication bumps the sequence; a cloner",
 			"refuses a sequence that goes backwards.",
 			"",
-			"It then seeds until interrupted. `got serve` resumes the last publication without",
-			"publishing a new one.",
+			"It then seeds until interrupted. `got serve` re-seeds every recorded publication",
+			"without publishing a new one.",
 		},
 		flags: []string{
 			`--repo PATH          path inside the repository to publish (default ".")`,
@@ -80,15 +80,17 @@ var helpTopics = map[string]helpEntry{
 		},
 	},
 	"serve": {
-		summary: "re-seed the last publication without publishing a new snapshot",
+		summary: "re-seed every recorded publication without publishing a new snapshot",
 		usage: []string{
 			"got serve [--repo PATH] [--pointer PATH] [--listen ADDR] [--torrent PATH]",
 			"          [--bootstrap NODES] [--peer ADDRS] [--no-announce] [--offline]",
 		},
 		notes: []string{
 			"Reads the pointer `got publish` left behind, verifies it still matches the local",
-			"chunks, and seeds it again. Nothing is re-packed and the sequence does not move, so a",
-			"cloner sees the same snapshot it saw before.",
+			"chunks, and seeds it again. Publications archived under <git-dir>/got/publications",
+			"come back too, as long as their chunks are still staged; one whose files are gone",
+			"is skipped with a warning. Nothing is re-packed and the sequence does not move, so",
+			"a cloner sees the same snapshot it saw before.",
 		},
 		flags: []string{
 			`--repo PATH          path inside the repository to serve (default ".")`,

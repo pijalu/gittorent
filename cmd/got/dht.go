@@ -119,11 +119,14 @@ func startDiscovery(ctx context.Context, result *publish.Result, repoPath string
 		return nil, err
 	}
 	d := &discovery{
-		node:      node,
-		key:       key,
-		item:      dhtx.Item{Sequence: result.Sequence, InfoHash: result.SnapshotArtifact.InfoHash},
-		port:      port,
-		hashes:    publishedHashes(result),
+		node: node,
+		key:  key,
+		item: dhtx.Item{Sequence: result.Sequence, InfoHash: result.SnapshotArtifact.InfoHash},
+		port: port,
+		// Everything the seeder holds: one publication for a publish, every
+		// recorded publication a resume revived, so pinned links for older
+		// sequences stay findable too.
+		hashes:    result.Seeder.Hashes(),
 		announces: swarm.NewAnnounces(node, swarm.AnnounceInterval, warn),
 	}
 	// The item is the publication's name, so it is published and refreshed either
@@ -178,14 +181,6 @@ func (d *discovery) republishLoop(ctx context.Context) {
 	}
 }
 
-// publishedHashes lists every torrent a publication serves: its chunks, then the
-// snapshot document that names them.
-func publishedHashes(result *publish.Result) []string {
-	hashes := make([]string, 0, len(result.Chunks)+1)
-	hashes = append(hashes, result.SnapshotArtifact.InfoHash)
-	return append(hashes, chunkHashes(result)...)
-}
-
 // seederPort is the dialable torrent port the DHT announces carry.
 func seederPort(result *publish.Result) (int, error) {
 	addrs := result.Seeder.Addrs()
@@ -201,15 +196,6 @@ func seederPort(result *publish.Result) (int, error) {
 		return 0, fmt.Errorf("parse seeder port %q: %w", port, err)
 	}
 	return value, nil
-}
-
-// chunkHashes lists every artifact info-hash of a publication.
-func chunkHashes(result *publish.Result) []string {
-	hashes := make([]string, 0, len(result.Chunks))
-	for _, chunk := range result.Chunks {
-		hashes = append(hashes, chunk.InfoHash)
-	}
-	return hashes
 }
 
 // gitDirFor resolves the git directory of a working tree path.

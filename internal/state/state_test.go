@@ -6,6 +6,7 @@ package state_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,5 +132,100 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 	if got.Sequence != want.Sequence || got.SnapshotDigest != want.SnapshotDigest {
 		t.Fatalf("round trip = %+v, want %+v", got, want)
+	}
+}
+
+func archivedRecord(seq int64) *state.Publisher {
+	return &state.Publisher{
+		Repository:     "got1abc",
+		Sequence:       seq,
+		SnapshotDigest: strings.Repeat("a", 64),
+		Snapshot:       fmt.Sprintf("snapshots/%d.json", seq),
+		HeadRef:        "refs/heads/main",
+		HeadOID:        strings.Repeat("b", 40),
+		Refs:           map[string]string{"refs/heads/main": strings.Repeat("b", 40)},
+	}
+}
+
+func TestArchiveOnAnEmptyDirectory(t *testing.T) {
+	dir := t.TempDir()
+	records, warnings, err := state.LoadArchivedPublishers(dir)
+	if err != nil {
+		t.Fatalf("LoadArchivedPublishers on empty dir: %v", err)
+	}
+	if len(records) != 0 || len(warnings) != 0 {
+		t.Fatalf("empty archive = %+v / %v, want none", records, warnings)
+	}
+	if err := state.ArchivePublisher(dir, nil); err != nil {
+		t.Fatalf("ArchivePublisher(nil): %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, state.PublicationsDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a nil record created the archive directory: %v", err)
+	}
+}
+
+func TestArchivePublishersRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	second := archivedRecord(2)
+	first := archivedRecord(1)
+	if err := state.ArchivePublisher(dir, second); err != nil {
+		t.Fatalf("ArchivePublisher(2): %v", err)
+	}
+	if err := state.ArchivePublisher(dir, first); err != nil {
+		t.Fatalf("ArchivePublisher(1): %v", err)
+	}
+	// Re-archiving the same sequence overwrites, because a publication is
+	// immutable once written.
+	if err := state.ArchivePublisher(dir, first); err != nil {
+		t.Fatalf("re-archive 1: %v", err)
+	}
+
+	got, warnings, err := state.LoadArchivedPublishers(dir)
+	if err != nil {
+		t.Fatalf("LoadArchivedPublishers: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("warnings = %v, want none", warnings)
+	}
+	if len(got) != 2 || got[0].Sequence != 1 || got[1].Sequence != 2 {
+		t.Fatalf("archive = %v, want ascending sequences 1, 2", sequences(got))
+	}
+}
+
+func sequences(records []*state.Publisher) []int64 {
+	out := make([]int64, len(records))
+	for i, r := range records {
+		out[i] = r.Sequence
+	}
+	return out
+}
+
+func TestArchiveSkipsDamagedEntries(t *testing.T) {
+	dir := t.TempDir()
+	for _, seq := range []int64{1, 3} {
+		if err := state.ArchivePublisher(dir, archivedRecord(seq)); err != nil {
+			t.Fatalf("ArchivePublisher(%d): %v", seq, err)
+		}
+	}
+	archive := filepath.Join(dir, state.PublicationsDir)
+	if err := os.WriteFile(filepath.Join(archive, "2.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatalf("write damaged record: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(archive, "notes.txt"), []byte("not a record"), 0o600); err != nil {
+		t.Fatalf("write non-record file: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(archive, "4.json"), 0o700); err != nil {
+		t.Fatalf("write record directory: %v", err)
+	}
+
+	got, warnings, err := state.LoadArchivedPublishers(dir)
+	if err != nil {
+		t.Fatalf("LoadArchivedPublishers: %v", err)
+	}
+	if len(got) != 2 || got[0].Sequence != 1 || got[1].Sequence != 3 {
+		t.Fatalf("archive = %v, want records 1 and 3", sequences(got))
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "2.json") {
+		t.Fatalf("warnings = %v, want exactly one naming 2.json", warnings)
 	}
 }
