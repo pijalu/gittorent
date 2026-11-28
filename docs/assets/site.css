@@ -148,6 +148,11 @@ pre .c { color: var(--muted); }
 pre .k { color: var(--accent); }
 pre .w { color: var(--warn); }
 
+/* Terminal output scrolls; a copied one-line command does not have to. Long command
+   lines (a magnet link is ~150 characters) wrap here instead of hiding behind a
+   scrollbar nobody notices. */
+pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
 
 .card {

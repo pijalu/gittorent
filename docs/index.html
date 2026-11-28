@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>got — Git Over Torrent</title>
-<meta name="description" content="got distributes public, read-only Git repositories as signed, immutable snapshots over BitTorrent. Publish once, clone from peers.">
+<meta name="description" content="got publishes a Git repository once and lets everyone clone it from each other over BitTorrent. Signed snapshots, no server, read-only.">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='16' font-weight='700' fill='%236ee7b7' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
@@ -15,12 +15,11 @@
   <div class="wrap">
     <a class="brand" href="#">got<span>_</span></a>
     <nav class="site" aria-label="Sections">
-      <a href="#how">How it works</a>
-      <a href="#status">Status</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#why">Why</a>
+      <a href="#how">How</a>
+      <a href="#status">Limits</a>
       <a href="#install">Install</a>
-      <a href="#publish">Publish</a>
-      <a href="#clone">Clone</a>
-      <a href="#security">Security</a>
       <a href="#docs">Docs</a>
     </nav>
   </div>
@@ -30,82 +29,144 @@
 
 <section class="hero wrap">
   <h1>Git Over Torrent</h1>
-  <p class="lead">Distribute public, read-only Git repositories as <strong>signed, immutable
-  snapshots over BitTorrent</strong>. Publish a repository once and everyone else clones it from
-  peers instead of a central server.</p>
-  <p class="muted">Each publication splits the objects behind an explicit ref allowlist into
-  content-addressed Git pack <strong>chunks</strong>, verifies the chunks reconstruct that ref
-  state, signs a snapshot with the repository's Ed25519 key, seeds every chunk plus the signed
-  snapshot as its own torrent so its <strong>magnet link</strong> is the whole locator, and
-  rewrites the one mutable object in the system: the pointer that names the newest snapshot and
-  the peers serving it. Git semantics stay with canonical <code>git</code> — <code>got</code>
-  never reimplements object or pack handling.</p>
+  <p class="lead">Your repository, without a server. Publish it once and everyone clones it
+  <strong>from each other</strong> instead of from one host.</p>
+  <p class="muted">The publisher signs a snapshot of the repository; every clone verifies that
+  signature, the chunk checksums and a full Git integrity check before a single object reaches
+  your working copy. Clones keep working when the origin, the DNS name or the hosting provider
+  does not — as long as someone, anywhere, still seeds.</p>
   <ul class="pillrow">
     <li class="pill">v0.1.2</li>
     <li class="pill warn">read-only</li>
-    <li class="pill warn">SHA-1 only</li>
+    <li class="pill warn">public only</li>
     <li class="pill warn">loopback peers only</li>
     <li class="pill">GPL-3.0-or-later</li>
   </ul>
   <div class="actions">
-    <a class="btn primary" href="#install">Install</a>
-    <a class="btn" href="#publish">Publish a repository</a>
+    <a class="btn primary" href="#quickstart">Quick start</a>
+    <a class="btn" href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">How it works</a>
     <a class="btn" href="https://github.com/pijalu/gittorent">Source on GitHub</a>
   </div>
 </section>
 
-<section id="how" class="wrap">
-  <h2>How it works</h2>
-  <p>Two sides, one protocol. The publisher owns the repository and the sequential snapshot;
-  consumers verify before they read a single object.</p>
-  <pre><span class="k">publisher:</span>  plan objects → chunk packs → verify → torrent per chunk → sign snapshot
-            → snapshot torrent → seed all → pointer + magnet link
-<span class="k">consumer:</span>   magnet (BEP-9 metadata) | pointer → verify signature → download missing chunks
-            → verify → index-pack → mirror → upload-pack</pre>
+<section id="quickstart" class="wrap">
+  <h2>Quick start</h2>
+  <p>Four commands on the publishing machine, one on the other side. Everything below is a real
+  run, trimmed to the lines that matter.</p>
+
+  <ol class="steps">
+    <li>Create the repository and its signing key:
+      <pre>got init --user "You &lt;you@example.com&gt;"
+<span class="k">repository</span> got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
+<span class="k">key</span> /tmp/got-demo/src/.git/got/keys/repository.ed25519
+
+got add README.md &amp;&amp; got commit -m "first commit"
+<span class="k">5cf65b7d480b7a1bf4b30574c9385541ccae7a0e</span></pre>
+      <p class="small muted">The repository ID is the identity consumers pin. Lose the key and
+      the project becomes a different repository; never commit it.</p>
+    </li>
+
+    <li>Publish and seed. The command stays in the foreground on purpose: that process
+      <em>is</em> the swarm.
+      <pre class="wrap">got publish --pointer /tmp/got-demo/pointer.json
+<span class="k">repository</span> got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
+<span class="k">sequence</span> 1
+<span class="k">chunks</span> 1 (new 1, already staged 0)
+<span class="k">infohash</span> e2f21400a5e0ba525cd04ecbd8df3a9eed2f49fc
+<span class="k">magnet</span> magnet:?xt=urn:btih:e2f21400a5e0ba525cd04ecbd8df3a9eed2f49fc&amp;dn=got1wo…ceq.1.snapshot.json&amp;xl=801&amp;x.pe=127.0.0.1:49641
+<span class="k">pointer</span> /tmp/got-demo/pointer.json
+<span class="k">seeders</span> [127.0.0.1:49641]
+serving; press ctrl-c to stop</pre>
+    </li>
+
+    <li>Clone it. A pointer file, a magnet link or a repository name — all verify identically:
+      <pre>got clone --pointer /tmp/got-demo/pointer.json copy
+<span class="k">Cloning into</span> '/tmp/got-demo/copy'...
+
+cd copy &amp;&amp; git log --oneline
+<span class="k">5cf65b7</span> first commit</pre>
+    </li>
+
+    <li>Move it forward. Publishing again bumps the <code>sequence</code>; consumers just pull:
+      <pre><span class="c"># in the source, after the next commit</span>
+got publish --pointer /tmp/got-demo/pointer.json
+<span class="k">sequence</span> 2
+
+<span class="c"># in the clone</span>
+git pull --ff-only
+<span class="k">From</span> got::/tmp/got-demo/pointer.json
+   5cf65b7..8227e43  main       -&gt; origin/main
+Updating 5cf65b7..8227e43
+Fast-forward
+ README.md | 1 +
+ 1 file changed, 1 insertion(+)</pre>
+    </li>
+  </ol>
+
+  <p>Ask any locator what a consumer would actually trust — including a cache hit, instead of
+  pretending the publisher answered:</p>
+  <pre class="wrap">got resolve --pointer /tmp/got-demo/pointer.json
+<span class="k">repository</span> got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
+<span class="k">sequence</span> 2
+<span class="k">digest</span> 1e1ffe0c3f2026155d7309f3370e43d5117493e4956fc590c5f2e2470fdd7778
+<span class="k">head</span> refs/heads/main 8227e43cd2bcef2e664df2b8f79bfdf519e95f14
+<span class="k">cached</span> false
+ref refs/heads/main 8227e43cd2bcef2e664df2b8f79bfdf519e95f14
+artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e198b5d9c0e61aee1d45a6a8ed4b0369975af 530 bytes</pre>
+
+  <p class="small muted">Using got without canonical git? Every command above still works with
+  no <code>git</code> binary on <code>PATH</code> — the built-in engine packs, indexes, checks and
+  checks out.</p>
+</section>
+
+<section id="why" class="wrap">
+  <h2>Why bother</h2>
   <div class="grid">
     <div class="card">
-      <h3>Immutable artifacts</h3>
-      <p>Objects land in self-contained Git pack chunks staged from an explicit allowlist. The
-      live <code>.git</code> directory is never published, and a chunk's name is the SHA-256 of
-      its bytes, so its info-hash is a content address.</p>
+      <h3>The host is not the project</h3>
+      <p>A repo, a hostname and an account can all disappear. A published snapshot cannot be
+      taken down while anyone still holds and seeds the chunks.</p>
     </div>
     <div class="card">
-      <h3>Forks reuse packs</h3>
-      <p>A fork with extra commits derives the <em>same</em> torrents for the objects it shares
-      with its upstream. It republishes only its own chunks, and a peer holding just the
-      upstream's chunks still serves most of the fork's clone.</p>
+      <h3>Every clone is a mirror</h3>
+      <p>Consumers keep serving what they verified, so popularity becomes capacity instead of a
+      bill. There is no central seeder to pay for or depend on.</p>
     </div>
     <div class="card">
-      <h3>Signed snapshots</h3>
-      <p>A snapshot records the repository ID, a monotonic <code>sequence</code>, the refs map and
-      every chunk's info-hash, sha256 and size, signed with Ed25519 over canonical bytes.</p>
+      <h3>Forks are cheap</h3>
+      <p>Identical objects are literally the same torrent. A fork republishes only what it added,
+      and peers holding its upstream's chunks still serve most of its clone.</p>
     </div>
     <div class="card">
-      <h3>One mutable pointer</h3>
-      <p>Freshness is <code>sequence</code>, never a timestamp. The pointer is rewritten last,
-      after the artifact is staged, hashed and seeding — an interrupted publish leaves the
-      previous pointer intact.</p>
-    </div>
-    <div class="card">
-      <h3>Magnets, not side channels</h3>
-      <p>The signed snapshot is published as its own single-file torrent, so the info-hash of
-      those exact bytes <em>is</em> the shareable address. One link carries the snapshot, its
-      peer hints and everything needed to verify — no pointer file has to be transmitted.</p>
-    </div>
-    <div class="card">
-      <h3>Verified mirrors</h3>
-      <p>Consumers apply only what verifies, then serve the resulting mirror to
-      <code>git upload-pack</code> through a remote helper, so clones and pulls behave like any
-      other remote.</p>
+      <h3>Nothing to trust but a key</h3>
+      <p>A pointer, a magnet link or a DHT record is only a hint about where bytes are. The
+      signature and the signed digests decide what is accepted.</p>
     </div>
   </div>
+</section>
+
+<section id="how" class="wrap">
+  <h2>How it works, in one breath</h2>
+  <p>A publication splits the objects behind an explicit ref allowlist into Git pack
+  <strong>chunks</strong> named after the SHA-256 of their bytes, verifies the chunks rebuild that
+  ref state, describes each chunk as its own torrent, signs a <strong>snapshot</strong> with the
+  repository's Ed25519 key and publishes that snapshot as its own torrent too — so its info-hash
+  <em>is</em> the shareable magnet link. The only mutable object is the <strong>pointer</strong>,
+  written last. Freshness is a <code>sequence</code> number, never a timestamp.</p>
+  <pre><span class="k">publisher:</span>  plan objects → chunk packs → verify → torrent per chunk → sign snapshot
+            → snapshot torrent → seed all → pointer + magnet link
+<span class="k">consumer:</span>   pointer | magnet | name → verify signature → download missing chunks
+            → verify → index-pack → mirror → upload-pack</pre>
+  <p><a href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">Read the deep
+  dive</a> — what gets written, where the cache lives, the exact verification order and the
+  security model.</p>
 </section>
 
 <section id="status" class="wrap">
   <h2>Status and limits</h2>
   <p>The vertical slice is implemented and tested end to end against real <code>git</code> over
-  loopback torrents (<code>make e2e</code> drives real clone, fetch and pull). These limits are
-  deliberate scope, not bugs — read them before planning a deployment.</p>
+  loopback torrents. These limits are deliberate scope, not bugs — read them before planning a
+  deployment.</p>
   <table>
     <thead>
       <tr><th>Area</th><th>Today</th></tr>
@@ -113,140 +174,51 @@
     <tbody>
       <tr><td>Write path</td><td>None. <code>git push</code> fails with an explicit read-only error.</td></tr>
       <tr><td>Object format</td><td>SHA-1 only; SHA-256 repositories are refused at init and publish.</td></tr>
-      <tr><td>Peers</td><td>Loopback only. Non-loopback peer addresses are rejected; NoDHT, no trackers, no PEX/uTP.</td></tr>
-      <tr><td>Locators</td><td><code>magnet:?xt=urn:btih:…</code> (BEP-9 over explicit <code>x.pe</code> peers) and local pointer files. No trackers, webseeds or DHT yet.</td></tr>
+      <tr><td>Peers</td><td>Loopback only: discovery (DHT) resolves names, but non-loopback peer addresses are rejected, so a publication is consumable on the publishing machine.</td></tr>
       <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
-      <tr><td>Interop</td><td>Public-swarm / NAT / third-party-client behaviour is <em>unproven</em> until the DHT milestone.</td></tr>
+      <tr><td>Interop</td><td>Public-swarm, NAT and third-party-client behaviour is <em>unproven</em>.</td></tr>
       <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, thin packs, LFS payloads, oversized metainfo. Chunks are whole packs; delta emission between sequences is not shipped.</td></tr>
+      <tr><td>Platforms</td><td>macOS, Linux and Windows on amd64/arm64 — <a href="https://github.com/pijalu/gittorent/blob/main/docs/platforms.md">per-target test status</a>.</td></tr>
     </tbody>
   </table>
-  <div class="callout">A publication is consumable on the publishing machine today (or wherever
-  the same pointer, snapshot and metainfo files are visible), and a magnet link carries the same
-  loopback-only limit in its <code>x.pe</code> hints. Cross-machine swarms need the BEP-44/46 DHT
-  pointer milestone — do not announce a public swarm this build cannot serve.</div>
+  <div class="callout">A repository is portable today only as far as the files travel: the
+  pointer, the snapshot and the metainfo must be visible to the consumer, and the swarm reaches
+  whichever machine seeds it. Do not announce a public swarm this build cannot serve.</div>
 </section>
 
 <section id="install" class="wrap">
   <h2>Install</h2>
-  <p>Requires <strong>Go ≥ 1.27</strong> and <strong>git ≥ 2.40</strong> on <code>PATH</code>.
-  Both binaries are needed: <code>got clone</code> drives <code>git-remote-got</code>, which must
-  sit beside <code>got</code> or on <code>PATH</code>.</p>
+  <p>Requires <strong>Go ≥ 1.27</strong> (and <strong>git ≥ 2.40</strong> for the test suite and for
+  <code>git clone got://…</code>; the <code>got</code> binary itself needs no git).</p>
   <ol class="steps">
-    <li>Install from the module path (resolves the <code>v0.1.2</code> tag through the proxy):
+    <li>Install both binaries — <code>got clone</code> drives <code>git-remote-got</code>, which
+    must sit beside <code>got</code> or on <code>PATH</code>:
       <pre>go install github.com/pijalu/gittorent/cmd/got@latest
 go install github.com/pijalu/gittorent/cmd/git-remote-got@latest
-<span class="c">go: downloading github.com/pijalu/gittorent v0.1.2</span></pre>
+<span class="c">got v0.1.2</span></pre>
     </li>
     <li>Or from a checkout, with the version stamped in:
       <pre>make build    <span class="c"># ./bin/got and ./bin/git-remote-got</span>
 make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)/bin</span></pre>
     </li>
-    <li>Check what you got:
-      <pre>got version
-<span class="k">got v0.1.2</span></pre>
-    </li>
   </ol>
-  <p class="small muted">Prebuilt archives for linux and darwin on amd64 and arm64, with a
-  <code>SHA256SUMS</code> file, are attached to each GitHub release.</p>
-</section>
-
-<section id="publish" class="wrap">
-  <h2>Publish a repository</h2>
-  <p>Publishing is one-way and needs a signing key once. <code>got publish</code> stays in the
-  foreground: the process <em>is</em> the swarm, so keep it supervised if the repository should
-  stay reachable.</p>
-  <ol class="steps">
-    <li>Create the repository identity, once:
-      <pre>cd /tmp/got-demo2
-got init --repo demo
-<span class="k">repository</span> got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
-<span class="k">key</span> /private/tmp/got-demo2/demo/.git/got/keys/repository.ed25519</pre>
-      <p class="small muted">The repository ID is the identity consumers pin. Lose the key and
-      the project becomes a different repository: consumers reject the new snapshots. Never
-      commit it.</p>
-    </li>
-    <li>Publish and seed:
-      <pre>got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
-<span class="k">repository</span> got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
-<span class="k">sequence</span> 1
-<span class="k">infohash</span> aeb901c4ae2a68cd8b6b32929de35411fcb3b7cd
-<span class="k">magnet</span> magnet:?xt=urn:btih:6a344437ccb7b88e42538d390e2cc9900fbffaf0&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json&amp;xl=803&amp;x.pe=127.0.0.1:56016
-<span class="k">pointer</span> /tmp/got-demo2/pointer.json
-<span class="k">seeders</span> [127.0.0.1:56016]
-serving; press ctrl-c to stop</pre>
-    </li>
-    <li>Publish again after new commits — same repository ID, sequence moves forward, a new
-      info-hash appears. After a restart, <code>got serve</code> re-seeds the last publication
-      without minting a new sequence:
-      <pre>got serve --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
-<span class="k">sequence</span> 3
-<span class="k">magnet</span> magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&amp;xl=865&amp;x.pe=127.0.0.1:56023
-<span class="k">seeders</span> [127.0.0.1:56023]</pre>
-    </li>
-  </ol>
-  <p><a href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">Full publisher guide
-  in <code>docs/seeding.md</code></a> — key handling, the <code>.git/got</code> state tree,
-  re-seeding, sharing caveats, troubleshooting.</p>
-</section>
-
-<section id="clone" class="wrap">
-  <h2>Clone and update</h2>
-  <p><code>got clone</code> wraps <code>git clone got::&lt;pointer&gt;</code>. The clone's remote
-  stays the pointer, so ordinary <code>git fetch</code> and <code>git pull</code> re-resolve it
-  and fast-forward:</p>
-  <pre>cd /tmp/got-demo2
-got clone --pointer /tmp/got-demo2/pointer.json /tmp/got-demo2/work
-cd /tmp/got-demo2/work
-git pull --ff-only
-<span class="k">From</span> got::/tmp/got-demo2/pointer.json
-   42341ae..83a6277  main       -&gt; origin/main
-Updating 42341ae..83a6277
-Fast-forward
- README.md | 1 +
- 1 file changed, 1 insertion(+)</pre>
-  <p>A magnet link needs nothing else: no pointer file, no host to trust. The snapshot is a
-  torrent, so its info-hash is the locator, and the client fetches metadata and artifacts from
-  the <code>x.pe</code> peers:</p>
-  <pre>got clone --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&amp;xl=865&amp;x.pe=127.0.0.1:56023' work
-<span class="k">Cloning into</span> 'work'...
-cd work &amp;&amp; git fsck --strict --no-dangling --no-progress
-<span class="k">83a6277</span> third commit
-<span class="k">42341ae</span> second commit
-<span class="k">697e1c1</span> initial commit</pre>
-  <p><code>got resolve --magnet …</code> prints what was verified and marks a cache hit instead of
-  pretending the publisher answered:</p>
-  <pre>got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&amp;xl=865&amp;x.pe=127.0.0.1:56023'
-<span class="k">head</span> refs/heads/main 83a627708694dbe01323affd9fa4561c74c138d6
-<span class="k">cached</span> false
-ref refs/heads/main 83a627708694dbe01323affd9fa4561c74c138d6
-artifact 7fddb4a61f2f6f884abe26d070c6d7082db548f0 787947b4d29c1b8465de202bff7ab9f5e1002d19d6bd34bac6b1d45c67c5b540 765 bytes</pre>
-  <p>A magnet is a hint, never a trust root. Unsupported parameters are refused rather than
-  ignored:</p>
-  <pre>got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&amp;tr=udp://tracker.example:6969&amp;x.pe=127.0.0.1:56023'
-<span class="w">got: invalid magnet link: parameter "tr" is not supported in magnet v1</span></pre>
-  <p>If the cache already holds that exact snapshot nothing is transferred
-  (<code>Already up to date.</code>). Inspect what a consumer would trust with
-  <code>got resolve --pointer …</code>, and pin the identity with <code>got resolve --id</code>:</p>
-  <pre>got resolve --pointer /tmp/got-demo2/pointer.json --id got1wrong
-<span class="w">got: snapshot is for a different repository: pointer names got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha, requested got1wrong</span></pre>
+  <p class="small muted">Prebuilt archives for macOS, Linux and Windows on amd64 and arm64 — with
+  a <code>SHA256SUMS</code> file — are attached to each GitHub release.</p>
 </section>
 
 <section id="security" class="wrap">
   <h2>Security model</h2>
-  <p>Verification order is fixed and load-bearing. Every consumer runs it before a single object
-  reaches Git:</p>
+  <p>Every consumer verifies, in this fixed order, before a single object reaches Git:</p>
   <ul class="checks">
     <li>Ed25519 signature over the canonical snapshot bytes.</li>
     <li>Repository ID and snapshot format.</li>
-    <li>Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is fatal.</li>
+    <li>Sequence monotonicity — a lower sequence, or an equal one with a different digest, is fatal.</li>
     <li>Artifact info-hash plus signed sha256 and size.</li>
     <li><code>git index-pack</code> for every chunk and <code>git fsck --strict</code>.</li>
     <li>Applied refs equal the signed refs map, exactly.</li>
   </ul>
-  <p>Trust rests on the repository key, not on the transport: a pointer or a magnet link is
-  unauthenticated input, so a hostile one cannot inject content. On the magnet path the snapshot
-  torrent's bytes are bound to the link's info-hash by the torrent piece hashes before the same
-  verification order runs. Torrents add no privacy — publishing reveals peer
+  <p>Trust rests on the repository key, not on the transport: a hostile locator can only make a
+  client fetch bytes that fail verification. Torrents add no privacy — publishing reveals peer
   addresses and there is no access control. Published snapshots cannot be revoked, only
   superseded; if a secret reaches a published commit, rotate the secret.</p>
 </section>
@@ -255,15 +227,29 @@ artifact 7fddb4a61f2f6f884abe26d070c6d7082db548f0 787947b4d29c1b8465de202bff7ab9
   <h2>Documentation</h2>
   <div class="grid">
     <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">How it works</a></h3>
+      <p class="small muted">Snapshots, chunks, torrent locators, cache layout, verification
+      order, security model — the deep dive behind this page.</p>
+    </div>
+    <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">Publishing and seeding</a></h3>
-      <p class="small muted">Step-by-step publisher guide: keys, publish/serve loop, state tree,
-      sharing caveats, every error with its cause.</p>
+      <p class="small muted">Step-by-step publisher guide: keys, the publish/serve loop, state
+      tree, sharing caveats, every error with its cause.</p>
     </div>
     <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/decentralization.md">Decentralised operation</a></h3>
       <p class="small muted">The no-server model: self-certifying identity, discovery without an
-      operator, trust boundaries, threat model, offline behaviour — and what is shipped versus
-      specified.</p>
+      operator, trust boundaries, threat model, offline behaviour.</p>
+    </div>
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/platforms.md">Platform support</a></h3>
+      <p class="small muted">macOS, Linux and Windows: what is tested where, and the two
+      behaviours that need build tags.</p>
+    </div>
+    <div class="card">
+      <h3><a href="https://github.com/pijalu/gittorent/blob/main/skills/got/SKILL.md">Agent skill</a></h3>
+      <p class="small muted">A ready-made skill so an AI agent can drive got without rediscovering
+      the flags and the failure modes.</p>
     </div>
     <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/plan.md">Implementation plan</a></h3>
@@ -271,19 +257,9 @@ artifact 7fddb4a61f2f6f884abe26d070c6d7082db548f0 787947b4d29c1b8465de202bff7ab9
       verification order, milestones.</p>
     </div>
     <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/feasibility.md">Feasibility spec</a></h3>
-      <p class="small muted">Evidence-backed research output that the plan reviews and
-      supersedes.</p>
-    </div>
-    <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent/blob/main/AGENTS.md">Contributor rules</a></h3>
       <p class="small muted">Ground rules, layout, pinned toolchain, testing and license
       policy.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/licensing.md">License audit</a></h3>
-      <p class="small muted">Every compiled dependency with its license and the GPLv3
-      compatibility argument.</p>
     </div>
     <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent">Repository</a></h3>
