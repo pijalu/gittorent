@@ -18,6 +18,7 @@ import (
 	"github.com/anacrolix/dht/v2/krpc"
 	peer_store "github.com/anacrolix/dht/v2/peer-store"
 	"github.com/anacrolix/dht/v2/traversal"
+	"github.com/anacrolix/log"
 	"github.com/anacrolix/torrent/bencode"
 
 	"github.com/pijalu/gittorent/internal/torrentx"
@@ -26,16 +27,25 @@ import (
 // DefaultTimeout bounds one discovery round when the caller supplies none.
 const DefaultTimeout = 15 * time.Second
 
-// DefaultListenAddr keeps every node on the host: this build's transport is
-// loopback-only (plan.md §9.3, "peer addresses are not policy" is M13).
+// DefaultListenAddr is the loopback default, so a node built with an empty Config
+// stays on the host. Command-line constructors use PublicListenAddr instead: a DHT
+// node that only listened on loopback could not answer another machine, and
+// answering other machines is what a distributed protocol is for.
 const DefaultListenAddr = "127.0.0.1:0"
+
+// PublicListenAddr binds every interface on a random port, which is what a seeder
+// or a resolver on a real network needs.
+const PublicListenAddr = ":0"
 
 // peerQuiet is how long a peer lookup waits for more peers once it has some.
 const peerQuiet = 750 * time.Millisecond
 
 // Config describes one DHT node.
 type Config struct {
-	// ListenAddr is the UDP listen address; empty means DefaultListenAddr.
+	// ListenAddr is the UDP listen address; empty means DefaultListenAddr. A node
+	// bound to a loopback address can only talk to peers on this machine, because
+	// its datagrams leave with a loopback source address: command-line
+	// constructors therefore pass PublicListenAddr and tests pass loopback.
 	ListenAddr string
 	// Bootstrap lists DHT node addresses ("host:port") to seed the routing
 	// table. It is the whole configuration a private or offline network needs.
@@ -104,6 +114,13 @@ func New(cfg Config) (*Node, error) {
 		// of get_peers replies, which looks like an empty swarm.
 		DefaultWant: []krpc.Want{krpc.WantNodes, krpc.WantNodes6},
 		Passive:     cfg.Passive,
+		// Republication is idempotent, so the library reports benign per-node
+		// races on every refresh (a CAS mismatch when this sequence is already
+		// stored, a timeout from a node that went away). Those are warnings about
+		// one of many nodes, and the operation reports its own outcome: keep the
+		// user's terminal for what this program decided, and let only real errors
+		// through.
+		Logger: log.Default.WithFilterLevel(log.Error),
 	})
 	if err != nil {
 		_ = conn.Close()
@@ -203,6 +220,7 @@ func (n *Node) Item(ctx context.Context, repoID string) (Item, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, n.timeout)
 	defer cancel()
+	ctx = log.ContextWithLogger(ctx, quietLogger())
 	// A traversal started from a cold routing table stalls without asking anybody,
 	// which would be reported as "no item" although the node had simply not learned
 	// a peer yet. Retry while the caller's context allows.

@@ -40,7 +40,7 @@ func openServing(opts Options) (*Serving, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create chunk cache directory: %w", err)
 	}
-	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: dir})
+	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: dir, Public: true})
 	if err != nil {
 		return nil, err
 	}

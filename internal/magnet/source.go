@@ -63,14 +63,19 @@ func (s *Source) dataDir() string {
 	return filepath.Join(s.CacheRoot, "magnets", s.Link.SnapshotInfoHash)
 }
 
-// Resolve downloads the snapshot torrent's metadata (BEP-9) and bytes from the
-// link's peer hints. If the peers are gone it falls back to an already
-// downloaded snapshot whose bytes are named by the same info-hash, and reports
-// the result as cached.
+// Resolve returns the snapshot torrent's bytes for this link. A link pins one
+// publication, so a cached copy of that exact info-hash is the same bytes by
+// construction: the torrent's piece hashes bind the cache entry to the link. The
+// cache is therefore consulted first, which makes re-resolving a pinned link (an
+// origin kept by a clone, a link pasted twice) instant instead of a two-minute wait
+// for peers that owe nobody an answer.
 func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	dir := s.dataDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return pointer.Snapshot{}, fmt.Errorf("create magnet cache %s: %w", dir, err)
+	}
+	if cached, cachedErr := s.cachedSnapshot(dir); cachedErr == nil {
+		return cached, nil
 	}
 	info, miBytes, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
 		DataDir:  dir,

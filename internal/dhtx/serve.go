@@ -95,7 +95,7 @@ func (r *Resolver) transferPeer() (*torrentx.Peer, error) {
 	if err := os.MkdirAll(r.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create dht cache %s: %w", r.DataDir, err)
 	}
-	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: r.DataDir})
+	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: r.DataDir, Public: true})
 	if err != nil {
 		return nil, err
 	}

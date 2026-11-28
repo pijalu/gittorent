@@ -444,49 +444,59 @@ clones of the same history share the same files.
 
 ## 8. Sharing what you published
 
-Share the **magnet link** `got publish` / `got serve` prints. It is the whole protocol in one
-string, because the signed snapshot is itself a torrent:
+Share the **`share` line** `got publish` / `got serve` prints. It is about 90 characters, so it
+survives a chat message, an email or a sticky note unedited:
 
 ```
-magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&xl=865&x.pe=127.0.0.1:56023
+gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
 ```
 
-- `xt=urn:btih:...` — the info-hash of the snapshot document's own torrent. The snapshot is
-  published as a single-file torrent named `<repositoryID>.<sequence>.snapshot.json`, so this
-  hash *names the bytes*; nothing mutable is transmitted.
-- `dn`, `xl` — the snapshot file's name and length. Cross-checks only.
-- `x.pe` — this process's address. One entry per listen address.
+It carries four facts and nothing else: the repository key (which *is* the identity), the exact
+sequence it pins, the info-hash of the signed snapshot torrent, and the peer addresses to ask. The
+artifact list is not in the link because the signed snapshot carries it.
 
-A consumer needs nothing else. Verified end to end: magnet → snapshot metadata (BEP-9) →
-signature → per-chunk metadata (BEP-9) → chunks → `git index-pack` → `git fsck`:
+Whoever receives it clones with the line as the only input — no pointer file, no edit, no
+knowledge of your machine:
 
-```sh
-cd /tmp/got-g6
-got clone --magnet 'magnet:?xt=urn:btih:6977bb3ae55606b9d97e3a32d0cda7ee57b19aaa&dn=got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.2.snapshot.json&xl=1121&x.pe=127.0.0.1:57243' /tmp/got-g6/work
+```console
+$ got clone gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw copy
+Cloning into 'copy'...
+sequence 1
+checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
+remote origin got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
 ```
 
-```
-Cloning into '/tmp/got-g6/work'...
+The origin of that clone is the packed link itself, so `got pull` (or `git pull`) inside it
+re-resolves the same locator. A link pins **one publication**, so "already up to date" from that
+origin means "this publication, not a newer one": to follow the newest, pull by name, which is
+what the hint `got pull` prints says:
+
+```console
+$ got pull
+Already up to date.
+the origin pins sequence 1; to follow the newest publication run:
+  got pull --id got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
 ```
 
-```sh
-cd /tmp/got-g6/work
-git fsck --strict --no-dangling --no-progress
-git log --oneline | head -3
-```
+The longer forms still work, and `got publish` prints them for callers that need them:
 
-```
-fsck-exit=0
-0eaa42a c9
-522464a c6
-372902b c5
-```
+- **magnet link** — the same snapshot, addressed by its info-hash:
 
-### Why the link is not a trust root
+  ```
+  magnet:?xt=urn:btih:b73d4b9215cf138fc16d56bae909f494df863696&dn=got1yyu…kfa.1.snapshot.json&xl=801&x.pe=192.168.0.137:58540
+  ```
 
-A magnet is unauthenticated input: anyone can hand you one. It carries an info-hash and peer
-addresses, nothing else — and the info-hash is bound to bytes by the torrent's own piece hashes
-before anything else happens. Then the normal order runs unchanged and can only fail:
+  `xt=urn:btih:…` names the snapshot document's own torrent; `dn` and `xl` are the snapshot file's
+  name and length (cross-checks only); `x.pe` is the publisher's address.
+- **pointer file** — a local path, which is what you want for CI, a shared disk or the same
+  machine.
+- **repository name** (`got1…`) — resolved through the DHT, always to the newest publication.
+
+### Why a link is not a trust root
+
+A packed link or a magnet is unauthenticated input: anyone can hand you one. Neither carries a
+signature, and neither needs to — they decide *where* bytes come from, and the normal order then
+runs unchanged and can only fail:
 
 signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size →
 `git index-pack` → `git fsck --strict` → applied refs equal the signed refs map.
@@ -495,33 +505,59 @@ So a hostile link can waste your time and point you at the wrong torrent; it can
 content, and it cannot roll you back — the sequence rule is enforced from your cache, not from
 the link. Rejected forms exit non-zero with the reason, e.g.:
 
-```sh
-got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&tr=udp://tracker.example:6969&x.pe=127.0.0.1:56023'
-```
-
-```
+```console
+$ got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&tr=udp://tracker.example:6969&x.pe=127.0.0.1:56023'
 got: invalid magnet link: parameter "tr" is not supported in magnet v1
+
+$ got clone 'gotp1:!!!!' copy
+got: invalid packed link: illegal base64 data at input byte 0
 ```
 
-### Sharing without a link is still the pointer
+A link that names no reachable machine is refused the same way, because dialling it can only time
+out:
 
-The pointer path still works and is unchanged: `got clone --pointer <path>` and
-`got resolve --pointer <path>`. It is the same trust chain with a local file instead of a
-torrent; keep using it for machine-local distribution or when you want a single mutable file to
-hand over. The magnet path removes the side channel, not the pointer.
+```console
+$ got clone 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&x.pe=0.0.0.0:6882' copy
+got: invalid magnet link: x.pe "0.0.0.0:6882": peer address "0.0.0.0:6882" is not dialable: 0.0.0.0 names no single host
+```
+
+### Which locator to send
+
+| you want | send |
+| --- | --- |
+| the shortest thing that works in a chat message | the `share gotp1:…` line |
+| a link a BitTorrent-minded reader will recognise | the `magnet:` line |
+| a file, for a script or a machine you control | the pointer file |
+| "just the name" that always follows your latest publication | the `repository got1…` line, resolved through the DHT |
 
 ### What does not work yet, and why
 
-- A consumer on another host cannot dial you back (loopback-only peers, §2), so a magnet shared
-  off-host will fail with `x.pe ... is not loopback` or an unreachable peer. The link format is
-  ready for real addresses; the build is not.
-- A bare repository ID is resolvable through the DHT (`got clone --id got1…`, `--bootstrap NODE`
-  for a private swarm); a magnet still shares a torrent with someone who already has the link.
+- Reachability depends on the network between you and the consumer. `got` listens on every
+  interface and advertises a routable address, and asks the router to map the port over UPnP; when
+  there is no route, or no mapping and no public address, a consumer elsewhere cannot dial in.
+- **A name and a link disagree about which address is dialable, on purpose.** A repository name
+  resolves through the DHT, which sees you from outside and therefore advertises your
+  externally-visible address; a link carries the address the publisher could dial, which on a LAN
+  is the LAN one. So on the same network, share the link — and if a name lookup lands on an address
+  you cannot reach (routers rarely route a host back to their own external address), add the peer
+  you can reach:
+
+  ```console
+  $ got pull --id got1yyu5… --peer 192.168.0.137:58594
+  from 0a18d19
+  to f99c428
+  ref refs/heads/main
+  fast-forward 0a18d19..f99c428
+  ```
+
+  `got pull` already reuses the peer hints the origin link carries, so this is only needed when
+  those peers have moved.
 - A snapshot resolved once is cached by info-hash and re-reported as `cached true` when the
   publisher is gone — that is a cache hit, never a freshness claim.
-
-Until M7 lands, treat `got` as *local distribution with the full verification chain*, not as a
-public mirror replacement.
+- A packed link pins one publication. If its peers have all gone, the link is as dead as the
+  seeding: get a fresh `share` line from the publisher (`got serve` prints one again).
+- Public-swarm scale, NAT hole punching in hostile networks and interoperability with third-party
+  BitTorrent clients are not proven; see [`concepts.md`](concepts.md) for what is.
 
 ---
 

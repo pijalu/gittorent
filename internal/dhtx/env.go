@@ -54,7 +54,7 @@ func (o Options) Config() (Config, error) {
 			ErrDiscoveryOff)
 	}
 	return Config{
-		ListenAddr:      o.ListenAddr,
+		ListenAddr:      listenAddrOrPublic(o.ListenAddr),
 		Bootstrap:       o.Bootstrap,
 		GlobalBootstrap: len(o.Bootstrap) == 0,
 	}, nil
@@ -69,8 +69,20 @@ func FromEnv() (Config, error) {
 			"or use got::magnet:?xt=urn:btih:… / a pointer file", ErrDiscoveryOff)
 	}
 	return Config{
-		ListenAddr:      strings.TrimSpace(os.Getenv(EnvListen)),
+		ListenAddr:      listenAddrOrPublic(os.Getenv(EnvListen)),
 		Bootstrap:       swarm.SplitList(os.Getenv(EnvBootstrap)),
 		GlobalBootstrap: len(swarm.SplitList(os.Getenv(EnvBootstrap))) == 0,
 	}, nil
+}
+
+// listenAddrOrPublic turns an unset override into the public listen address. A
+// discovery node bound to loopback can send queries, but every datagram it sends
+// carries a loopback source address, so no router answers it: discovery would look
+// enabled and silently find nobody. Tests bind loopback on purpose and pass the
+// address explicitly.
+func listenAddrOrPublic(addr string) string {
+	if trimmed := strings.TrimSpace(addr); trimmed != "" {
+		return trimmed
+	}
+	return PublicListenAddr
 }

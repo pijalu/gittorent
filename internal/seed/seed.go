@@ -47,7 +47,7 @@ type Group struct {
 type Options struct {
 	// CacheRoot is the cache to serve.
 	CacheRoot string
-	// ListenAddr is the torrent listen address (default: a random loopback port).
+	// ListenAddr is the torrent listen address (default: every interface, random port).
 	ListenAddr string
 	// Announce advertises the torrents served. Nil serves without advertising,
 	// which is legal: you are then simply not findable (§9.3).
@@ -171,7 +171,7 @@ func Serve(ctx context.Context, opts Options) (*Server, error) {
 
 // holdGroup starts one peer for a group and registers its verified torrents.
 func holdGroup(ctx context.Context, group Group, opts Options) (*torrentx.Peer, error) {
-	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: group.DataDir, ListenAddr: opts.ListenAddr})
+	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: group.DataDir, ListenAddr: opts.ListenAddr, Public: true})
 	if err != nil {
 		return nil, err
 	}

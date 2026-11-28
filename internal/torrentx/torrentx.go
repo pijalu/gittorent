@@ -23,7 +23,7 @@ import (
 	"github.com/anacrolix/torrent"
 )
 
-// DefaultTimeout bounds a single loopback transfer when the caller does not
+// DefaultTimeout bounds a single transfer when the caller does not
 // supply a context deadline.
 const DefaultTimeout = 2 * time.Minute
 
@@ -35,7 +35,8 @@ var (
 )
 
 // LoopbackConfig returns a client configuration that never leaves the host and
-// never talks to a tracker, DHT node, PEX peer, or uTP socket.
+// never talks to a tracker, DHT node, PEX peer, or uTP socket. Tests use it so a
+// transfer cannot depend on the network around the machine.
 func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	cfg := torrent.NewDefaultClientConfig()
 	cfg.DataDir = dataDir
@@ -55,12 +56,69 @@ func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	return cfg
 }
 
+// PublicConfig returns the configuration a real swarm runs on: the socket listens
+// on every interface so other machines can dial in, and peer discovery is enabled
+// (DHT, PEX, uTP, IPv6) because that is the only way to find peers without being
+// handed their addresses. Trackers and webseeds stay off — they are servers, and
+// this protocol has none.
+//
+// Port forwarding is left to the library, which asks the router over UPnP/NAT-PMP
+// for the same port it listens on. A user behind a home router therefore seeds
+// without touching the router; when the request fails, transfers still work for
+// anyone who can reach the address that is announced.
+func PublicConfig(dataDir, listenAddr string) *torrent.ClientConfig {
+	cfg := torrent.NewDefaultClientConfig()
+	cfg.DataDir = dataDir
+	cfg.ListenHost = func(string) string { return "" } // all interfaces
+	cfg.ListenPort = 0
+	cfg.DisableTrackers = true
+	cfg.DisableWebseeds = true
+	cfg.DisableWebtorrent = true
+	cfg.NoDefaultPortForwarding = false
+	if listenAddr != "" {
+		cfg.SetListenAddr(listenAddr)
+		if bindsAnIPv4Literal(listenAddr) {
+			// An explicit IPv4 host names no IPv6 socket, and asking the library to
+			// listen on both would refuse to start at all with "no suitable address
+			// found". One bound host means one address family.
+			cfg.DisableIPv6 = true
+		}
+	}
+	return cfg
+}
+
+// bindsAnIPv4Literal reports whether a listen address pins an IPv4 address, as
+// opposed to a wildcard bind or a DNS name, which work for either family.
+func bindsAnIPv4Literal(listenAddr string) bool {
+	host, _, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.To4() != nil
+}
+
 // Seeder publishes staged artifacts to explicit peers until it is closed. It is a
 // Peer holding a fixed set of torrents, so one client serves every torrent of a
 // publication (chunks plus snapshot) from a single address.
 type Seeder struct {
-	peer  *Peer
-	names []string
+	peer        *Peer
+	names       []string
+	listenHost  string
+	announcedAt []string
+}
+
+// listenHostOf returns the host part of a listen address, or "" when it binds every
+// interface: only an explicit host tells the publication what to announce verbatim.
+func listenHostOf(listenAddr string) string {
+	host, _, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return ""
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		return ""
+	}
+	return host
 }
 
 // Seed starts seeding the files described by metainfos, which must already live
@@ -70,11 +128,11 @@ func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) 
 	if len(metainfos) == 0 {
 		return nil, errors.New("seed: no metainfo supplied")
 	}
-	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr})
+	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr, Public: true})
 	if err != nil {
 		return nil, err
 	}
-	seeder := &Seeder{peer: peer}
+	seeder := &Seeder{peer: peer, listenHost: listenHostOf(listenAddr)}
 	for _, miBytes := range metainfos {
 		info, err := peer.Hold(ctx, miBytes)
 		if err != nil {
@@ -86,8 +144,15 @@ func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) 
 	return seeder, nil
 }
 
-// Addrs returns the listening addresses peers can dial.
-func (s *Seeder) Addrs() []string { return s.peer.Addrs() }
+// Addrs returns the addresses a consumer can dial, not the addresses the socket is
+// bound to: a wildcard bind produces `0.0.0.0:port`, which names no machine and must
+// never reach a pointer or a magnet link.
+func (s *Seeder) Addrs() []string {
+	if s.announcedAt == nil {
+		s.announcedAt = s.peer.announceAddrs(s.listenHost)
+	}
+	return append([]string(nil), s.announcedAt...)
+}
 
 // Port returns the dialable port announcements must carry.
 func (s *Seeder) Port() (int, error) { return s.peer.Port() }
@@ -194,7 +259,9 @@ func waitForComplete(ctx context.Context, t *torrent.Torrent, name string) error
 	}
 }
 
-// listenAddrs collects the loopback addresses peers can dial.
+// listenAddrs collects the addresses the client is listening on. With a wildcard
+// bind these are unspecified addresses, which is why announcing them is a separate
+// question: see announceAddrs.
 func listenAddrs(client *torrent.Client) []string {
 	var addrs []string
 	for _, addr := range client.ListenAddrs() {
@@ -216,20 +283,23 @@ func peerInfos(addrs []string) ([]torrent.PeerInfo, error) {
 	return infos, nil
 }
 
-// PeerAddr validates an explicit peer address. Only loopback addresses are
-// accepted: this build's transport is loopback-only, so a non-loopback peer is a
-// configuration error rather than a silent leak (plan.md §9.3, M13 lifts it).
+// PeerAddr validates a peer address: any host another machine can be reached at,
+// which is the whole point of a distributed swarm. A DNS name is accepted as well
+// as an IP literal, because that is what people share.
+//
+// Wildcard addresses and port 0 are refused: they name no peer, so dialling them
+// can only time out. Everything else is the caller's business — a hint is a hint,
+// and the bytes it leads to are still verified.
 func PeerAddr(addr string) (string, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return "", fmt.Errorf("peer address %q: %w", addr, err)
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return "", fmt.Errorf("peer address %q is not an IP literal", addr)
+	if host == "" {
+		return "", fmt.Errorf("peer address %q has no host", addr)
 	}
-	if !ip.IsLoopback() {
-		return "", fmt.Errorf("peer address %q is not loopback; this build only dials loopback peers", addr)
+	if ip := net.ParseIP(host); ip != nil && (ip.IsUnspecified() || ip.IsMulticast()) {
+		return "", fmt.Errorf("peer address %q is not dialable: %s names no single host", addr, host)
 	}
 	if port == "" || port == "0" {
 		return "", fmt.Errorf("peer address %q has no dialable port", addr)

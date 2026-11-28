@@ -50,8 +50,9 @@ Keep the cache explicit in anything you script: `export GOT_CACHE=/tmp/got-cache
 | publish + seed | `got publish --repo PATH --pointer P.json` |
 | re-seed the last publication | `got serve --repo PATH --pointer P.json` |
 | serve everything in a cache | `got seed --cache DIR` |
-| clone from a locator | `got clone --pointer P.json DIR` · `got clone --magnet 'magnet:?xt=…' DIR` · `got clone --id got1… DIR` |
-| inspect what a consumer would trust | `got resolve --pointer P.json [--id got1…]` |
+| clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --id got1… DIR` |
+| hand a repository to a human | print the `share gotp1:…` line (`got publish`/`got serve` print it); it is ~90 characters and pastes into a chat unedited |
+| inspect what a consumer would trust | `got resolve --pointer P.json` · `got resolve --packed gotp1:…` · `got resolve --id got1…` |
 
 Discovery flags on `publish`/`serve`/`seed`/`resolve`/`clone`: `--offline` (no network
 discovery), `--no-announce` (seed silently), `--bootstrap NODES` (private DHT),
@@ -77,6 +78,15 @@ got clone --pointer /tmp/demo/pointer.json /tmp/demo/copy
 git -C /tmp/demo/copy log --oneline            # proves the clone is a real repository
 ```
 
+To exercise the sharing path a user actually takes, read the `share gotp1:…` line out of the
+publish output and clone from that string alone — it is the whole address of the repository, and
+no file has to travel with it:
+
+```sh
+share=$(got publish --repo /tmp/demo/src --pointer /tmp/demo/pointer.json | sed -n 's/^share //p')
+got clone "$share" /tmp/demo/shared-copy
+```
+
 Then move the repository forward: commit in the source, `got publish` again (the `sequence`
 increments), and `git pull --ff-only` in the clone. Never edit the clone to test an update —
 the update must come from a new publication.
@@ -86,7 +96,8 @@ the update must come from a new publication.
 `got publish` / `got serve` print `key value` lines:
 
 ```
-repository got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
+share gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
+repository got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
 sequence 2
 chunks 1 (new 1, already staged 0)
 infohash 1bde626693733e52a249568d9b22ba5cfb3d11c0
@@ -94,17 +105,24 @@ magnet magnet:?xt=urn:btih:1bde…&dn=got1….2.snapshot.json&xl=863&x.pe=127.0.
 pointer /tmp/demo/pointer.json
 seeders [127.0.0.1:49645]
 serving; press ctrl-c to stop
+to let someone else clone this repository, send them the line above starting with "share"
 ```
 
+- `share` — a packed link (`gotp1:…`, ~90 characters): repository key, pinned sequence, snapshot
+  info-hash and peers, base64url-encoded. This is the line to give a human. It pins one
+  publication, so it is dead when its peers are; ask for a fresh one after re-seeding.
 - `repository` — the identity consumers pin; it never changes for a repository.
 - `sequence` — freshness. Monotonic. A consumer refuses a lower one (rollback).
-- `infohash` + `magnet` — the address of the **signed snapshot document's own torrent**; this
-  is what you share. `x.pe` carries the seeder addresses.
-- `pointer` — local convenience file, rewritten on every publication.
+- `infohash` + `magnet` — the address of the **signed snapshot document's own torrent**; the
+  longer form of the same locator. `x.pe` carries the seeder addresses.
+- `pointer` — local convenience file, rewritten on every publication. It names paths on this
+  machine, so it is not shareable off-host; use the `share` line for that.
 
 `got resolve` prints what verification produced: `repository`, `sequence`, `digest`, `head`,
 `cached`, then one `ref` line per ref and one `artifact <infohash> <sha256> <size>` line per
-chunk. Use `cached true` to tell "the publisher answered" from "this cache answered".
+chunk. Use `cached true` to tell "this cache answered" from "the publisher answered": for a
+pointer file that is reachability, and for a magnet or `gotp1:` link (which pin one publication,
+so a cached copy *is* the named bytes) it only means the bytes were already verified locally.
 
 ## 5. Failure modes and what they mean
 
@@ -118,6 +136,8 @@ chunk. Use `cached true` to tell "the publisher answered" from "this cache answe
 | `got: snapshot is for a different repository: …` | you pinned the wrong `got1…` id with `--id` |
 | rollback / `ErrRollback` | the pointer points at an older sequence than this cache verified; that is the attack the state file stops. Do not delete `state.json` to "fix" it |
 | `invalid magnet link: parameter "tr" is not supported in magnet v1` | magnets are strict: `xt` (one `urn:btih`) plus `x.pe`; trackers/webseeds are refused, not ignored |
+| `invalid packed link: …` | the `gotp1:` line was truncated or altered in transit (a chat client that "fixes" the text, an ellipsis). Ask for the line again; base64 is not resilient to edits |
+| `peer address "0.0.0.0:6882" is not dialable` | the link carries a wildcard bind address, which names no machine. The publisher needs a routable listen address or an up address; nothing a consumer can do |
 | key permission error (`require 0600`) | the repository key is group/world readable; `chmod 600 .git/got/keys/repository.ed25519` (unix only) |
 | `Error: Process cannot access the file … .torrent.db` on Windows | a previous `got` process still holds the cache; let it exit, don't delete the file |
 

@@ -18,14 +18,10 @@ import (
 	"sort"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitengine"
 	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/publish"
 	"github.com/pijalu/gittorent/internal/swarm"
 	"github.com/pijalu/gittorent/internal/version"
@@ -45,14 +41,17 @@ Usage:
                                                   the cache holds (you become a peer)
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
+  got resolve --packed gotp1:…                    same, from a short shareable link
   got resolve --id got1…                          same, resolving a repository name only
   got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
+  got clone   gotp1:… DIRECTORY                   same, from a short link (paste-friendly)
   got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
   got clone   got1… DIRECTORY                     same, with the name as the first argument
   got pull    [--repo PATH]                       update a clone to the newest snapshot
-  got pull    [--pointer PATH | --magnet URI | --id got1…]  update from an explicit locator
+  got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --id got1…]
+                                                  update from an explicit locator
   got version                                     print the build version
 
 Local Git commands (in-process through go-git, no git binary needed):
@@ -67,7 +66,7 @@ A normal Git workflow needs nothing but this binary:
   got add . && got commit -m "first commit"
   got branch topic && got checkout topic && got log --oneline && got diff
   got tag -m "release" v1 && got publish --pointer /tmp/pointer.json
-  got clone --pointer /tmp/pointer.json ./copy        # or --magnet URI, or --id got1…
+  got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
 `
 
 func main() {
@@ -148,7 +147,7 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 	var f seedFlags
 	fs.StringVar(&f.repo, "repo", ".", "path inside the repository to publish")
 	fs.StringVar(&f.pointer, "pointer", "", "pointer file location (default <git-dir>/got/pointer.json)")
-	fs.StringVar(&f.listen, "listen", "127.0.0.1:0", "torrent listen address")
+	fs.StringVar(&f.listen, "listen", ":0", "torrent listen address (empty host accepts every interface)")
 	f.dht.register(fs, true)
 	if err := fs.Parse(args); err != nil {
 		return f, err
@@ -233,11 +232,15 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	defer stopDiscovery()
-	fmt.Printf("repository %s\nsequence %d\nchunks %d (new %d, already staged %d)\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
-		result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(), result.ReusedChunks,
-		result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
+	// The shareable line comes first: it is the answer to "how do I let someone else
+	// clone this?", and a 90-character link is short enough to paste anywhere. The
+	// rest of the output is diagnostic.
+	fmt.Printf("share %s\nrepository %s\nsequence %d\nchunks %d (new %d, already staged %d)\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
+		result.Packed, result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(),
+		result.ReusedChunks, result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
 		result.Seeder.Addrs())
 	fmt.Println("serving; press ctrl-c to stop")
+	fmt.Println("to let someone else clone this repository, send them the line above starting with \"share\"")
 	watchUploads(ctx, []uploads{result.Seeder})
 	<-ctx.Done()
 	return nil
@@ -247,6 +250,7 @@ func runResolve(args []string) error {
 	fs := newFlagSet("resolve")
 	pointerPath := fs.String("pointer", "", "pointer file to resolve")
 	magnetURI := fs.String("magnet", "", "magnet link to resolve")
+	packedURI := fs.String("packed", "", "packed link (gotp1:…) to resolve")
 	repository := fs.String("id", "", "expected repository id")
 	timeout := fs.Duration("timeout", 0, "bound on a magnet resolution (default 2m)")
 	var flags dhtFlags
@@ -254,7 +258,7 @@ func runResolve(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	source, err := resolverFor(*pointerPath, *magnetURI, *repository, &flags, *timeout)
+	source, err := resolverFor(*pointerPath, *magnetURI, *packedURI, *repository, &flags, *timeout)
 	if err != nil {
 		return err
 	}
@@ -279,13 +283,14 @@ func runClone(args []string) error {
 	fs := newFlagSet("clone")
 	pointerPath := fs.String("pointer", "", "pointer file to clone from")
 	magnetURI := fs.String("magnet", "", "magnet link to clone from")
+	packedURI := fs.String("packed", "", "packed link (gotp1:…) to clone from")
 	repoID := fs.String("id", "", "repository id to resolve through the DHT")
 	var flags dhtFlags
 	flags.register(fs, false)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
 		return err
 	}
-	location, target, err := cloneLocation(*pointerPath, *magnetURI, *repoID, fs.Args())
+	location, target, err := cloneLocation(*pointerPath, *magnetURI, *packedURI, *repoID, fs.Args())
 	if err != nil {
 		return err
 	}
@@ -296,7 +301,7 @@ func runClone(args []string) error {
 	if _, err := exec.LookPath("git"); err != nil {
 		// No canonical git: fetch the verified mirror and build the working copy
 		// from it with the local backend, so cloning a snapshot is a base feature.
-		return cloneWithoutGit(*pointerPath, *magnetURI, *repoID, location, target, cacheRoot, &flags)
+		return cloneWithoutGit(location, target, cacheRoot, &flags)
 	}
 	helperDir, err := helperInstallDir()
 	if err != nil {
@@ -326,98 +331,6 @@ func runClone(args []string) error {
 		return fmt.Errorf("git clone got::%s: %w", location, err)
 	}
 	return nil
-}
-
-// cloneLocation turns the location flags into the single "got::" payload: an
-// absolute pointer path, a magnet URI that carries everything else, or a
-// repository ID that only the DHT can turn into bytes.
-func cloneLocation(pointerPath, magnetURI, repoID string, rest []string) (location, target string, err error) {
-	repoID, rest = positionalRepoID(pointerPath, magnetURI, repoID, rest)
-	if len(rest) == 0 || rest[0] == "" {
-		return "", "", errors.New("clone requires a target directory")
-	}
-	location, err = locationFor(pointerPath, magnetURI, repoID)
-	return location, rest[0], err
-}
-
-// positionalRepoID lifts a leading `got1…` argument into the id slot, which is
-// what makes `got clone got1… DIR` work.
-func positionalRepoID(pointerPath, magnetURI, repoID string, rest []string) (string, []string) {
-	flagsGiven := pointerPath != "" || magnetURI != "" || repoID != ""
-	if flagsGiven || len(rest) == 0 || !strings.HasPrefix(rest[0], "got1") {
-		return repoID, rest
-	}
-	return rest[0], rest[1:]
-}
-
-// locationFor turns exactly one locator flag into the "got::" payload.
-func locationFor(pointerPath, magnetURI, repoID string) (string, error) {
-	switch {
-	case countNonEmpty(repoID, pointerPath, magnetURI) != 1:
-		return "", errors.New("give exactly one of --id, --pointer or --magnet")
-	case repoID != "":
-		if _, err := identity.ParseRepoID(repoID); err != nil {
-			return "", err
-		}
-		return repoID, nil
-	case magnetURI != "":
-		uri := bareMagnet(magnetURI)
-		if _, err := magnet.Parse(uri); err != nil {
-			return "", err
-		}
-		return uri, nil
-	default:
-		abs, err := filepath.Abs(pointerPath)
-		if err != nil {
-			return "", fmt.Errorf("resolve pointer path: %w", err)
-		}
-		return abs, nil
-	}
-}
-
-// countNonEmpty counts the locators a caller supplied.
-func countNonEmpty(values ...string) int {
-	count := 0
-	for _, value := range values {
-		if value != "" {
-			count++
-		}
-	}
-	return count
-}
-
-// bareMagnet accepts a magnet link with or without the "got::" remote prefix, so
-// the same string works in `git clone got::magnet:...` and in the flags.
-func bareMagnet(uri string) string {
-	return strings.TrimPrefix(uri, "got::")
-}
-
-// resolverFor builds the resolver the location flags name, so `got resolve`
-// accepts the same three forms as `got clone`.
-func resolverFor(pointerPath, magnetURI, repoID string, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
-	switch {
-	case repoID != "" && (pointerPath != "" || magnetURI != ""):
-		return nil, errors.New("give either --id, --pointer or --magnet")
-	case repoID != "":
-		resolver, err := dhtSource(repoID, flags, timeout)
-		if err != nil {
-			return nil, err
-		}
-		// The node lives as long as the command; the process owns the socket.
-		return resolver, nil
-	case pointerPath != "" && magnetURI != "":
-		return nil, errors.New("give either --pointer or --magnet, not both")
-	case magnetURI != "":
-		cacheRoot, err := fetch.DefaultCacheRoot()
-		if err != nil {
-			return nil, err
-		}
-		return magnet.NewSource(bareMagnet(magnetURI), cacheRoot, timeout)
-	case pointerPath != "":
-		return pointer.FileResolver{Path: pointerPath}, nil
-	default:
-		return nil, errors.New("--pointer or --magnet is required")
-	}
 }
 
 // helperInstallDir finds the directory holding git-remote-got so a clone works

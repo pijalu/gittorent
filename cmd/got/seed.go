@@ -37,7 +37,7 @@ type uploads interface {
 func runSeedCache(args []string) error {
 	fs := newFlagSet("seed")
 	cache := fs.String("cache", "", "cache root to serve (default GOT_CACHE or the XDG cache)")
-	listen := fs.String("listen", "127.0.0.1:0", "torrent listen address")
+	listen := fs.String("listen", ":0", "torrent listen address (empty host accepts every interface)")
 	var flags dhtFlags
 	flags.register(fs, true)
 	if err := fs.Parse(args); err != nil {

@@ -67,7 +67,7 @@ var helpTopics = map[string]helpEntry{
 		flags: []string{
 			`--repo PATH          path inside the repository to publish (default ".")`,
 			`--pointer PATH       pointer file location (default <git-dir>/got/pointer.json)`,
-			`--listen ADDR        torrent listen address (default "127.0.0.1:0")`,
+			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
@@ -88,7 +88,7 @@ var helpTopics = map[string]helpEntry{
 		flags: []string{
 			`--repo PATH          path inside the repository to serve (default ".")`,
 			`--pointer PATH       pointer file to re-seed (default <git-dir>/got/pointer.json)`,
-			`--listen ADDR        torrent listen address (default "127.0.0.1:0")`,
+			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
@@ -106,7 +106,7 @@ var helpTopics = map[string]helpEntry{
 		},
 		flags: []string{
 			`--cache DIR          cache root to serve (default GOT_CACHE or the XDG cache)`,
-			`--listen ADDR        torrent listen address (default "127.0.0.1:0")`,
+			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
@@ -114,10 +114,11 @@ var helpTopics = map[string]helpEntry{
 		},
 	},
 	"resolve": {
-		summary: "verify a pointer, magnet link or repository name and print the snapshot",
+		summary: "verify a pointer, magnet link, packed link or repository name and print the snapshot",
 		usage: []string{
 			"got resolve --pointer PATH [--id REPOSITORY] [--peer ADDRS]",
 			"got resolve --magnet URI [--id REPOSITORY]",
+			"got resolve --packed gotp1:…",
 			"got resolve --id got1… [--timeout 2m]",
 		},
 		notes: []string{
@@ -125,11 +126,12 @@ var helpTopics = map[string]helpEntry{
 			"sequence, digest, head, every ref and every artifact, then prints what it took from the",
 			"cache. It is the read-only way to check a publication is reachable and intact.",
 			"",
-			"Give exactly one locator. --id resolves through the DHT, the other two need no network.",
+			"Give exactly one locator. --id resolves through the DHT, the others need no network.",
 		},
 		flags: []string{
 			`--pointer PATH       pointer file to resolve`,
 			`--magnet URI         magnet link to resolve`,
+			`--packed gotp1:…     packed link to resolve (about 90 characters)`,
 			`--id got1…           expected repository ID, or the only locator (DHT)`,
 			`--timeout DURATION   bound on a magnet resolution (default 2m)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
@@ -142,6 +144,7 @@ var helpTopics = map[string]helpEntry{
 		usage: []string{
 			"got clone --pointer PATH [--] DIRECTORY",
 			"got clone --magnet URI [--] DIRECTORY",
+			"got clone gotp1:… DIRECTORY",
 			"got clone --id got1… DIRECTORY",
 			"got clone got1… DIRECTORY",
 		},
@@ -151,12 +154,14 @@ var helpTopics = map[string]helpEntry{
 			"worktree is checked out with canonical git. Re-running it on an existing clone fetches",
 			"the next snapshot instead of failing.",
 			"",
-			"Give exactly one locator, and a target directory. --id resolves through the DHT; the other",
-			"two need no network.",
+			"Give exactly one locator, and a target directory. A locator can be the first argument, so a",
+			"pasted magnet or `gotp1:…` link works as-is. --id resolves through the DHT; the others need",
+			"no network.",
 		},
 		flags: []string{
 			`--pointer PATH       pointer file to clone from`,
 			`--magnet URI         magnet link to clone from`,
+			`--packed gotp1:…     packed link to clone from (about 90 characters)`,
 			`--id got1…           repository ID to resolve through the DHT`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
@@ -167,7 +172,7 @@ var helpTopics = map[string]helpEntry{
 		summary: "update a clone to the newest published snapshot, without git",
 		usage: []string{
 			"got pull [--repo PATH]",
-			"got pull [--repo PATH] --pointer PATH | --magnet URI | --id got1…",
+			"got pull [--repo PATH] --pointer PATH | --magnet URI | --packed gotp1:… | --id got1…",
 		},
 		notes: []string{
 			"Fetches and verifies the newest snapshot of the origin this working copy was cloned from,",
@@ -185,6 +190,7 @@ var helpTopics = map[string]helpEntry{
 			`--repo PATH          path inside the working copy (default ".")`,
 			`--pointer PATH       update from this pointer file instead of the origin`,
 			`--magnet URI         update from this magnet link`,
+			`--packed gotp1:…     update from this packed link`,
 			`--id got1…           update from this repository ID, resolved through the DHT`,
 			`--timeout DURATION   bound on discovery and transfer (default 5m)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,

@@ -25,11 +25,11 @@ import (
 // The clone's `origin` is rewritten to the `got::` location, so a later `git
 // fetch` (on a machine that does have git) uses the remote helper rather than a
 // stale path into the cache.
-func cloneWithoutGit(pointerPath, magnetURI, repoID, location, target, cacheRoot string, flags *dhtFlags) error {
+func cloneWithoutGit(location, target, cacheRoot string, flags *dhtFlags) error {
 	if err := applyDiscoveryFlags(flags); err != nil {
 		return err
 	}
-	source, err := resolverFor(pointerPath, magnetURI, repoID, flags, 0)
+	source, err := resolverForLocation(location, flags, 0)
 	if err != nil {
 		return err
 	}

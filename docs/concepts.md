@@ -56,20 +56,48 @@ both valid packs but produce different chunk names, so a publication's chunks de
 that built it. That is safe — the snapshot signs the digests it produced — but a fork seeds its
 upstream's chunks only when it publishes with the same engine.
 
-## Locators: pointer, magnet, name
+## Locators: packed link, pointer, magnet, name
 
 | locator | what it is | why you would use it |
 | --- | --- | --- |
+| **packed link** | `gotp1:…`, ~90 characters: repository key, sequence, snapshot info-hash, peers | sharing in a chat message; it survives a paste unedited |
 | **pointer file** | a small JSON file naming the newest snapshot and the peers serving it | local convenience, CI, a hand-off that is not public |
 | **magnet link** | `magnet:?xt=urn:btih:…` — the info-hash of the signed snapshot torrent, plus `x.pe` peer hints | self-contained sharing; nothing mutable is transmitted |
-| **repository name** | `got1…`, resolved through a signed BEP-44 DHT item | discovery with no pointer and no link |
+| **repository name** | `got1…`, resolved through a signed BEP-44 DHT item | discovery with no link at all |
 
-All three are **hints, never trust roots**. A locator decides *where* bytes are; the signature and
-the signed digests decide *what* they are. A hostile pointer or magnet can therefore only make a
-client fetch bytes that fail verification.
+All four are **hints, never trust roots**. A locator decides *where* bytes are; the signature and
+the signed digests decide *what* they are. A hostile pointer, magnet or packed link can therefore
+only make a client fetch bytes that fail verification.
+
+### What a shareable link is made of
+
+A publication has four facts a remote consumer cannot derive: the repository key (32 bytes, which
+is the identity), the pinned sequence (1-9 bytes), the snapshot info-hash (20 bytes) and the peers
+to ask (7 bytes each for an IPv4 address and port). The packed link is exactly those, varint-packed
+and base64url-encoded:
+
+| representation of the same publication | length |
+| --- | --- |
+| pointer file as written (JSON, with local paths) | 483 characters |
+| that JSON, gzipped and base64url-encoded | 459 characters |
+| the same JSON with the local paths stripped, gzipped | 326 characters |
+| magnet link | 168 characters |
+| **packed link** | **89 characters** |
+
+Compressing the JSON is the worst of the options: the document is small, so gzip's header, the
+redundant JSON keys and base64's 33% expansion cost more than the repetition they remove. And a
+pointer file is not portable in the first place — its `snapshot` and `artifacts` entries name paths
+on the publishing machine. The packed link carries identity and digests instead of paths, which is
+both shorter and correct off-host. The one thing it omits, the artifact list, is in the signed
+snapshot, so it is fetched, not trusted.
+
+A packed link expands to a magnet link internally, so a consumer runs the magnet path — one
+verification pipeline, not two. Its sequence is pinned in the snapshot torrent's name
+(`<repoID>.<sequence>.snapshot.json`), which is why a packed link refuses a different publication
+while a bare repository name follows the newest one.
 
 Magnet v1 is strict on purpose: `xt` must be exactly one `urn:btih` hash (40 hex or 32 base32),
-`x.pe` must be at least one loopback address in this build, and tracker/webseed/discovery
+`x.pe` must be at least one address another machine can dial, and tracker/webseed/discovery
 parameters (`tr`, `ws`, `as`, `xs`) are **rejected with a reason** instead of being ignored —
 nothing here would honour them:
 
@@ -173,11 +201,14 @@ alternates, symlinks inside artifacts, thin packs, LFS payload expectations, ove
 
 ## What is proven, and what is not
 
-Proven: the vertical slice end to end against real `git` over loopback torrents (`make e2e` drives
-real clone, fetch and pull), interop in both directions with canonical git, rollback and equivocation
-refusal, forged signature and forged item refusal, path traversal and corrupt pack refusal, and the
-per-target build/test matrix in [`platforms.md`](platforms.md).
+Proven: the vertical slice end to end against real `git` (`make e2e` drives real clone, fetch and
+pull), interop in both directions with canonical git, rollback and equivocation refusal, forged
+signature and forged item refusal, path traversal and corrupt pack refusal, cross-machine transfer
+over a LAN address (publish on one cache, clone and pull on another with `git` absent from `PATH`),
+and the per-target build/test matrix in [`platforms.md`](platforms.md).
 
-Not proven: public-swarm behaviour, NAT traversal and interoperability with third-party BitTorrent
-clients. Peer addresses are validated as loopback in this build, so a publication is consumable on
-the publishing machine — treat the swarm as a working group of one until that changes.
+Not proven: public-swarm scale, NAT hole punching in hostile networks, and interoperability with
+third-party BitTorrent clients. `got` listens on every interface by default and advertises a
+routable address (the host it was told to bind, else the host's outbound address, else the router's
+external address over UPnP), so a publication is consumable from another machine on the same
+network, or through a router that maps ports — but nothing above that has been measured.

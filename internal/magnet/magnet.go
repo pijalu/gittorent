@@ -309,8 +309,8 @@ func validateLength(length int64) error {
 	return nil
 }
 
-// validatePeers validates the x.pe hints with the same loopback-only policy the
-// pointer peer list uses, and returns them normalised.
+// validatePeers validates the x.pe hints with the same policy the pointer peer list
+// uses — any host another machine is reachable at — and returns them normalised.
 func validatePeers(raw []string) ([]string, error) {
 	hints := make([]string, 0, len(raw))
 	for _, addr := range raw {

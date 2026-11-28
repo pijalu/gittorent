@@ -5,8 +5,9 @@
 //
 // Three locator forms exist and each one only says where the bytes are: a pointer
 // file (a local path or file: URL), a magnet link (the info-hash of the signed
-// snapshot torrent plus peer hints), and a bare repository ID (`got1…`), which is
-// resolved through the DHT. None of them is a trust root — the snapshot signature
+// snapshot torrent plus peer hints), a packed link (the same four facts in about
+// 90 characters) and a bare repository ID (`got1…`), which is resolved through the
+// DHT. None of them is a trust root — the snapshot signature
 // and the signed digests decide what is accepted — so this package is deliberately
 // small: it maps a string to a resolver and never inspects content.
 //
@@ -23,6 +24,7 @@ import (
 	"github.com/pijalu/gittorent/internal/dhtx"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/magnet"
+	"github.com/pijalu/gittorent/internal/packed"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/swarm"
 )
@@ -44,6 +46,8 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 		return nil, fmt.Errorf("locator is empty: give a pointer path, a magnet link or a repository id")
 	case strings.HasPrefix(target, magnet.Scheme):
 		return magnet.NewSource(target, cacheRoot, timeout)
+	case strings.HasPrefix(target, packed.Prefix):
+		return packed.NewSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, "got1"):
 		return DHT(target, cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, "file:"):

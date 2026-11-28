@@ -24,9 +24,13 @@ import (
 )
 
 // peerAttempts and peerRetryDelay bound how long a fresh announce is allowed to
-// take before a lookup reports an empty swarm.
+// take before a lookup reports an empty swarm. An announce is stored by whatever
+// nodes the publisher's traversal reached, and a consumer that arrives moments
+// later may still be learning them, so "nobody is seeding" is only reported after
+// several traversals — a few seconds, which is invisible against the alternative of
+// telling a user their freshly published repository does not exist.
 const (
-	peerAttempts   = 3
+	peerAttempts   = 6
 	peerRetryDelay = 400 * time.Millisecond
 )
 

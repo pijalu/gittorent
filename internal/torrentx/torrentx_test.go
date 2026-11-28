@@ -157,14 +157,43 @@ func TestDownloadRequiresPeers(t *testing.T) {
 	}
 }
 
-func TestPeerAddrRejectsNonLoopback(t *testing.T) {
-	for _, addr := range []string{"1.2.3.4:6881", "example.com:6881", "127.0.0.1", "127.0.0.1:0"} {
-		if _, err := torrentx.PeerAddr(addr); err == nil {
-			t.Fatalf("PeerAddr accepted %q", addr)
+// TestPeerAddrAcceptsEveryDialableHost pins the rule that makes a distributed swarm
+// possible: a hint may name any host another machine can dial — a LAN address, a
+// public address or a DNS name. Only addresses that name no single reachable peer
+// are refused, because dialling those can only time out.
+func TestPeerAddrAcceptsEveryDialableHost(t *testing.T) {
+	accepted := []string{
+		"127.0.0.1:6881",
+		"192.168.0.137:6881",
+		"203.0.113.7:51413",
+		"seed.example.com:6881",
+		"evil.example.com:1", // a hint is a hint; the bytes it leads to are still verified
+		"[::1]:6881",
+		"[2001:db8::1]:6881",
+	}
+	for _, addr := range accepted {
+		if got, err := torrentx.PeerAddr(addr); err != nil {
+			t.Fatalf("PeerAddr(%q) = %v, want it accepted", addr, err)
+		} else if got == "" {
+			t.Fatalf("PeerAddr(%q) returned an empty address", addr)
 		}
 	}
-	if got, err := torrentx.PeerAddr("127.0.0.1:6881"); err != nil || got != "127.0.0.1:6881" {
-		t.Fatalf("PeerAddr(loopback) = %q, %v", got, err)
+	rejected := []string{
+		"0.0.0.0:6881", // the wildcard binds every address local to this host
+		"[::]:6881",
+		":6881",        // no host at all
+		"127.0.0.1",    // no port: SplitHostPort rejects it
+		"127.0.0.1:0",  // port 0 names no listener
+		"127.0.0.1:",   // empty port
+		"239.0.0.1:1",  // multicast is not a peer
+		"127.0.0.1:-1", // out of range
+		"127.0.0.1:65536",
+		"127.0.0.1:http",
+	}
+	for _, addr := range rejected {
+		if got, err := torrentx.PeerAddr(addr); err == nil {
+			t.Fatalf("PeerAddr(%q) = %q, want it rejected", addr, got)
+		}
 	}
 }
 

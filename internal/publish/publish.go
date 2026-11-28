@@ -49,7 +49,8 @@ type Options struct {
 	// PointerPath is where the mutable pointer is written. Empty means
 	// <git-dir>/got/pointer.json, which is also the default consumers use.
 	PointerPath string
-	// ListenAddr is the torrent listen address (default loopback, random port).
+	// ListenAddr is the torrent listen address (default every interface, random port);
+	// an explicit non-wildcard host is what the publication announces verbatim.
 	ListenAddr string
 	// Now supplies the publication timestamp; tests pin it.
 	Now func() time.Time
@@ -68,6 +69,7 @@ type Result struct {
 	ReusedChunks     int
 	SnapshotArtifact artifact.Descriptor
 	Magnet           string
+	Packed           string
 	PointerPath      string
 	Seeder           *torrentx.Seeder
 }
@@ -143,6 +145,10 @@ func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts O
 	if err != nil {
 		return nil, err
 	}
+	short, err := packedLink(key, previous.record.Sequence, previous.snapshot, seeder.Addrs())
+	if err != nil {
+		return nil, err
+	}
 	record := previous.record
 	return &Result{
 		Repository:       key.ID(),
@@ -155,6 +161,7 @@ func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts O
 		ReusedChunks:     len(previous.chunks),
 		SnapshotArtifact: previous.snapshot,
 		Magnet:           link,
+		Packed:           short,
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
 	}, nil
@@ -294,6 +301,10 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 	if err != nil {
 		return nil, err
 	}
+	short, err := packedLink(key, snap.Sequence, snapDesc, seeder.Addrs())
+	if err != nil {
+		return nil, err
+	}
 	return &Result{
 		Repository:       key.ID(),
 		Sequence:         snap.Sequence,
@@ -303,6 +314,7 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 		Chunks:           chunks,
 		SnapshotArtifact: snapDesc,
 		Magnet:           link,
+		Packed:           short,
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
 	}, nil

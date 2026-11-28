@@ -13,6 +13,7 @@ import (
 	"github.com/pijalu/gittorent/internal/fsx"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
+	"github.com/pijalu/gittorent/internal/packed"
 	"github.com/pijalu/gittorent/internal/pointer"
 )
 
@@ -37,6 +38,24 @@ func magnetLink(snapDesc artifact.Descriptor, peers []string) (string, error) {
 		return "", fmt.Errorf("build magnet link: %w", err)
 	}
 	return link.String(), nil
+}
+
+// packedLink builds the short form of the same publication: the repository key,
+// the pinned sequence, the snapshot info-hash and the peers, in about 90
+// characters. It is what a person pastes into a chat message, and it expands to
+// the magnet link above, so nothing new has to be verified.
+func packedLink(key *identity.Key, sequence int64, snapDesc artifact.Descriptor, peers []string) (string, error) {
+	link := packed.Link{
+		Public:           key.Public(),
+		Sequence:         sequence,
+		SnapshotInfoHash: snapDesc.InfoHash,
+		Peers:            peers,
+	}
+	uri, err := link.String()
+	if err != nil {
+		return "", fmt.Errorf("build packed link: %w", err)
+	}
+	return uri, nil
 }
 
 // writePointer publishes the mutable pointer last, after the artifacts it names
@@ -99,5 +118,3 @@ func relativeTo(dir, target string) (string, error) {
 	}
 	return rel, nil
 }
-
-

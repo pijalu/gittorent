@@ -32,13 +32,14 @@ func TestNormalizeMergesEverySource(t *testing.T) {
 	}
 }
 
-// TestNormalizeRejectsUndialablePeers proves the loopback policy and the "no peer
-// address is a silent no-op" rule: what cannot be dialled is reported, not kept.
+// TestNormalizeRejectsUndialablePeers proves the dialability policy and the "no peer
+// address is a silent no-op" rule: what cannot be dialled is reported, not kept. A
+// LAN address, a public address and a DNS name are all kept, because reaching another
+// machine is the whole point of the swarm.
 func TestNormalizeRejectsUndialablePeers(t *testing.T) {
 	peers, rejected := swarm.Normalize([]string{
-		"1.2.3.4:6881",     // not loopback
+		"0.0.0.0:6881",     // the wildcard names no machine
 		"127.0.0.1:0",      // no dialable port
-		"host.example:80",  // not an IP literal
 		"127.0.0.1:6881",   // fine
 		"127.0.0.1:6881 ",  // whitespace is not a distinct address
 		"127.0.0.1:6881/x", // malformed
@@ -46,8 +47,26 @@ func TestNormalizeRejectsUndialablePeers(t *testing.T) {
 	if len(peers) != 1 || peers[0] != "127.0.0.1:6881" {
 		t.Fatalf("Normalize kept %v, want only 127.0.0.1:6881", peers)
 	}
-	if len(rejected) != 4 {
-		t.Fatalf("Normalize rejected %d addresses (%v), want 4", len(rejected), rejected)
+	if len(rejected) != 3 {
+		t.Fatalf("Normalize rejected %d addresses (%v), want 3", len(rejected), rejected)
+	}
+}
+
+// TestNormalizeKeepsReachableHosts proves the other half of the policy: an address
+// another machine can dial survives normalization whatever it looks like, since a
+// hint only decides who to ask and never what to accept.
+func TestNormalizeKeepsReachableHosts(t *testing.T) {
+	peers, rejected := swarm.Normalize([]string{
+		"192.168.0.137:6881",
+		"1.2.3.4:6881",
+		"peer.example:6881",
+		"[2001:db8::1]:6881",
+	})
+	if len(rejected) != 0 {
+		t.Fatalf("Normalize rejected %v, want nothing", rejected)
+	}
+	if len(peers) != 4 {
+		t.Fatalf("Normalize kept %v, want all four", peers)
 	}
 }
 

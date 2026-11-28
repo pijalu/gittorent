@@ -141,10 +141,8 @@ func TestParseRejectsHostileInput(t *testing.T) {
 			want: "empty query parameter"},
 		{name: "no peers", uri: "magnet:?xt=urn:btih:" + infoHash, want: "no x.pe peer hint"},
 		{name: "empty peer", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=", want: "no x.pe peer hint"},
-		{name: "public peer", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=8.8.8.8:6881",
-			want: "not loopback"},
-		{name: "hostname peer", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=peer.example:6881",
-			want: "not an IP literal"},
+		{name: "wildcard peer", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=0.0.0.0:6881",
+			want: "not dialable"},
 		{name: "peer without port", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=127.0.0.1",
 			want: "missing port"},
 		{name: "peer port zero", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=127.0.0.1:0",
@@ -231,7 +229,7 @@ func TestNewRejectsBadInput(t *testing.T) {
 		{name: "negative length", hash: infoHash, dn: magnet.SnapshotName(id, 1), length: -1,
 			peers: []string{"127.0.0.1:1"}},
 		{name: "no peers", hash: infoHash, dn: magnet.SnapshotName(id, 1)},
-		{name: "public peer", hash: infoHash, dn: magnet.SnapshotName(id, 1), peers: []string{"1.2.3.4:5"}},
+		{name: "wildcard peer", hash: infoHash, dn: magnet.SnapshotName(id, 1), peers: []string{"0.0.0.0:5"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

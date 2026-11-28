@@ -70,12 +70,17 @@ func TestE2EMagnetClone(t *testing.T) {
 	}
 
 	// The same link must resolve to a verified snapshot without downloading.
+	//
+	// A magnet pins one publication, so the copy this clone just verified holds the exact
+	// bytes the link names: the resolver takes it from the cache and reports
+	// `cached true`. That is provenance, not freshness — there is nothing newer behind an
+	// immutable link — and it is why re-resolving a link a second time costs nothing.
 	resolve := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"), "resolve", "--magnet", link)
 	if err := resolve.wait(); err != nil {
 		t.Fatalf("got resolve --magnet: %v\n%s", err, resolve.output())
 	}
 	out := resolve.output()
-	if !strings.Contains(out, "sequence 1") || !strings.Contains(out, "cached false") {
+	if !strings.Contains(out, "sequence 1") || !strings.Contains(out, "cached true") {
 		t.Fatalf("got resolve --magnet output:\n%s", out)
 	}
 	if !strings.Contains(out, head) || !strings.Contains(out, "refs/heads/main") {
@@ -265,7 +270,7 @@ func TestE2EMagnetRejectsHostileLinks(t *testing.T) {
 		{name: "tracker hint", uri: "magnet:?xt=urn:btih:" + head + "&tr=udp://t.example:1&x.pe=127.0.0.1:1",
 			want: "not supported in magnet v1"},
 		{name: "no peers", uri: "magnet:?xt=urn:btih:" + head, want: "no x.pe peer hint"},
-		{name: "public peer", uri: "magnet:?xt=urn:btih:" + head + "&x.pe=1.2.3.4:6881", want: "not loopback"},
+		{name: "wildcard peer", uri: "magnet:?xt=urn:btih:" + head + "&x.pe=0.0.0.0:6881", want: "not dialable"},
 		{name: "short hash", uri: "magnet:?xt=urn:btih:abc&x.pe=127.0.0.1:1", want: "want 40 hex"},
 	}
 	for _, tc := range cases {

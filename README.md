@@ -29,37 +29,52 @@ that matter):
 
 ```console
 $ got init --user "You <you@example.com>"
-repository got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
-key /tmp/got-demo/src/.git/got/keys/repository.ed25519
+repository got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
+key /tmp/got-share/demo/.git/got/keys/repository.ed25519
 
 $ got add README.md && got commit -m "first commit"
-5cf65b7d480b7a1bf4b30574c9385541ccae7a0e
+0a18d19174f1799a96c436f1d5c118fc1f007bd0
 
-$ got publish --pointer /tmp/got-demo/pointer.json
-repository got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
+$ got publish --pointer /tmp/got-share/pointer.json
+share gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
+repository got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
 sequence 1
 chunks 1 (new 1, already staged 0)
-infohash e2f21400a5e0ba525cd04ecbd8df3a9eed2f49fc
-magnet magnet:?xt=urn:btih:e2f21400a5e0ba525cd04ecbd8df3a9eed2f49fc&dn=got1wo…ceq.1.snapshot.json&xl=801&x.pe=127.0.0.1:49641
-pointer /tmp/got-demo/pointer.json
-seeders [127.0.0.1:49641]
+infohash b73d4b9215cf138fc16d56bae909f494df863696
+magnet magnet:?xt=urn:btih:b73d4b9215cf138fc16d56bae909f494df863696&dn=got1yyu…kfa.1.snapshot.json&xl=801&x.pe=192.168.0.137:58540
+pointer /tmp/got-share/pointer.json
+seeders [192.168.0.137:58540]
 serving; press ctrl-c to stop
+to let someone else clone this repository, send them the line above starting with "share"
 ```
 
 `got publish` stays in the foreground on purpose: that process **is** the swarm, so keep it
 running while others clone.
 
-Anyone who has the pointer file, the magnet link or the repository name clones it — verifying
-everything on the way in:
+That `share` line is the whole address of the repository — 89 characters, with the repository
+identity, the exact publication and a peer to ask, so it survives a chat message unedited:
 
 ```console
-$ got clone --pointer /tmp/got-demo/pointer.json copy
-Cloning into '/tmp/got-demo/copy'...
-$ cd copy && git log --oneline
-5cf65b7 first commit
+$ got clone gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw copy
+Cloning into 'copy'...
+sequence 1
+checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
+remote origin got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
 ```
 
-Publishing again moves the repository forward; consumers just `git pull`:
+A pointer file, a magnet link and the bare repository name all work the same way when a pointer
+file can travel (same machine, CI, a shared disk). Note what a link promises: it pins **one
+publication**, so a clone made from it pulls that publication, not later ones — `got pull` says so
+and prints the command that follows the newest.
+
+```console
+$ got clone --pointer /tmp/got-share/pointer.json copy
+Cloning into 'copy'...
+$ cd copy && git log --oneline
+0a18d19 first commit
+```
+
+Publishing again moves the repository forward; consumers just update:
 
 ```console
 $ got publish --pointer /tmp/got-demo/pointer.json     # after the next commit, in the source
@@ -74,8 +89,8 @@ Fast-forward
  1 file changed, 1 insertion(+)
 ```
 
-Every clone and every pull prints what it verified, including a cache hit instead of pretending
-the publisher answered:
+Every clone and every pull prints what it verified, including whether a locator was answered
+locally instead of by the publisher:
 
 ```console
 $ got resolve --pointer /tmp/got-demo/pointer.json
@@ -98,9 +113,11 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
    only the chunks it added, and a peer holding only the upstream's chunks helps its clone.
 3. **Freshness is a number.** Each publication signs a snapshot with a `sequence`. Rollback and
    equal-sequence conflicts are refused — timestamps never decide anything.
-4. **Three ways to share.** A pointer file (a path), a magnet link (self-contained address of the
-   signed snapshot), or a repository name resolved through the DHT. All three are hints: the
-   signature decides what is accepted.
+4. **Four ways to share, and one of them fits in a chat message.** A packed link (`gotp1:…`,
+   ~90 characters) carries the repository identity, the publication and a peer; a pointer file
+   (a path) and a magnet link (self-contained address of the signed snapshot) both work too, and a
+   repository name is resolved through the DHT. All of them are hints: the signature decides what
+   is accepted.
 5. **Git is optional.** `got` is an all-in-one client: `init`, `add`, `commit`, `log`, `diff`,
    `branch`, `merge`, `tag`, `publish`, `clone`, `fetch`, `pull` work with **no `git` binary on
    `PATH`**. When git is installed, `got` uses it as the authoritative engine.
@@ -134,8 +151,10 @@ got v0.1.2
 | publish a snapshot and seed it | `got publish --pointer pointer.json` |
 | re-seed the last publication | `got serve --pointer pointer.json` |
 | serve everything this cache holds | `got seed` |
-| clone from a pointer, a magnet or a name | `got clone --pointer p.json dir` · `got clone --magnet 'magnet:?xt=…' dir` · `got clone --id got1… dir` |
-| check what a locator would give you | `got resolve --pointer p.json` |
+| share it with someone | send them the `share gotp1:…` line `got publish` prints |
+| clone from a packed link, a pointer, a magnet or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --id got1… dir` |
+| update a clone | `got pull` (in the clone) or `git pull` when git is installed |
+| check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` |
 | read the manual | `got help`, `got help commit` |
 
 Notes that save an afternoon: flags are Go-style, so it is `got commit -a -m "msg"`, never
@@ -160,13 +179,16 @@ The README stops at "it works, here is how to drive it". Everything else has its
 ## Status and limits
 
 Early (`v0.1.2`) but honest: the whole vertical slice is implemented and tested end to end
-against real `git` over loopback torrents. These limits are deliberate scope, not bugs:
+against real `git`. These limits are deliberate scope, not bugs:
 
 - **Read-only.** No write path; `git push` fails with an explicit error.
 - **SHA-1 repositories only.** SHA-256 repositories are refused at init and at publish.
-- **Loopback peers only in this build.** Discovery (DHT) works, but peer addresses are validated
-  and non-loopback ones rejected, so a publication is consumable on the publishing machine.
-  Public-swarm, NAT and third-party-client interoperability is **not proven**.
+- **Networking works, broad interoperability is not proven.** `got` listens on every interface by
+  default, advertises a routable address (a bound host, the host's outbound address, or the
+  router's external address over UPnP) and discovers peers through the DHT, so a publication is
+  consumable from another machine on the same network or through a router that supports port
+  mapping. Public-swarm scale, NAT hole punching in hostile networks and interoperability with
+  third-party BitTorrent clients are **not proven** yet.
 - **Nothing is private.** Publishing exposes peer addresses; there is no access control.
 - **Refused loudly, never half-published:** shallow or partial repositories, alternates, symlinks
   inside artifacts, LFS payloads, oversized metainfo.
@@ -185,7 +207,7 @@ Read [`AGENTS.md`](AGENTS.md) first, then:
 ```sh
 make tools    # pinned lint toolchain
 make check    # vet + lint + license gate + unit tests + cross-build
-make e2e      # clone/fetch/pull against real git over loopback torrents
+make e2e      # clone/fetch/pull against real git over torrent
 ```
 
 Both must be green before a commit is proposed; CI runs exactly those commands on

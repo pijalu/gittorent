@@ -36,11 +36,18 @@ const peerRefresh = 700 * time.Millisecond
 type PeerConfig struct {
 	// DataDir holds every file the peer serves or downloads.
 	DataDir string
-	// ListenAddr is the TCP listen address; empty means a random loopback port.
+	// ListenAddr is the TCP listen address; empty means every interface on a random
+	// port, so a peer started by a publisher accepts inbound connections.
 	ListenAddr string
 	// NoSeed keeps the peer from uploading. A swarm peer seeds, because a node
 	// that verified bytes is exactly what the network needs (§9.6).
 	NoSeed bool
+	// Public listens on every interface and enables discovery (DHT, PEX, uTP,
+	// IPv6) plus router port mapping, which is what a real swarm needs. Without
+	// it the peer stays on loopback with discovery off, which is what tests and
+	// offline runs need: a transfer must never depend on the network around the
+	// machine.
+	Public bool
 }
 
 // Peer is one torrent client on one data directory. Unlike a throwaway download
@@ -57,12 +64,18 @@ type Peer struct {
 	byHash map[string]*torrent.Torrent
 
 	closeOnce sync.Once
+
+	externalOnce      sync.Once
+	externalAddrValue string
 }
 
 // OpenPeer starts a hybrid peer. The socket is opened before anything else so a
 // caller can read the port it got and announce it.
 func OpenPeer(cfg PeerConfig) (*Peer, error) {
 	clientCfg := LoopbackConfig(cfg.DataDir, cfg.ListenAddr)
+	if cfg.Public {
+		clientCfg = PublicConfig(cfg.DataDir, cfg.ListenAddr)
+	}
 	clientCfg.Seed = !cfg.NoSeed
 	client, err := torrent.NewClient(clientCfg)
 	if err != nil {
@@ -76,12 +89,13 @@ func OpenPeer(cfg PeerConfig) (*Peer, error) {
 	}
 	if len(peer.addrs) == 0 {
 		partErr := peer.Close()
-		return nil, fmt.Errorf("torrent peer is not listening on any loopback address: %v", partErr)
+		return nil, fmt.Errorf("torrent peer is not listening on any address: %v", partErr)
 	}
 	return peer, nil
 }
 
-// Addrs returns the listening addresses peers can dial.
+// Addrs returns the addresses the peer is listening on. With a wildcard bind these
+// are unspecified addresses; announceAddrs is what other machines should be told.
 func (p *Peer) Addrs() []string { return append([]string(nil), p.addrs...) }
 
 // DataDir returns the directory this peer holds its files in.

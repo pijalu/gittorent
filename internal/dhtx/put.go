@@ -12,6 +12,7 @@ import (
 	"github.com/anacrolix/dht/v2/exts/getput"
 	"github.com/anacrolix/dht/v2/krpc"
 	"github.com/anacrolix/dht/v2/traversal"
+	"github.com/anacrolix/log"
 
 	"github.com/pijalu/gittorent/internal/identity"
 )
@@ -33,6 +34,12 @@ const maxBootstrapAttempts = 4
 // invisible in a healthy run.
 const retryDelay = 100 * time.Millisecond
 
+// quietLogger drops the library's warnings. Republication is idempotent, so a
+// refresh that finds this sequence already stored, or one node out of many that went
+// away, is reported as a warning about that node — noise in a publisher's terminal,
+// and never the reason an operation succeeded or failed. Errors still print.
+func quietLogger() log.Logger { return log.Default.WithFilterLevel(log.Error) }
+
 // Put publishes it at the repository's rendezvous target. Republication is
 // idempotent: the same sequence with the same value is accepted, a lower sequence
 // is refused, and the sequence in the item is the sequence on the wire.
@@ -48,6 +55,9 @@ func (n *Node) Put(ctx context.Context, key *identity.Key, it Item) error {
 		return err
 	}
 	signature := SignItem(key, it.Sequence, value)
+	// The traversals below read their logger from the context, so this is where the
+	// library's per-node warnings are filtered out.
+	ctx = log.ContextWithLogger(ctx, quietLogger())
 	for attempt := 0; ; attempt++ {
 		var putErr error
 		stats, err := n.putOnce(ctx, key.Public(), it, value, signature, &putErr)

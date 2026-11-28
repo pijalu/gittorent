@@ -144,9 +144,9 @@ func TestMetadataRejectsBadInput(t *testing.T) {
 		{name: "no peers",
 			spec: torrentx.MetadataSpec{DataDir: t.TempDir(), InfoHash: strings.Repeat("a", 40)},
 			want: "no peers supplied"},
-		{name: "public peer",
+		{name: "wildcard peer",
 			spec: torrentx.MetadataSpec{DataDir: t.TempDir(), InfoHash: strings.Repeat("a", 40),
-				Peers: []string{"1.2.3.4:6881"}}, want: "not loopback"},
+				Peers: []string{"0.0.0.0:6881"}}, want: "not dialable"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

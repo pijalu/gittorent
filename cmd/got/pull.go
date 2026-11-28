@@ -9,11 +9,15 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitlocal"
+	"github.com/pijalu/gittorent/internal/magnet"
+	"github.com/pijalu/gittorent/internal/packed"
+	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/source"
 )
 
@@ -23,6 +27,7 @@ type pullFlags struct {
 	repo      string
 	pointer   string
 	magnet    string
+	packed    string
 	repoID    string
 	timeout   time.Duration
 	discovery dhtFlags
@@ -40,6 +45,7 @@ func runPull(args []string) error {
 	fs.StringVar(&opts.repo, "repo", ".", "path inside the working copy to update")
 	fs.StringVar(&opts.pointer, "pointer", "", "pointer file to update from (default: the origin URL)")
 	fs.StringVar(&opts.magnet, "magnet", "", "magnet link to update from")
+	fs.StringVar(&opts.packed, "packed", "", "packed link (gotp1:…) to update from")
 	fs.StringVar(&opts.repoID, "id", "", "repository id to resolve through the DHT")
 	fs.DurationVar(&opts.timeout, "timeout", 0, "bound on discovery and transfer (default 5m)")
 	opts.discovery.register(fs, false)
@@ -71,6 +77,7 @@ func runPull(args []string) error {
 	result, err := fetch.Fetch(ctx, fetch.Options{
 		CacheDir: cacheRoot,
 		Source:   src,
+		Peers:    pullPeers(&opts, locator),
 		Timeout:  opts.timeout,
 		Warn:     warn,
 	})
@@ -83,15 +90,64 @@ func runPull(args []string) error {
 		return err
 	}
 	reportPull(applied)
+	reportPinnedOrigin(applied, locator, result.Snapshot)
 	return nil
+}
+
+// pullPeers merges the peer hints a pull has: what the flags asked for, and what the
+// origin locator carries. Reusing the origin's hints is what makes `got pull --id` work
+// on a network where the name resolves to an address this machine cannot dial back — a
+// router rarely lets a host reach its own external address — and nothing is deduplicated
+// here because the fetch path normalizes the list.
+func pullPeers(opts *pullFlags, locator string) []string {
+	peers := append([]string(nil), opts.discovery.peerHints()...)
+	return append(peers, originPeers(locator)...)
+}
+
+// originPeers returns the peer hints a locator itself carries.
+func originPeers(locator string) []string {
+	target := strings.TrimPrefix(locator, source.Prefix)
+	switch {
+	case strings.HasPrefix(target, packed.Prefix):
+		link, err := packed.Parse(target)
+		if err != nil {
+			return nil
+		}
+		return link.Peers
+	case strings.HasPrefix(target, magnet.Scheme):
+		link, err := magnet.Parse(target)
+		if err != nil {
+			return nil
+		}
+		return link.Peers
+	}
+	return nil
+}
+
+// reportPinnedOrigin names the one thing a reader of "Already up to date" can get
+// wrong. An origin that is a packed or magnet link pins one publication, so being up
+// to date means "this publication", not "the newest one": a user who cloned from a
+// shared link and expects updates needs the repository name instead. Saying so costs
+// one line and prevents a silent staleness.
+func reportPinnedOrigin(applied applyResult, locator string, snap *snapshot.Snapshot) {
+	if !applied.UpToDate || snap == nil {
+		return
+	}
+	target := strings.TrimPrefix(locator, source.Prefix)
+	pinned := strings.HasPrefix(target, packed.Prefix) || strings.HasPrefix(target, magnet.Scheme)
+	if !pinned {
+		return
+	}
+	fmt.Printf("the origin pins sequence %d; to follow the newest publication run:\n"+
+		"  got pull --id %s\n", snap.Sequence, snap.Repository)
 }
 
 // pullLocator resolves the locator to update from: an explicit flag when given,
 // otherwise the origin URL the clone recorded, which is why `got pull` needs no
 // arguments in a clone got created.
 func pullLocator(repo *gitlocal.Repo, opts *pullFlags) (string, error) {
-	if opts.pointer != "" || opts.magnet != "" || opts.repoID != "" {
-		return locationFor(opts.pointer, opts.magnet, opts.repoID)
+	if opts.pointer != "" || opts.magnet != "" || opts.packed != "" || opts.repoID != "" {
+		return locationFor(opts.pointer, opts.magnet, opts.packed, opts.repoID)
 	}
 	remotes, err := repo.Remotes()
 	if err != nil {
@@ -104,7 +160,7 @@ func pullLocator(repo *gitlocal.Repo, opts *pullFlags) (string, error) {
 		return remote.URLs[0], nil
 	}
 	return "", errors.New("this working copy has no origin to update from: " +
-		"give --pointer, --magnet or --id, or `got remote add origin got::<locator>`")
+		"give --pointer, --magnet, --packed or --id, or `got remote add origin got::<locator>`")
 }
 
 // reportPull prints what moved, in the same key-value shape the other got commands
