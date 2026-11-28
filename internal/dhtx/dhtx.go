@@ -25,6 +25,7 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 
 	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/state"
 )
 
 // Salt separates got's rendezvous point from any other use of the same key. It
@@ -55,12 +56,15 @@ var ErrNoNode = errors.New("no dht node reachable")
 
 // ErrRollback reports an item older than the highest sequence this client
 // already verified, or a publication that would lower a sequence already stored
-// in the DHT (§9.4 freshness).
-var ErrRollback = errors.New("dht item is older than the verified snapshot")
+// in the DHT (§9.4 freshness). It is the consumer's own rollback sentinel, so a
+// caller can treat a stale item and a stale snapshot identically.
+var ErrRollback = state.ErrRollback
 
 // ErrEquivocation reports one sequence pointing at two different snapshots. It
 // is fatal: accepting either would let a hostile node choose history (§9.5).
-var ErrEquivocation = errors.New("dht item is equivocal")
+// Equivocation is exactly the equal-sequence/different-digest conflict the
+// verification layer already defines.
+var ErrEquivocation = state.ErrConflict
 
 // Item is the mutable record published at a repository's rendezvous target: the
 // newest snapshot's sequence and the info-hash of the torrent carrying it.
