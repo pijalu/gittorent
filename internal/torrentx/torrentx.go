@@ -80,6 +80,12 @@ func PublicConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	cfg.DisableWebseeds = true
 	cfg.DisableWebtorrent = true
 	cfg.NoDefaultPortForwarding = false
+	// One discovery owner: internal/dhtx resolves repository names and hands peer lists in,
+	// and the torrent client's own DHT duplicated that work — it also rediscovered this
+	// node's announced address and dialled it, which a home router cannot hairpin. PEX stays
+	// on, because swapping connected peers is how a swarm spreads addresses we did not have
+	// to look up ourselves.
+	cfg.NoDHT = true
 	cfg.Slogger = logx.Slogger()
 	if listenAddr != "" {
 		cfg.SetListenAddr(listenAddr)

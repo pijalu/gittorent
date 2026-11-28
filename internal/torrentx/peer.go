@@ -240,7 +240,7 @@ func (p *Peer) Fetch(ctx context.Context, spec FetchSpec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	t.AddPeers(peers)
+	t.AddPeers(p.dropSelf(peers))
 	watch := startDiscovery(ctx, t, spec)
 	defer watch.stop()
 	label := labelFor(spec, info)
@@ -310,7 +310,7 @@ func (p *Peer) Metadata(ctx context.Context, spec FetchSpec) (artifact.Info, []b
 	if err != nil {
 		return artifact.Info{}, nil, err
 	}
-	t.AddPeers(peers)
+	t.AddPeers(p.dropSelf(peers))
 	watch := startDiscovery(ctx, t, spec)
 	defer watch.stop()
 	if err := waitForInfo(ctx, t, spec.InfoHash); err != nil {
@@ -398,6 +398,8 @@ func parseSpecMetainfo(spec FetchSpec) (artifact.Info, error) {
 // asking" mode (G10 item 2); without a discovery source it is a caller error and
 // says so with the remedy instead of waiting for a peer that cannot arrive.
 func validatePeers(spec FetchSpec) ([]torrent.PeerInfo, error) {
+	// Drop addresses that are this node: a hint, a DHT answer or a PEX message can all carry
+	// our own address back, and dialling it only produces sockets that never connect.
 	peers, err := peerInfos(spec.Peers)
 	if err != nil {
 		return nil, err
@@ -408,6 +410,32 @@ func validatePeers(spec FetchSpec) ([]torrent.PeerInfo, error) {
 			ErrNoPeers, labelFor(spec, artifact.Info{}))
 	}
 	return peers, nil
+}
+
+// dropSelf removes candidates that name this node. A peer hint, a DHT answer or a PEX
+// message can all carry our own address back, and dialling it only produces sockets that
+// never connect: a home router rarely routes a host to its own external address.
+func (p *Peer) dropSelf(peers []torrent.PeerInfo) []torrent.PeerInfo {
+	if len(peers) == 0 || len(p.addrs) == 0 {
+		return peers
+	}
+	own := make(map[string]struct{}, len(p.addrs))
+	for _, addr := range p.addrs {
+		if normalized, err := PeerAddr(addr); err == nil {
+			own[normalized] = struct{}{}
+		}
+	}
+	if len(own) == 0 {
+		return peers
+	}
+	kept := make([]torrent.PeerInfo, 0, len(peers))
+	for _, info := range peers {
+		if _, isSelf := own[info.Addr.String()]; isSelf {
+			continue
+		}
+		kept = append(kept, info)
+	}
+	return kept
 }
 
 // labelFor names a transfer in errors before its metadata is known.

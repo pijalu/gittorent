@@ -145,6 +145,11 @@ $ got resolve --magnet 'magnet:?xt=urn:btmh:1220deadbeef&x.pe=127.0.0.1:6881'
 got: invalid magnet link: xt "urn:btmh:1220deadbeef" is not a urn:btih: info-hash (v2/urn:btmh links are not supported)
 ```
 
+Peer discovery has one owner: `internal/dhtx` resolves repository names and hands peer lists to
+the torrent client, whose own DHT is switched off (`NoDHT`) so the two cannot disagree or
+duplicate the work. PEX stays on, and both paths drop addresses that name this node, so a seeder
+never dials itself through a router that will not hairpin.
+
 `GOT_DHT=off` (or `--offline`) disables name discovery; `--bootstrap NODE` points a client at a
 private DHT instead of the public routers.
 

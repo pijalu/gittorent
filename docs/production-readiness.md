@@ -32,7 +32,7 @@ guess about intent; each finding states the command, the output, and the consequ
 | 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | **fixed** |
 | 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | **fixed** |
 | 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | **fixed** |
-| 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | open |
+| 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | **fixed** |
 
 ## 1. A pointer clone cannot move forward
 
@@ -156,6 +156,16 @@ chosen with the cost of *updates* in mind rather than only the overhead of torre
 
 ## 6. A seeder dials itself
 
+**Fixed.** Two causes, both closed. The torrent client was running its own DHT as well as
+`internal/dhtx`, so it rediscovered this node's announced address and dialled it —
+`PublicConfig` now sets `NoDHT`, leaving one discovery owner (PEX stays on, because swapping
+connected peers is how a swarm spreads addresses nobody had to look up). And the addresses we
+do dial pass through `swarm.FilterSelf`, which drops this node's own announced and listen
+addresses before any hint, DHT answer or PEX message reaches the client.
+
+Measured on a publication that used to open seven `SYN_SENT` sockets to its own boundary
+address: zero outbound connections, and the listener still on every interface.
+
 ```
 got 23118 TCP 192.168.0.137:59764->81.164.148.85:59470 (SYN_SENT)
 … seven sockets, all to this host's own boundary address and its own past listen ports …
@@ -191,8 +201,7 @@ Worth stating so the list above is not mistaken for "nothing works":
 3. ~~[#9](https://github.com/pijalu/gittorent/issues/9) cache pruning~~ — done.
 4. ~~[#10](https://github.com/pijalu/gittorent/issues/10) resource limits~~ — done.
 5. ~~[#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing~~ — done.
-6. [#12](https://github.com/pijalu/gittorent/issues/12) self-dial — tidiness with a measurable cost only
-   at scale.
+6. ~~[#12](https://github.com/pijalu/gittorent/issues/12) self-dial~~ — done.
 
 Two things deliberately **not** on this list, because they are scope and not defects: a write path
 (`got` is read-only by design) and private repositories (BitTorrent has no access control; publishing
