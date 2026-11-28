@@ -26,7 +26,23 @@ func lockFileExclusive(f *os.File) error {
 	)
 }
 
-// unlockFile releases the record lock taken by lockFileExclusive.
+// lockFileShared blocks until the caller holds a shared LockFileEx record lock
+// covering the first byte of f. Without LOCKFILE_EXCLUSIVE_LOCK the same one
+// byte range is claimed by any number of shared holders at once.
+func lockFileShared(f *os.File) error {
+	overlapped := new(windows.Overlapped)
+	return windows.LockFileEx(
+		windows.Handle(f.Fd()),
+		0, // shared: no LOCKFILE_EXCLUSIVE_LOCK, no FAIL_IMMEDIATELY.
+		0,
+		1, // lock one byte
+		0,
+		overlapped,
+	)
+}
+
+// unlockFile releases the record lock taken by lockFileExclusive or
+// lockFileShared.
 func unlockFile(f *os.File) error {
 	overlapped := new(windows.Overlapped)
 	return windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, overlapped)

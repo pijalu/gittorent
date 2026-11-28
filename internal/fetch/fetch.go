@@ -81,18 +81,30 @@ type Result struct {
 	// Fetch returns, so a caller that wants to stay useful holds it and closes it
 	// when it stops; nil when the run had nothing to transfer.
 	Serving *Serving
+
+	// releaseCache frees the cache-root shared lock Fetch took for the run; Close
+	// releases it only after the serving peer has stopped, because prune takes
+	// the same lock exclusively and must never see a peer with files still open.
+	releaseCache func()
 }
 
-// Close stops the peer a fetch leaves serving. A caller that wants to stay useful
-// closes it when it stops being useful, but every caller closes it: the chunk
-// cache stays locked while the peer lives, and a locked cache directory cannot
-// even be removed on Windows.
+// Close stops the peer a fetch leaves serving and releases the cache-root lock
+// the run held. A caller that wants to stay useful closes it when it stops being
+// useful, but every caller closes it: while the peer lives the cache is in use —
+// the lock keeps prune out, and an open peer would keep Windows from even
+// removing the directory.
 func (r *Result) Close() {
-	if r == nil || r.Serving == nil {
+	if r == nil {
 		return
 	}
-	r.Serving.Close()
-	r.Serving = nil
+	if r.Serving != nil {
+		r.Serving.Close()
+		r.Serving = nil
+	}
+	if r.releaseCache != nil {
+		r.releaseCache()
+		r.releaseCache = nil
+	}
 }
 
 // RepoDir returns the cache directory for a repository ID.
@@ -121,13 +133,33 @@ func DefaultCacheRoot() (string, error) {
 }
 
 // Fetch verifies and applies the published snapshot into the local mirror.
+//
+// The run holds the cache root's shared lock from before the pointer is
+// resolved (resolvers write their descriptor caches there too) until the caller
+// closes the result: `got cache prune` requests the same lock exclusively, so
+// a cache in use cannot have its packs deleted under it.
 func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	if opts.Source == nil {
 		return nil, fmt.Errorf("fetch: no pointer source configured")
 	}
+	if opts.CacheDir == "" {
+		return nil, fmt.Errorf("fetch: no cache directory configured")
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeoutOr(opts.Timeout))
 	defer cancel()
-
+	if err := os.MkdirAll(opts.CacheDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create cache directory %s: %w", opts.CacheDir, err)
+	}
+	cacheUnlock, err := LockCache(opts.CacheDir, false)
+	if err != nil {
+		return nil, err
+	}
+	cacheHeld := false
+	defer func() {
+		if !cacheHeld {
+			cacheUnlock()
+		}
+	}()
 	resolved, err := opts.Source.Resolve(ctx)
 	if err != nil {
 		return nil, err
@@ -155,6 +187,8 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 	result.Serving = serving
+	result.releaseCache = cacheUnlock
+	cacheHeld = true
 	return result, nil
 }
 

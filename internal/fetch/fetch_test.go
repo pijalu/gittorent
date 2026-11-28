@@ -80,6 +80,49 @@ func (f *fixture) fetch(t *testing.T) (*fetch.Result, error) {
 	return result, nil
 }
 
+// TestFetchHoldsTheCacheLockUntilClose proves the prune contract end to end:
+// while a fetch result is alive the cache root's exclusive lock is unavailable,
+// and Close hands it over. `got cache prune` requests exactly this lock, so a
+// running fetch or serving peer keeps its packs in place.
+func TestFetchHoldsTheCacheLockUntilClose(t *testing.T) {
+	f := newFixture(t)
+	result, err := f.fetch(t)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+
+	acquired := make(chan func(), 1)
+	go func() {
+		release, err := fetch.LockCache(f.cacheRoot, true)
+		if err != nil {
+			acquired <- nil
+			return
+		}
+		acquired <- release
+	}()
+	select {
+	case release := <-acquired:
+		if release != nil {
+			release()
+		}
+		t.Fatal("an exclusive cache lock was acquired while a fetch result was open")
+	case <-time.After(200 * time.Millisecond):
+		// Still blocked: the run holds the cache.
+	}
+
+	result.Close()
+
+	select {
+	case release := <-acquired:
+		if release == nil {
+			t.Fatal("exclusive cache lock failed after the result was closed")
+		}
+		release()
+	case <-time.After(5 * time.Second):
+		t.Fatal("exclusive cache lock never acquired after the result was closed")
+	}
+}
+
 // TestFetchAppliesVerifiedMirror is the M5 acceptance test for the consumer
 // half: a published snapshot is resolved, its artifact downloaded over a real
 // loopback torrent, and applied to a bare mirror that Git can serve.

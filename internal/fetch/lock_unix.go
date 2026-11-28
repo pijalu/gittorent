@@ -16,7 +16,13 @@ func lockFileExclusive(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_EX)
 }
 
-// unlockFile releases the flock taken by lockFileExclusive.
+// lockFileShared blocks until the caller holds a shared flock on f. Any number
+// of shared holders may hold it together; it excludes only exclusive holders.
+func lockFileShared(f *os.File) error {
+	return unix.Flock(int(f.Fd()), unix.LOCK_SH)
+}
+
+// unlockFile releases the flock taken by lockFileExclusive or lockFileShared.
 func unlockFile(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_UN)
 }

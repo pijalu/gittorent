@@ -38,3 +38,37 @@ func lockRepo(dir string) (func(), error) {
 		_ = f.Close()
 	}, nil
 }
+
+// cacheLockFile is the cache-root lock name. It sits beside the repositories
+// and the shared chunk store and guards the store as a whole.
+const cacheLockFile = "cache.lock"
+
+// LockCache takes a lock on the cache root and returns the release function.
+// A shared lock is what every byte holder takes for as long as it runs: Fetch
+// holds one until the result is closed, and a serving node holds one for its
+// whole life. The exclusive lock is what `got cache prune` takes, so it never
+// deletes a pack a concurrent fetch is about to hand to index-pack, never
+// deletes a file a serving peer has open (Windows refuses that outright), and
+// never competes with another prune. Shared holders run together; prune waits
+// for all of them.
+func LockCache(root string, exclusive bool) (func(), error) {
+	path := filepath.Join(root, cacheLockFile)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open cache lock %s: %w", path, err)
+	}
+	var lockErr error
+	if exclusive {
+		lockErr = lockFileExclusive(f)
+	} else {
+		lockErr = lockFileShared(f)
+	}
+	if lockErr != nil {
+		f.Close()
+		return nil, fmt.Errorf("lock cache root %s: %w", root, lockErr)
+	}
+	return func() {
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, nil
+}

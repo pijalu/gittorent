@@ -64,14 +64,33 @@ type Options struct {
 // Server is a cache being served: one peer per data directory, one announce set
 // for all of them.
 type Server struct {
-	peers    []*torrentx.Peer
-	addrs    []string
-	announce *swarm.Announces
-	warn     func(string)
+	peers        []*torrentx.Peer
+	addrs        []string
+	announce     *swarm.Announces
+	warn         func(string)
+	releaseCache func()
 }
 
-// Groups are the data directories and torrents a cache currently holds.
+// Groups are the data directories and torrents a cache currently holds. The
+// scan runs under the cache root's shared lock, so it never races a prune; a
+// root that does not exist holds nothing.
 func Scan(cacheRoot string) ([]Group, error) {
+	if _, err := os.Stat(cacheRoot); os.IsNotExist(err) {
+		return nil, nil
+	}
+	release, err := fetch.LockCache(cacheRoot, false)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return scanLocked(cacheRoot)
+}
+
+// scanLocked is Scan without the lock. Serve calls it while already holding the
+// lock for the server's whole life: acquiring a second shared lock on top would
+// nest, and a nested request can queue behind a pending prune on Windows' FIFO
+// lock queue and deadlock against itself.
+func scanLocked(cacheRoot string) ([]Group, error) {
 	snapshotDirs, err := cacheDirs(filepath.Join(cacheRoot, "dht"))
 	if err != nil {
 		return nil, err
@@ -149,12 +168,24 @@ func scanGroup(dir string) (Group, error) {
 
 // Serve starts serving every torrent the cache holds. An empty cache is not an
 // error: the node is simply idle until it downloads something.
+//
+// The server holds the cache root's shared lock for as long as it serves, so
+// `got cache prune` waits instead of deleting a pack a peer has open; Close
+// releases it after the peers have stopped.
 func Serve(ctx context.Context, opts Options) (*Server, error) {
-	groups, err := Scan(opts.CacheRoot)
+	if err := os.MkdirAll(opts.CacheRoot, 0o700); err != nil {
+		return nil, fmt.Errorf("create cache root %s: %w", opts.CacheRoot, err)
+	}
+	release, err := fetch.LockCache(opts.CacheRoot, false)
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{warn: warnOr(opts.Warn)}
+	groups, err := scanLocked(opts.CacheRoot)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	server := &Server{warn: warnOr(opts.Warn), releaseCache: release}
 	server.announce = swarm.NewAnnounces(opts.Announce, opts.Interval, opts.Warn)
 	for _, group := range groups {
 		peer, err := holdGroup(ctx, group, opts)
@@ -218,7 +249,8 @@ func (s *Server) Uploaded(infoHash string) int64 {
 	return 0
 }
 
-// Close stops announcing and stops serving every peer.
+// Close stops announcing and stops serving every peer, then releases the
+// cache-root lock. Peers stop first: they are the reason the cache was locked.
 func (s *Server) Close() {
 	if s == nil {
 		return
@@ -230,6 +262,10 @@ func (s *Server) Close() {
 		_ = peer.Close()
 	}
 	s.peers = nil
+	if s.releaseCache != nil {
+		s.releaseCache()
+		s.releaseCache = nil
+	}
 }
 
 // ErrNothingToServe reports a cache with no servable torrent at all. It is a
