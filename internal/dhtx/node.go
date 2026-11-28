@@ -15,13 +15,11 @@ import (
 
 	"github.com/anacrolix/dht/v2"
 	"github.com/anacrolix/dht/v2/bep44"
-	"github.com/anacrolix/dht/v2/exts/getput"
 	"github.com/anacrolix/dht/v2/krpc"
-	"github.com/anacrolix/dht/v2/peer-store"
+	peer_store "github.com/anacrolix/dht/v2/peer-store"
 	"github.com/anacrolix/dht/v2/traversal"
 	"github.com/anacrolix/torrent/bencode"
 
-	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
@@ -70,6 +68,9 @@ type Node struct {
 	srv     *dht.Server
 	conn    net.PacketConn
 	timeout time.Duration
+	// bootstrap reports that this node has somewhere to learn peers from, which
+	// decides whether an operation that reached nobody is worth retrying.
+	bootstrap bool
 }
 
 // New starts a DHT node. The socket is created before the server so a caller
@@ -112,7 +113,12 @@ func New(cfg Config) (*Node, error) {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	return &Node{srv: srv, conn: conn, timeout: timeout}, nil
+	return &Node{
+		srv:       srv,
+		conn:      conn,
+		timeout:   timeout,
+		bootstrap: len(cfg.Bootstrap) > 0 || cfg.GlobalBootstrap,
+	}, nil
 }
 
 // peerStore keeps announces; an explicit store is used as-is.
@@ -178,48 +184,6 @@ func (n *Node) Close() error {
 // Server exposes the underlying DHT server for callers that need raw queries.
 func (n *Node) Server() *dht.Server { return n.srv }
 
-// Put publishes it at the repository's rendezvous target. Republication is
-// idempotent: the same sequence with the same value is accepted, a lower
-// sequence is refused, and the sequence in the item is the sequence on the wire.
-func (n *Node) Put(ctx context.Context, key *identity.Key, it Item) error {
-	value, err := EncodeItem(it)
-	if err != nil {
-		return err
-	}
-	pub := key.Public()
-	var key32 [32]byte
-	copy(key32[:], pub)
-	signature := SignItem(key, it.Sequence, value)
-	var putErr error
-	stats, err := getput.Put(ctx, krpc.ID(Target(pub)), n.srv, []byte(Salt), func(autoSeq int64) bep44.Put {
-		if autoSeq > it.Sequence {
-			putErr = fmt.Errorf("%w: the dht already holds sequence %d, refusing to publish %d",
-				ErrRollback, autoSeq, it.Sequence)
-			return bep44.Put{}
-		}
-		put := bep44.Put{
-			V:    value,
-			K:    &key32,
-			Salt: []byte(Salt),
-			Seq:  it.Sequence,
-			Cas:  autoSeq,
-		}
-		copy(put.Sig[:], signature)
-		return put
-	})
-	if putErr != nil {
-		return putErr
-	}
-	if err != nil {
-		return fmt.Errorf("publish dht item for %s: %w", key.ID(), err)
-	}
-	if stats == nil || stats.NumResponses == 0 {
-		return fmt.Errorf("%w: no dht node answered a put for %s; configure GOT_DHT_BOOTSTRAP",
-			ErrNoNode, key.ID())
-	}
-	return nil
-}
-
 // reply is one item observed at the target, before any validation.
 type reply struct {
 	seq   int64
@@ -239,11 +203,22 @@ func (n *Node) Item(ctx context.Context, repoID string) (Item, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, n.timeout)
 	defer cancel()
-	replies, err := n.replies(ctx, target)
-	if err != nil && len(replies) == 0 {
-		return Item{}, fmt.Errorf("%w: %w", ErrNoItem, err)
+	// A traversal started from a cold routing table stalls without asking anybody,
+	// which would be reported as "no item" although the node had simply not learned
+	// a peer yet. Retry while the caller's context allows.
+	for attempt := 0; ; attempt++ {
+		replies, err := n.replies(ctx, target)
+		if len(replies) > 0 {
+			return selectItem(pub, replies)
+		}
+		if !n.retry(ctx, attempt) {
+			if err != nil {
+				return Item{}, fmt.Errorf("%w: %w", ErrNoItem, err)
+			}
+			return Item{}, fmt.Errorf("%w: no dht node reachable for %s; configure GOT_DHT_BOOTSTRAP",
+				ErrNoItem, repoID)
+		}
 	}
-	return selectItem(pub, replies)
 }
 
 // replies traverses the DHT toward target and collects every item it is shown.

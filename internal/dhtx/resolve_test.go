@@ -256,22 +256,41 @@ func TestResolveWithoutCacheAndStaleItemFails(t *testing.T) {
 
 // TestResolveRejectsEquivocalItem proves §9.5 invariant 2: one sequence pointing
 // at two snapshots is fatal, not a tie to break.
+//
+// The two answers are unconditional: each hostile node replies to every get with
+// its own correctly signed item at the same sequence, and the resolver's node is
+// bootstrapped from exactly those two, so both are starting nodes and both are
+// queried. Publishing the second item through a real node instead would make the
+// result depend on whether the traversal happened to reach that node before it
+// stalled, which is a property of the network, not of the check (issue #1).
 func TestResolveRejectsEquivocalItem(t *testing.T) {
 	fx := newResolveFixture(t)
-	other := strings.Repeat("cd", 20)
 	key, err := publish.LoadKey(filepath.Join(fx.root, "source", ".git"))
 	if err != nil {
 		t.Fatalf("load key: %v", err)
 	}
-	// A second, honest-looking item at the same sequence but another info-hash,
-	// published through a different node so both answers are reachable.
-	second := newNode(t, Config{Bootstrap: []string{fx.relay.Addr()}})
-	if err := second.Put(testContext(t), key, Item{Sequence: fx.result.Sequence, InfoHash: other}); err != nil {
-		t.Fatalf("put equivocal item: %v", err)
+	sequence := fx.result.Sequence
+	first, err := EncodeItem(Item{Sequence: sequence, InfoHash: fx.result.SnapshotArtifact.InfoHash})
+	if err != nil {
+		t.Fatalf("encode first item: %v", err)
 	}
-	node := newNode(t, Config{Bootstrap: []string{fx.relay.Addr(), second.Addr()}})
+	// The second item is honest-looking in every way that is checked before the
+	// comparison: right key, valid signature, same sequence, other info-hash.
+	other := strings.Repeat("cd", 20)
+	second, err := EncodeItem(Item{Sequence: sequence, InfoHash: other})
+	if err != nil {
+		t.Fatalf("encode equivocal item: %v", err)
+	}
+	var key32 [32]byte
+	copy(key32[:], key.Public())
+	server := func(value []byte) *Node {
+		var sig [64]byte
+		copy(sig[:], SignItem(key, sequence, value))
+		return hostileNode(t, krpc.Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(sequence)})
+	}
+	one, two := server(first), server(second)
 	resolver := fx.resolver(t, logLine(t))
-	resolver.Node = node
+	resolver.Node = newNode(t, Config{Bootstrap: []string{one.Addr(), two.Addr()}})
 	if _, err := resolver.Resolve(testContext(t)); !errors.Is(err, ErrEquivocation) {
 		t.Fatalf("Resolve = %v, want ErrEquivocation", err)
 	}
