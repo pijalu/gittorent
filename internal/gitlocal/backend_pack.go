@@ -83,11 +83,14 @@ func (b *Backend) IndexPack(ctx context.Context, repoDir, packPath string) error
 	return nil
 }
 
-// Fsck verifies object and ref integrity: every ref must resolve, every object
-// reachable from it must decode, and the decoded content must hash back to the
-// id it is stored under. That is the part of `git fsck --strict` a published
-// chunk can break — a truncated or mis-hashed object — checked without a git
-// binary.
+// Fsck verifies object and ref integrity the way `git fsck --strict` does:
+// every ref must resolve, every object reachable from it must decode, the
+// decoded content must hash back to the id it is stored under, and the
+// content must satisfy git's strict format rules (canonical tree modes,
+// sorted trees, sane commit and tag headers) — see fsck_strict.go. That is
+// the part of the check a published chunk can break — a truncated object,
+// a mis-hash, or a well-hashed object git would refuse — checked without a
+// git binary.
 func (b *Backend) Fsck(ctx context.Context, repoDir string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -139,31 +142,50 @@ func checkObject(ctx context.Context, st storer.Storer, hash plumbing.Hash, seen
 		return nil
 	}
 	seen[hash] = true
-	if err := verifyHash(st, hash); err != nil {
+	content, err := verifyObject(st, hash)
+	if err != nil {
+		return err
+	}
+	if err := strictObject(objType(st, hash), hash, content); err != nil {
 		return err
 	}
 	return walkObjectChildren(ctx, st, hash, seen)
 }
 
-// verifyHash recomputes the object's id from its content.
-func verifyHash(st storer.Storer, hash plumbing.Hash) error {
+// verifyObject reads one object's full content and checks that it hashes back
+// to the id it is stored under. The content is returned so the strict format
+// checks in fsck_strict.go can inspect the exact stored bytes.
+func verifyObject(st storer.Storer, hash plumbing.Hash) ([]byte, error) {
 	obj, err := st.EncodedObject(plumbing.AnyObject, hash)
 	if err != nil {
-		return fmt.Errorf("object %s is missing or unreadable: %w", hash, err)
+		return nil, fmt.Errorf("object %s is missing or unreadable: %w", hash, err)
 	}
 	hasher := plumbing.NewHasher(formatcfg.DefaultObjectFormat, obj.Type(), obj.Size())
 	reader, err := obj.Reader()
 	if err != nil {
-		return fmt.Errorf("read object %s: %w", hash, err)
+		return nil, fmt.Errorf("read object %s: %w", hash, err)
 	}
 	defer func() { _ = reader.Close() }()
-	if _, err := io.Copy(hasher, reader); err != nil {
-		return fmt.Errorf("read object %s: %w", hash, err)
+	content, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, fmt.Errorf("read object %s: %w", hash, err)
+	}
+	if _, err := hasher.Write(content); err != nil {
+		return nil, fmt.Errorf("read object %s: %w", hash, err)
 	}
 	if got := hasher.Sum(); got != hash {
-		return fmt.Errorf("object %s hashes to %s; the stored content is corrupt", hash, got)
+		return nil, fmt.Errorf("object %s hashes to %s; the stored content is corrupt", hash, got)
 	}
-	return nil
+	return content, nil
+}
+
+// objType reports an object's stored type without re-reading its content.
+func objType(st storer.Storer, hash plumbing.Hash) plumbing.ObjectType {
+	obj, err := st.EncodedObject(plumbing.AnyObject, hash)
+	if err != nil {
+		return plumbing.AnyObject
+	}
+	return obj.Type()
 }
 
 // walkObjectChildren recurses into the object types that carry references.
