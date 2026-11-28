@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/pijalu/gittorent/internal/swarm"
 )
 
 // Environment variables that configure discovery. `GOT_DHT=off` disables it
@@ -68,21 +70,7 @@ func FromEnv() (Config, error) {
 	}
 	return Config{
 		ListenAddr:      strings.TrimSpace(os.Getenv(EnvListen)),
-		Bootstrap:       splitList(os.Getenv(EnvBootstrap)),
-		GlobalBootstrap: len(splitList(os.Getenv(EnvBootstrap))) == 0,
+		Bootstrap:       swarm.SplitList(os.Getenv(EnvBootstrap)),
+		GlobalBootstrap: len(swarm.SplitList(os.Getenv(EnvBootstrap))) == 0,
 	}, nil
-}
-
-// splitList parses a comma or space separated address list.
-func splitList(value string) []string {
-	fields := strings.FieldsFunc(value, func(r rune) bool {
-		return r == ',' || r == ' ' || r == '\t' || r == '\n'
-	})
-	out := make([]string, 0, len(fields))
-	for _, field := range fields {
-		if field = strings.TrimSpace(field); field != "" {
-			out = append(out, field)
-		}
-	}
-	return out
 }
