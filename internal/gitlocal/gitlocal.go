@@ -80,7 +80,6 @@ func CreateIfMissing(path string, opts InitOptions) (*Repo, error) {
 	return Init(path, opts)
 }
 
-
 // Path returns the directory the repository was opened or created at.
 func (r *Repo) Path() string { return r.path }
 

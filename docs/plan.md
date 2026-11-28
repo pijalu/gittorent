@@ -286,6 +286,13 @@ Consequences that are the point of the rule:
   compare through an in-memory object store, leaving the user's repository without a single loose
   object. All three are tested as they are, so an upgrade that changes one shows up as a failing
   interop test instead of a surprise.
+- **The engine speaks got's vocabulary, not go-git's.** Nothing in the exported surface of
+  `internal/gitlocal` is a go-git type: operations take and return strings, `time.Time`, and this
+  package's own structs (`Commit`, `Branch`, `Tag`, `Remote`, `Signature`, `*Options`). go-git
+  appears in unexported helpers only, so the layer above cannot accidentally depend on the
+  dependency, and swapping the backend is a change in one package. Interfaces are declared by the
+  consumer that needs one (`pointer.Resolver`, `fetch.Source` today); G13's CLI is the next such
+  consumer and may declare the subset it uses rather than an interface invented here.
 
 ## 4. Milestones
 
