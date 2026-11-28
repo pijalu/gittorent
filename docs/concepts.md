@@ -4,7 +4,8 @@ This is the deep dive behind the [README](../README.md): what a publication is m
 consumer checks before it trusts anything, where the cache lives, and what the security model
 actually rests on. It stays at the level a user or an integrator needs; the normative decisions
 (schema, canonical encoding, exact verification order) live in [`plan.md`](plan.md), and the
-publisher's step-by-step guide is [`seeding.md`](seeding.md).
+publisher's step-by-step guide is [`seeding.md`](seeding.md), and using a publication from plain
+Git rather than the `got` CLI is [`git.md`](git.md).
 
 ## The two sides
 

@@ -82,7 +82,9 @@ func DHT(repoID, cacheRoot string, timeout time.Duration, warn func(string)) (fe
 func dhtWith(repoID, cacheRoot string, timeout time.Duration, warn func(string), extra []string) (fetch.Source, error) {
 	resolver, err := dhtx.NewResolver(cacheRoot, repoID, timeout)
 	if err != nil {
-		return nil, fmt.Errorf("resolve %s: %w (use got::magnet:?xt=urn:btih:… or a pointer file instead)", repoID, err)
+		// dhtx already names the remedy, so do not stack a second copy of it: say which
+		// locator failed and pass the reason through unchanged.
+		return nil, fmt.Errorf("resolve %s: %w", repoID, err)
 	}
 	resolver.Peers = append(swarm.FromEnv(), extra...)
 	resolver.Warn = warn
