@@ -142,3 +142,68 @@ func TestFetchRejectsRollback(t *testing.T) {
 		t.Fatalf("fetch of the older pointer = %v, want ErrRollback", err)
 	}
 }
+
+// TestFetchLeavesTheMirrorIntactWhenAPeerDisappears is the §9.7 "partial
+// availability never corrupts local state" rule: a fetch whose artifacts cannot be
+// completed must leave no mirror, no client state and no verified snapshot behind,
+// so the next attempt starts from the last good copy.
+func TestFetchLeavesTheMirrorIntactWhenAPeerDisappears(t *testing.T) {
+	fx := newFixture(t)
+	// First fetch succeeds and defines the "last good copy".
+	if _, err := fx.fetch(t); err != nil {
+		t.Fatalf("first fetch: %v", err)
+	}
+	mirror := fetch.MirrorPath(fx.cacheRoot, fx.seeder.Repository)
+	before := gittest.Git(t, mirror, "rev-parse", "HEAD")
+	recordBefore, err := state.LoadClient(fetch.RepoDir(fx.cacheRoot, fx.seeder.Repository))
+	if err != nil || recordBefore == nil {
+		t.Fatalf("load client state after a successful fetch: %v", err)
+	}
+
+	// A second publication whose only seeder is gone, offered by a pointer that
+	// still names the dead address.
+	fx.seeder.Seeder.Close()
+	gittest.Commit(t, fx.repoDir, "later.txt", "later\n", "later commit")
+	pointerPath := filepath.Join(filepath.Dir(fx.pointerPath), "dead.json")
+	runPublish(t, fx.repoDir, pointerPath).Seeder.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, err = fetch.Fetch(ctx, fetch.Options{
+		CacheDir:   fx.cacheRoot,
+		Source:     pointer.FileResolver{Path: pointerPath},
+		Timeout:    5 * time.Second,
+		Repository: fx.seeder.Repository,
+	})
+	if err == nil {
+		t.Fatal("fetch of an unreachable publication succeeded")
+	}
+	if after := gittest.Git(t, mirror, "rev-parse", "HEAD"); after != before {
+		t.Fatalf("failed fetch moved the mirror: %s -> %s", strings.TrimSpace(before), strings.TrimSpace(after))
+	}
+	recordAfter, err := state.LoadClient(fetch.RepoDir(fx.cacheRoot, fx.seeder.Repository))
+	if err != nil || recordAfter == nil {
+		t.Fatalf("client state vanished after a failed fetch: %v", err)
+	}
+	if recordAfter.Sequence != recordBefore.Sequence || recordAfter.SnapshotDigest != recordBefore.SnapshotDigest {
+		t.Fatalf("failed fetch advanced client state to sequence %d digest %s",
+			recordAfter.Sequence, recordAfter.SnapshotDigest)
+	}
+	if _, err := os.Stat(mirror + ".new-" + itoa(os.Getpid())); err == nil {
+		t.Fatal("failed fetch left a staging mirror behind")
+	}
+}
+
+// itoa renders a pid without importing strconv for one call.
+func itoa(value int) string {
+	if value == 0 {
+		return "0"
+	}
+	digits := "0123456789"
+	var out []byte
+	for value > 0 {
+		out = append([]byte{digits[value%10]}, out...)
+		value /= 10
+	}
+	return string(out)
+}

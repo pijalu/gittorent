@@ -225,3 +225,59 @@ func TestPeerServesWhileItDownloads(t *testing.T) {
 		t.Fatalf("the hybrid peer only uploaded after it had everything: no serve-while-downloading observed")
 	}
 }
+
+// TestFetchSurvivesAPeerDyingMidTransfer is the churn half of G10 item 3: a
+// seeder that vanishes while pieces are in flight must not fail the transfer when
+// another peer still holds them. The kill is timed off the byte counter, so it
+// happens during the transfer rather than before it.
+func TestFetchSurvivesAPeerDyingMidTransfer(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	// Big enough that a mid-transfer kill is a real window, not a coin flip.
+	desc, survivor := stageAndSeed(t, ctx, root, artifact.PieceLength*48+4093)
+
+	going, err := torrentx.Seed(ctx, filepath.Join(root, "stage"), "127.0.0.1:0", desc.Metainfo)
+	if err != nil {
+		t.Fatalf("second seeder: %v", err)
+	}
+	peers := append([]string{}, going.Addrs()...)
+	peers = append(peers, survivor.Addrs()...)
+
+	peer := openPeer(t, root, "churn")
+	type outcome struct {
+		path string
+		err  error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		path, err := peer.Fetch(ctx, torrentx.FetchSpec{
+			Metainfo:   desc.Metainfo,
+			Peers:      peers,
+			WantSHA256: desc.SHA256,
+			Timeout:    150 * time.Second,
+		})
+		done <- outcome{path: path, err: err}
+	}()
+
+	// Wait until bytes are actually moving from the peers, then take one away.
+	deadline := time.Now().Add(60 * time.Second)
+	for peer.Downloaded(desc.InfoHash) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the transfer never started, so a mid-transfer kill proves nothing")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	going.Close()
+
+	result := <-done
+	if result.err != nil {
+		t.Fatalf("fetch after a seeder died mid-transfer: %v", result.err)
+	}
+	if result.path == "" {
+		t.Fatal("no path returned")
+	}
+	if uploaded := survivor.Uploaded(desc.InfoHash); uploaded == 0 {
+		t.Fatal("the surviving seeder uploaded nothing, so it did not carry the transfer")
+	}
+}
