@@ -8,7 +8,7 @@ fails if any target stops compiling, and `make check` runs it.
 ## Target matrix and test status
 
 Legend: **build** = `make cross` compiles both binaries for the target with `CGO_ENABLED=0`;
-**unit** = the full `go test ./...` suite; **e2e** = `make e2e` (real `git` against loopback
+**unit** = the full `go test ./...` suite; **e2e** = `make e2e` (real `git` against local
 torrents); **vet** = `go vet` including the `e2e`-tagged sources.
 
 | target | build | vet | unit | e2e | where |
@@ -16,14 +16,15 @@ torrents); **vet** = `go vet` including the `e2e`-tagged sources.
 | darwin/arm64 | green | green | green | green | developer machine, `make check` / `make e2e` |
 | darwin/amd64 | green | green | not run | not run | cross-compiled only; no runner in CI |
 | linux/amd64 | green | green | green | green | CI `ubuntu-latest`, `make check` / `make e2e` |
-| linux/arm64 | green | green | green except one DHT test, see [Known gaps](#known-gaps) | not run | run in a `golang:1.27` linux/arm64 container (docker on Apple silicon), loopback-only |
+| linux/arm64 | green | green | green | green | `golang:1.27` linux/arm64 container (docker on Apple silicon), loopback-only |
 | windows/amd64 | green | green | green | not run | CI `windows-latest` job (`go build`, `go vet`, `go test`) |
 | windows/arm64 | green | green | not run | not run | cross-compiled only; no runner in CI |
 
 "Not run" is honest status, not a claim. A `GOOS`/`GOARCH` that differs from the host is normally
 only *compiled* (and type-checked, tests included, through `go vet`), because execution needs a
 matching kernel. The one exception is `linux/arm64`, which was executed through a Docker container on
-Apple silicon — the same kernel family, a different architecture. Everything marked "not run" is a
+Apple silicon — the same kernel family, a different architecture — for both the unit suite and the
+e2e suite. Everything marked "not run" is a
 target nobody has executed yet.
 
 The e2e suite is deliberately unix-only for now: it prepends a temporary `bin` directory to `PATH`,
@@ -108,26 +109,17 @@ That is how the `linux/arm64` row above was measured.
 
 ## Known gaps
 
-- **One DHT test fails inside a Linux container.** In the `linux/arm64` container above,
-  `internal/dhtx` reports:
-
-  ```
-  --- FAIL: TestResolveRejectsEquivocalItem (2.03s)
-      resolve_test.go:262: put equivocal item: no dht node reachable: no dht node answered a put for got1…
-  [WRN github.com/anacrolix/dht/v2/exts/getput] msg="error putting to [::ffff:127.0.0.1]:48369 …
-      KRPC error 302: sequence number less than current"
-  ```
-
-  Reproducible with `-count=3` both with the container's network and with `--network none`; the same
-  test passes on macOS and in the project's `ubuntu-latest` CI job, so the trigger is the container's
-  network namespace and timing, not the host OS. It is the BEP-44 *put* path (`getput.Put` inside
-  `internal/dhtx.Node.Put`) refusing the equivocal item the fixture wants stored, which is a defect in
-  the DHT publish path, not a platform support gap: `got publish` on Linux CI (the supported Linux
-  target) is green, `Peers` and the other DHT paths pass under loopback-only networking, and every
-  other package is green in that container.
+- **A DHT test used to fail only in a container, and no longer does.** The `linux/arm64` container
+  used to report `TestResolveRejectsEquivocalItem` failing with `no dht node answered a put` plus the
+  library's `KRPC error 302: sequence number less than current`. That put path was reworked (bounded
+  retries and a quieter logger, so a rejected put is retried instead of racing the fixture), and the
+  test now passes in the same container — `go test ./internal/dhtx -run
+  TestResolveRejectsEquivocalItem -count=3` is green, and so is the whole suite. If you see that
+  message again it is a regression in the DHT publish path, not a platform difference.
 - **e2e on Windows is not wired up.** The suite rewrites `PATH` and shells out to `git`; making it
   platform-neutral is follow-up work. Windows coverage today is build + vet + unit tests.
-- **No native linux/arm64, darwin/amd64 or windows/arm64 runner.** Those targets are proven to
-  compile, nothing more.
+- **No native runner for darwin/amd64 or windows/arm64.** Those two are proven to compile and are
+  type-checked, nothing more. linux/arm64 runs in a container, which is close but not identical:
+  the container's network namespace and timing are not a native host's.
 - **`got diff` mode changes** are invisible on Windows (see above); a documented consequence of the
   platform, not an unimplemented feature.

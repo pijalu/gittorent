@@ -59,9 +59,10 @@ and update this file in the same commit.
 ## Dependency audit
 
 Basis: modules whose packages actually compile into `got` / `git-remote-got` or into their
-tests — the union of `go list -deps ./...` module paths, 87 modules. Modules that appear only
-in the `go list -m all` graph are neither built nor distributed and are listed
-separately in `§ Graph-only modules`.
+tests — the union of `go list -deps ./...` module paths. That is 87 paths, one of which is this
+repository's own module, so **86 dependencies** are classified below (13 + 41 + 18 + 2 + 3 + 9).
+Modules that appear only in the `go list -m all` graph are neither built nor distributed and are
+listed separately in `§ Graph-only modules`.
 
 License detection: the `LICENSE*` / `COPYING*` / `LICENCE*` files inside each module in
 `$(go env GOMODCACHE)`, classified by their opening text; every non-trivial case was opened and
@@ -79,7 +80,7 @@ GPLv3-compatible (Apache-2.0 is explicitly listed as compatible by the FSF and b
 compatibility notes). Obligation: keep `NOTICE` contents if a distributed form includes them,
 and preserve the license text. We do not modify these packages.
 
-### MIT (42)
+### MIT (41)
 
 `github.com/alecthomas/atomic`, `github.com/anacrolix/chansync`, `github.com/anacrolix/envpprof`,
 `github.com/anacrolix/go-libutp`, `github.com/anacrolix/go-utp`, `github.com/anacrolix/missinggo`,
