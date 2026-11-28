@@ -231,6 +231,12 @@ func (n *Node) Item(ctx context.Context, repoID string) (Item, error) {
 			return selectItem(pub, replies)
 		}
 		if !n.retry(ctx, attempt) {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				// The lookup stopped because the caller stopped it: report the stop
+				// itself, not "no item", so a cancelled or expired fetch is never
+				// mistaken for a repository that does not exist.
+				return Item{}, ctxErr
+			}
 			if err != nil {
 				return Item{}, fmt.Errorf("%w: %w", ErrNoItem, err)
 			}

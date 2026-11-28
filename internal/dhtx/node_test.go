@@ -164,6 +164,24 @@ func TestItemWithNoNodesIsBounded(t *testing.T) {
 	}
 }
 
+// TestItemReportsTheCallerStopNotNoItem proves a cancelled lookup is reported as
+// cancellation, not as "no item": a caller that stops a fetch must never be told
+// the repository does not exist, and the cache fallback above Item must never see
+// a reason to answer a cancel.
+func TestItemReportsTheCallerStopNotNoItem(t *testing.T) {
+	node := newNode(t, Config{})
+	key := newKey(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := node.Item(ctx, key.ID())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled Item = %v, want context.Canceled", err)
+	}
+	if errors.Is(err, ErrNoItem) {
+		t.Fatalf("cancelled Item = %v, which masquerades as %v", err, ErrNoItem)
+	}
+}
+
 func TestPeersFindsAnnouncedAddress(t *testing.T) {
 	relay, client := nodePair(t)
 	stop, err := client.Announce(snapshotHash, 6881)

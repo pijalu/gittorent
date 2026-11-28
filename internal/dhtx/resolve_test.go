@@ -424,6 +424,29 @@ func TestResolveFallsBackToCacheWhenItemIsMissing(t *testing.T) {
 	}
 }
 
+// TestResolveDoesNotFallBackWhenCancelled proves a cancelled resolution stops: the
+// verified cache must not answer a ctrl-C, because "succeeding" from the cache would
+// silently ignore the caller's decision. This is the cancellation row of the §9.7
+// fallback table; deadlines stay availability and still fall back.
+func TestResolveDoesNotFallBackWhenCancelled(t *testing.T) {
+	fx := newResolveFixture(t)
+	if _, err := fx.resolver(t, nil).Resolve(testContext(t)); err != nil {
+		t.Fatalf("warm the cache: %v", err)
+	}
+	resolver := fx.resolver(t, func(string) {})
+	empty := newNode(t, Config{})
+	resolver.Node = empty
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := resolver.Resolve(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled Resolve = %v, want context.Canceled", err)
+	}
+	if got.Bytes != nil {
+		t.Fatal("a cancelled Resolve served the cached snapshot")
+	}
+}
+
 // TestResolveDoesNotFallBackOnForgedItem proves integrity failures are never
 // downgraded to a cache hit (§9.5 invariant 3).
 func TestResolveDoesNotFallBackOnForgedItem(t *testing.T) {

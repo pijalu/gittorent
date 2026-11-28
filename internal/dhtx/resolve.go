@@ -150,9 +150,16 @@ func (r *Resolver) MetainfoFor(ctx context.Context, infoHash string) ([]byte, er
 // itemMissing answers a rendezvous target with no usable item: integrity failures
 // stay fatal, everything else falls back to the verified cache and is reported
 // (§9.7). Falling back is a freshness decision, never an acceptance decision.
+// Cancellation is the one exception: a caller that cancelled wants to stop, and
+// succeeding from the cache would ignore that decision. A deadline is different -
+// the lookup simply ran out of time, which is availability - so the cache still
+// answers it.
 func (r *Resolver) itemMissing(err error) (pointer.Snapshot, error) {
 	if errors.Is(err, ErrUnsigned) || errors.Is(err, ErrEquivocation) {
 		return pointer.Snapshot{}, r.explain(err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return pointer.Snapshot{}, err
 	}
 	cached, cacheErr := r.cachedSnapshot()
 	if cacheErr != nil {
@@ -224,9 +231,12 @@ func (r *Resolver) download(ctx context.Context, item Item, peers []string) (poi
 }
 
 // downloadFailed keeps an intact cache usable and otherwise reports the remedy.
+// A stop from the caller is not a download failure at all: cancellation and
+// expiry propagate as themselves, never dressed up as "no item", which would
+// mislabel them as an answer about the repository.
 func (r *Resolver) downloadFailed(ctx context.Context, item Item, peers []string, cause error) (pointer.Snapshot, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return pointer.Snapshot{}, fmt.Errorf("%w: resolving %s: %v", ErrNoItem, item.InfoHash, ctxErr)
+		return pointer.Snapshot{}, ctxErr
 	}
 	cached, err := r.cachedSnapshot()
 	if err == nil {
