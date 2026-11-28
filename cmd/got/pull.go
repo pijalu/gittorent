@@ -26,6 +26,7 @@ import (
 type pullFlags struct {
 	repo      string
 	loc       locators
+	follow    bool
 	timeout   time.Duration
 	discovery dhtFlags
 }
@@ -41,6 +42,8 @@ func runPull(args []string) error {
 	var opts pullFlags
 	fs.StringVar(&opts.repo, "repo", ".", "path inside the working copy to update")
 	opts.loc.register(fs)
+	fs.BoolVar(&opts.follow, "follow", false,
+		"follow the newest publication of the origin repository instead of the one it pins")
 	fs.DurationVar(&opts.timeout, "timeout", 0, "bound on discovery and transfer (default 5m)")
 	opts.discovery.register(fs, false)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
@@ -61,6 +64,7 @@ func runPull(args []string) error {
 	if err != nil {
 		return err
 	}
+	locator = followLocator(locator, opts.follow)
 	src, err := source.For(locator, cacheRoot, opts.timeout, warn)
 	if err != nil {
 		return err
@@ -88,6 +92,19 @@ func runPull(args []string) error {
 	return nil
 }
 
+// followLocator applies the follow marker: a locator that pins one publication is
+// asked for its repository's newest publication first, with the pin as fallback. An
+// explicit --follow also covers a locator the user pasted, so nobody has to edit the
+// clone's origin by hand to get updates.
+func followLocator(locator string, follow bool) string {
+	if !follow {
+		// The marker may already be recorded in the origin URL, in which case it is
+		// what the clone was created with and the resolver reads it there.
+		return locator
+	}
+	return followOrigin(locator)
+}
+
 // pullPeers merges the peer hints a pull has: what the flags asked for, and what the
 // origin locator carries. Reusing the origin's hints is what makes `got pull --id` work
 // on a network where the name resolves to an address this machine cannot dial back — a
@@ -95,45 +112,28 @@ func runPull(args []string) error {
 // here because the fetch path normalizes the list.
 func pullPeers(opts *pullFlags, locator string) []string {
 	peers := append([]string(nil), opts.discovery.peerHints()...)
-	return append(peers, originPeers(locator)...)
-}
-
-// originPeers returns the peer hints a locator itself carries.
-func originPeers(locator string) []string {
-	target := strings.TrimPrefix(locator, source.Prefix)
-	switch {
-	case strings.HasPrefix(target, packed.Prefix):
-		link, err := packed.Parse(target)
-		if err != nil {
-			return nil
-		}
-		return link.Peers
-	case strings.HasPrefix(target, magnet.Scheme):
-		link, err := magnet.Parse(target)
-		if err != nil {
-			return nil
-		}
-		return link.Peers
-	}
-	return nil
+	return append(peers, source.PeersOf(locator)...)
 }
 
 // reportPinnedOrigin names the one thing a reader of "Already up to date" can get
-// wrong. An origin that is a packed or magnet link pins one publication, so being up
-// to date means "this publication", not "the newest one": a user who cloned from a
-// shared link and expects updates needs the repository name instead. Saying so costs
-// one line and prevents a silent staleness.
+// wrong. An origin that is a plain packed or magnet link pins one publication, so being
+// up to date means "this publication", not "the newest one": following the repository
+// is one flag away, and making that permanent is one line.
 func reportPinnedOrigin(applied applyResult, locator string, snap *snapshot.Snapshot) {
 	if !applied.UpToDate || snap == nil {
 		return
 	}
 	target := strings.TrimPrefix(locator, source.Prefix)
-	pinned := strings.HasPrefix(target, packed.Prefix) || strings.HasPrefix(target, magnet.Scheme)
-	if !pinned {
+	if strings.HasPrefix(target, source.FollowPrefix) {
+		return
+	}
+	if !strings.HasPrefix(target, packed.Prefix) && !strings.HasPrefix(target, magnet.Scheme) {
 		return
 	}
 	fmt.Printf("the origin pins sequence %d; to follow the newest publication run:\n"+
-		"  got pull --id %s\n", snap.Sequence, snap.Repository)
+		"  got pull --follow\n"+
+		"or make it permanent with:\n"+
+		"  got remote set-url origin %s%s%s\n", snap.Sequence, source.Prefix, source.FollowPrefix, target)
 }
 
 // pullLocator resolves the locator to update from: an explicit flag when given,

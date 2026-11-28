@@ -61,11 +61,13 @@ func TestE2ECloneFromPackedLink(t *testing.T) {
 	}
 	h.mustGit(cloneDir, "fsck", "--strict", "--no-dangling", "--no-progress")
 
-	// The origin must be the packed link, not the magnet it expands to: that is what
-	// a later `got pull` re-resolves, and what a user reads when it fails.
+	// The origin must be the packed link, marked to follow: that is what a later `got
+	// pull` re-resolves, and what a user reads when it fails. The clone itself used the
+	// pin, so the checkout is exactly the publication that was shared.
 	origin := strings.TrimSpace(h.mustGit(cloneDir, "config", "--get", "remote.origin.url"))
-	if origin != "got::"+result.Packed {
-		t.Fatalf("origin is %q, want it to keep the packed link", origin)
+	want := "got::follow:" + result.Packed
+	if origin != want {
+		t.Fatalf("origin is %q, want %q", origin, want)
 	}
 }
 

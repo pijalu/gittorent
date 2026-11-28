@@ -65,11 +65,11 @@ func TestE2ECloneFromTorrentFile(t *testing.T) {
 	}
 	h.mustGit(cloneDir, "fsck", "--strict", "--no-dangling", "--no-progress")
 
-	// The origin is the link the file names, not the file's path: a path is local to
-	// the machine that received it, while the link keeps working everywhere.
+	// The origin is the link the file names, marked to follow, not the file's path: a path
+	// is local to the machine that received it, while the link keeps working everywhere.
 	origin := strings.TrimSpace(h.mustGit(cloneDir, "config", "--get", "remote.origin.url"))
-	if origin != "got::"+result.Magnet {
-		t.Fatalf("origin is %q, want the magnet link %q", origin, "got::"+result.Magnet)
+	if want := "got::follow:" + result.Magnet; origin != want {
+		t.Fatalf("origin is %q, want the magnet link %q", origin, want)
 	}
 }
 

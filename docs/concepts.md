@@ -98,6 +98,28 @@ verification pipeline, not two. Its sequence is pinned in the snapshot torrent's
 (`<repoID>.<sequence>.snapshot.json`), which is why a packed link refuses a different publication
 while a bare repository name follows the newest one.
 
+### Following, without giving up the pin
+
+Both behaviours are right, at different moments: a shared link must clone *exactly* the publication
+that was shared, and the same clone must pick up later publications when it pulls. Got records both
+by writing a marker into `origin`:
+
+```console
+$ got clone gotp1:AcYp3Dv…ACJ5Kw copy
+$ git -C copy config --get remote.origin.url
+got::follow:gotp1:AcYp3Dv…ACJ5Kw
+```
+
+The clone used the pin, so the checkout is the shared state. A later `got pull` or `git pull` reads
+`follow:`, asks the DHT for `<repoID>`'s newest snapshot, and — this is the part that makes it work
+on a LAN — carries the link's peer hints into that lookup, because the DHT can only advertise the
+address it sees from outside. If the name cannot be answered (offline, publisher unreachable) the
+pinned publication answers from the cache and the pull says so. Following is an improvement over
+the pin, never a requirement, so no locator form is made mandatory.
+
+`got pull --follow` applies the same behaviour to a locator you typed, and the printed remedy for an
+old clone is `got remote set-url origin got::follow:<locator>`.
+
 A `.torrent` file is the same publication in BitTorrent's own document format. Its info dict is
 copied byte for byte from the snapshot torrent, so the info-hash it carries is the one the magnet
 and packed links carry; got adds a `nodes` list (BEP 5) holding the publisher's dialable

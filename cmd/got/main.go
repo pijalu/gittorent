@@ -23,6 +23,7 @@ import (
 	"github.com/pijalu/gittorent/internal/gitengine"
 	"github.com/pijalu/gittorent/internal/gitlocal"
 	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/gittorent/internal/source"
 	"github.com/pijalu/gittorent/internal/swarm"
 	"github.com/pijalu/gittorent/internal/version"
 )
@@ -54,6 +55,7 @@ Usage:
   got pull    [--repo PATH]                       update a clone to the newest snapshot
   got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
+  got pull    --follow                            follow the newest publication of the origin
   got version                                     print the build version
 
 Local Git commands (in-process through go-git, no git binary needed):
@@ -335,7 +337,43 @@ func runClone(args []string) error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git clone got::%s: %w", location, err)
 	}
+	return recordFollowOrigin(target, location)
+}
+
+// recordFollowOrigin points the clone's origin at the locator it came from, marked to
+// follow the newest publication when that locator pins one.
+//
+// The clone itself used the pin, so the checkout is exactly the publication that was
+// shared; only later fetches follow. That is what "clone this line, then pull
+// updates" means, and it is why the marker is recorded rather than applied: a pinned
+// clone must stay reproducible.
+func recordFollowOrigin(target, location string) error {
+	origin := followOrigin(location)
+	if origin == location {
+		return nil
+	}
+	cmd := exec.Command("git", "-C", target, "remote", "set-url", "origin", source.Prefix+origin)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("record origin %s: %w", source.Prefix+origin, err)
+	}
+	fmt.Printf("remote origin %s%s\n", source.Prefix, origin)
 	return nil
+}
+
+// followOrigin marks a locator that pins one publication so later fetches follow the
+// newest one. A locator that already names the repository and no publication — a bare
+// repository ID — is left alone, and so is a locator that names no repository at all
+// (a pointer file), because there is nothing to follow by name.
+func followOrigin(location string) string {
+	target := strings.TrimPrefix(location, source.Prefix)
+	if strings.HasPrefix(target, source.FollowPrefix) || strings.HasPrefix(target, "got1") {
+		return location
+	}
+	if source.RepositoryOf(target) == "" {
+		return location
+	}
+	return source.FollowPrefix + location
 }
 
 // helperInstallDir finds the directory holding git-remote-got so a clone works

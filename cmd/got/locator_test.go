@@ -17,6 +17,7 @@ import (
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/packed"
+	"github.com/pijalu/gittorent/internal/source"
 	"github.com/pijalu/gittorent/internal/torrentfile"
 )
 
@@ -219,5 +220,38 @@ func TestPackedSourceKeepsTheShortOrigin(t *testing.T) {
 	}
 	if named.String() != link {
 		t.Fatalf("source location %q, want %q", named.String(), link)
+	}
+}
+
+// TestFollowOriginMarksPinsOnly proves the origin a clone records follows the newest
+// publication exactly when there is something to follow by name: a pin gains the
+// marker, a bare repository ID already follows, and a pointer file names no repository
+// at all so it is left alone.
+func TestFollowOriginMarksPinsOnly(t *testing.T) {
+	link := testPackedLink(t)
+	repoID := identity.RepoIDFromPublic(make([]byte, 32))
+	magnetURI := "magnet:?xt=urn:btih:c8fd1a5885a5f250f616b6d4ee04b6fca72064b6&dn=" +
+		repoID + ".7.snapshot.json&xl=801&x.pe=127.0.0.1:6881"
+	torrentPath := writeTestTorrent(t)
+
+	cases := []struct {
+		name     string
+		location string
+		want     string
+	}{
+		{name: "packed link is a pin", location: link, want: source.FollowPrefix + link},
+		{name: "magnet link is a pin", location: magnetURI, want: source.FollowPrefix + magnetURI},
+		{name: "repository id already follows", location: repoID, want: repoID},
+		{name: "pointer file names no repository", location: "/tmp/pointer.json", want: "/tmp/pointer.json"},
+		{name: "torrent path names a repository", location: torrentPath, want: source.FollowPrefix + torrentPath},
+		{name: "already marked", location: source.FollowPrefix + link, want: source.FollowPrefix + link},
+		{name: "remote prefix is preserved", location: "got::" + link, want: source.FollowPrefix + "got::" + link},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := followOrigin(tc.location); got != tc.want {
+				t.Fatalf("followOrigin(%q) = %q, want %q", tc.location, got, tc.want)
+			}
+		})
 	}
 }

@@ -47,6 +47,8 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 	case target == "":
 		return nil, fmt.Errorf("locator is empty: give a pointer path, a magnet link, " +
 			"a packed link, a torrent file or a repository id")
+	case strings.HasPrefix(target, FollowPrefix):
+		return Follow(strings.TrimPrefix(target, FollowPrefix), cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, magnet.Scheme):
 		return magnet.NewSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, packed.Prefix):
@@ -71,11 +73,18 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 // Discovery only decides what to request; the record it returns is signed by the
 // repository key and verified before use.
 func DHT(repoID, cacheRoot string, timeout time.Duration, warn func(string)) (fetch.Source, error) {
+	return dhtWith(repoID, cacheRoot, timeout, warn, nil)
+}
+
+// dhtWith is DHT plus extra peer hints, which is how a `follow:` locator keeps the
+// publisher's dialable address: the DHT can only advertise what it sees from outside,
+// and a host on the same LAN usually cannot dial that address back.
+func dhtWith(repoID, cacheRoot string, timeout time.Duration, warn func(string), extra []string) (fetch.Source, error) {
 	resolver, err := dhtx.NewResolver(cacheRoot, repoID, timeout)
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w (use got::magnet:?xt=urn:btih:… or a pointer file instead)", repoID, err)
 	}
-	resolver.Peers = swarm.FromEnv()
+	resolver.Peers = append(swarm.FromEnv(), extra...)
 	resolver.Warn = warn
 	return resolver, nil
 }

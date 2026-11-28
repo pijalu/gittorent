@@ -113,6 +113,9 @@ to let someone else clone this repository, send them the line above starting wit
 - `share` — a packed link (`gotp1:…`, ~90 characters): repository key, pinned sequence, snapshot
   info-hash and peers, base64url-encoded. This is the line to give a human. It pins one
   publication, so it is dead when its peers are; ask for a fresh one after re-seeding.
+  A clone made from it records `got::follow:gotp1:…` as `origin`, so the *next* `got pull` or
+  `git pull` follows the newest publication and falls back to the pin when the name cannot be
+  resolved. `got pull --follow` does the same for a locator you type yourself.
 - `repository` — the identity consumers pin; it never changes for a repository.
 - `sequence` — freshness. Monotonic. A consumer refuses a lower one (rollback).
 - `infohash` + `magnet` — the address of the **signed snapshot document's own torrent**; the

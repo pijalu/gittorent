@@ -463,19 +463,40 @@ $ got clone gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1Wuu
 Cloning into 'copy'...
 sequence 1
 checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
-remote origin got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
+remote origin got::follow:gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
 ```
 
-The origin of that clone is the packed link itself, so `got pull` (or `git pull`) inside it
-re-resolves the same locator. A link pins **one publication**, so "already up to date" from that
-origin means "this publication, not a newer one": to follow the newest, pull by name, which is
-what the hint `got pull` prints says:
+The origin of that clone is the packed link with a `follow:` marker in front of it, and that marker
+is what makes the workflow work: the clone is exactly the publication that was shared, and later
+fetches ask for the repository's newest publication, falling back to the pin when nobody answers.
+
+```console
+$ got pull
+from 0a18d19
+to f99c428
+ref refs/heads/main
+fast-forward 0a18d19..f99c428
+```
+
+There is nothing else to remember: no repository ID, no `--peer`, no edited remote. When the name
+cannot be resolved — offline, or the DHT cannot see the publisher — the pinned publication answers
+from the cache and the pull reports it, because following is an improvement over the pin, never a
+requirement:
+
+```console
+$ got pull --offline
+Already up to date.
+```
+
+A clone made before this marker existed still works, and `got pull` prints the two ways to fix it:
 
 ```console
 $ got pull
 Already up to date.
 the origin pins sequence 1; to follow the newest publication run:
-  got pull --id got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
+  got pull --follow
+or make it permanent with:
+  got remote set-url origin got::follow:gotp1:AcYp3Dv…ACJ5Kw
 ```
 
 The longer forms still work, and `got publish` prints them for callers that need them:
@@ -577,8 +598,9 @@ got: invalid magnet link: x.pe "0.0.0.0:6882": peer address "0.0.0.0:6882" is no
 - **A name and a link disagree about which address is dialable, on purpose.** A repository name
   resolves through the DHT, which sees you from outside and therefore advertises your
   externally-visible address; a link carries the address the publisher could dial, which on a LAN
-  is the LAN one. So on the same network, share the link — and if a name lookup lands on an address
-  you cannot reach (routers rarely route a host back to their own external address), add the peer
+  is the LAN one. A `follow:` origin merges both: name resolution carries the link's peers along,
+  so following works on a LAN without typing anything. When the name itself resolves to an address
+  you cannot reach and there is no link to borrow hints from (a bare repository ID), add the peer
   you can reach:
 
   ```console
@@ -589,12 +611,14 @@ got: invalid magnet link: x.pe "0.0.0.0:6882": peer address "0.0.0.0:6882" is no
   fast-forward 0a18d19..f99c428
   ```
 
-  `got pull` already reuses the peer hints the origin link carries, so this is only needed when
-  those peers have moved.
+  A `follow:` pull says the same thing in one line when it happens, then falls back to the pin:
+  `following got1yyu5…: … timed out …; using the publication the origin pins (if the publisher is
+  on this network, add --peer ADDR and run again)`.
 - A snapshot resolved once is cached by info-hash and re-reported as `cached true` when the
   publisher is gone — that is a cache hit, never a freshness claim.
-- A packed link pins one publication. If its peers have all gone, the link is as dead as the
-  seeding: get a fresh `share` line from the publisher (`got serve` prints one again).
+- A packed link pins one publication. If its peers have all gone and the repository cannot be
+  resolved by name either, the link is as dead as the seeding: get a fresh `share` line from the
+  publisher (`got serve` prints one again).
 - Public-swarm scale, NAT hole punching in hostile networks and interoperability with third-party
   BitTorrent clients are not proven; see [`concepts.md`](concepts.md) for what is.
 

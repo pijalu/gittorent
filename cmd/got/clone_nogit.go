@@ -49,6 +49,9 @@ func cloneWithoutGit(location, target, cacheRoot string, flags *dhtFlags) error 
 	if err := repo.RemoveRemote("origin"); err != nil {
 		return err
 	}
+	// Record the follow marker, not just the pin: the clone is the publication that
+	// was shared, and later fetches follow the repository (see recordFollowOrigin).
+	location = followOrigin(location)
 	if err := repo.AddRemote("origin", "got::"+location); err != nil {
 		return err
 	}

@@ -63,9 +63,12 @@ remote origin got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxO
 ```
 
 A pointer file, a magnet link, a `.torrent` file and the bare repository name all work the same
-way when they can travel (same machine, CI, a shared disk, a chat attachment). Note what a link
-promises: it pins **one publication**, so a clone made from it pulls that publication, not later
-ones — `got pull` says so and prints the command that follows the newest.
+way when they can travel (same machine, CI, a shared disk, a chat attachment).
+
+A link pins **one publication**, which is what makes sharing it reproducible — the clone is exactly
+the state that was shared. Got records that pin with a `follow:` marker in `origin`, so the *next*
+`got pull` (or `git pull`) asks for the repository's newest publication and falls back to the pin
+when nobody answers. Nothing extra to type, and nothing lost when you are offline.
 
 ```console
 $ got clone --pointer /tmp/got-share/pointer.json copy
