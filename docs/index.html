@@ -57,62 +57,67 @@
   <ol class="steps">
     <li>Create the repository and its signing key:
       <pre>got init --user "You &lt;you@example.com&gt;"
-<span class="k">repository</span> got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
-<span class="k">key</span> /tmp/got-demo/src/.git/got/keys/repository.ed25519
+<span class="k">repository</span> got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
+<span class="k">key</span> /tmp/got-share/demo/.git/got/keys/repository.ed25519
 
 got add README.md &amp;&amp; got commit -m "first commit"
-<span class="k">5cf65b7d480b7a1bf4b30574c9385541ccae7a0e</span></pre>
+<span class="k">0a18d19174f1799a96c436f1d5c118fc1f007bd0</span></pre>
       <p class="small muted">The repository ID is the identity consumers pin. Lose the key and
       the project becomes a different repository; never commit it.</p>
     </li>
 
     <li>Publish and seed. The command stays in the foreground on purpose: that process
-      <em>is</em> the swarm.
-      <pre class="wrap">got publish --pointer /tmp/got-demo/pointer.json
-<span class="k">repository</span> got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
+      <em>is</em> the swarm. The first line is the whole address of the repository — about 90
+      characters, small enough to send to someone.
+      <pre class="wrap">got publish --pointer /tmp/got-share/pointer.json
+<span class="k">share</span> gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
+<span class="k">repository</span> got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
 <span class="k">sequence</span> 1
 <span class="k">chunks</span> 1 (new 1, already staged 0)
-<span class="k">infohash</span> e2f21400a5e0ba525cd04ecbd8df3a9eed2f49fc
-<span class="k">magnet</span> magnet:?xt=urn:btih:e2f21400a5e0ba525cd04ecbd8df3a9eed2f49fc&amp;dn=got1wo…ceq.1.snapshot.json&amp;xl=801&amp;x.pe=127.0.0.1:49641
-<span class="k">pointer</span> /tmp/got-demo/pointer.json
-<span class="k">seeders</span> [127.0.0.1:49641]
-serving; press ctrl-c to stop</pre>
+<span class="k">infohash</span> b73d4b9215cf138fc16d56bae909f494df863696
+<span class="k">magnet</span> magnet:?xt=urn:btih:b73d4b9215cf138fc16d56bae909f494df863696&amp;dn=got1yyu…kfa.1.snapshot.json&amp;xl=801&amp;x.pe=192.168.0.137:58540
+<span class="k">pointer</span> /tmp/got-share/pointer.json
+<span class="k">seeders</span> [192.168.0.137:58540]
+serving; press ctrl-c to stop
+to let someone else clone this repository, send them the line above starting with "share"</pre>
     </li>
 
-    <li>Clone it. A pointer file, a magnet link or a repository name — all verify identically:
-      <pre>got clone --pointer /tmp/got-demo/pointer.json copy
-<span class="k">Cloning into</span> '/tmp/got-demo/copy'...
-
-cd copy &amp;&amp; git log --oneline
-<span class="k">5cf65b7</span> first commit</pre>
+    <li>Clone it, on another machine, holding nothing but that line:
+      <pre class="wrap">got clone gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw copy
+<span class="k">Cloning into</span> 'copy'...
+sequence 1
+checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
+<span class="k">remote origin</span> got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw</pre>
+      <p class="small muted">A pointer file, a magnet link and a repository name work the same
+      way when a file can travel. A link pins one publication; <code>got pull --id got1…</code>
+      follows the newest one.</p>
     </li>
 
-    <li>Move it forward. Publishing again bumps the <code>sequence</code>; consumers just pull:
+    <li>Move it forward. Publishing again bumps the <code>sequence</code>; consumers update:
       <pre><span class="c"># in the source, after the next commit</span>
-got publish --pointer /tmp/got-demo/pointer.json
+got publish --pointer /tmp/got-share/pointer.json
+<span class="k">share</span> gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAr4htYW1xACRB8g--BTqv3Dk0J7dAQTAqACJ5OI
 <span class="k">sequence</span> 2
 
-<span class="c"># in the clone</span>
-git pull --ff-only
-<span class="k">From</span> got::/tmp/got-demo/pointer.json
-   5cf65b7..8227e43  main       -&gt; origin/main
-Updating 5cf65b7..8227e43
-Fast-forward
- README.md | 1 +
- 1 file changed, 1 insertion(+)</pre>
+<span class="c"># in the clone, following the newest publication by name</span>
+got pull --id got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
+from 0a18d19
+to f99c428
+ref refs/heads/main
+fast-forward 0a18d19..f99c428</pre>
     </li>
   </ol>
 
-  <p>Ask any locator what a consumer would actually trust — including a cache hit, instead of
-  pretending the publisher answered:</p>
-  <pre class="wrap">got resolve --pointer /tmp/got-demo/pointer.json
-<span class="k">repository</span> got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
+  <p>Ask any locator what a consumer would actually trust — including whether it was answered
+  from the cache:</p>
+  <pre class="wrap">got resolve --pointer /tmp/got-share/pointer.json
+<span class="k">repository</span> got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
 <span class="k">sequence</span> 2
-<span class="k">digest</span> 1e1ffe0c3f2026155d7309f3370e43d5117493e4956fc590c5f2e2470fdd7778
-<span class="k">head</span> refs/heads/main 8227e43cd2bcef2e664df2b8f79bfdf519e95f14
+<span class="k">digest</span> 596a14f26706957636157cb55df8b2b49e0b739b3a4952fda359ece52a2a4fd9
+<span class="k">head</span> refs/heads/main f99c42889a7441a1d2ff50830ace265d1e4bb0b7
 <span class="k">cached</span> false
-ref refs/heads/main 8227e43cd2bcef2e664df2b8f79bfdf519e95f14
-artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e198b5d9c0e61aee1d45a6a8ed4b0369975af 530 bytes</pre>
+ref refs/heads/main f99c42889a7441a1d2ff50830ace265d1e4bb0b7
+artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95cb45bc635e2bce39100539575f47fc6cfa6 423 bytes</pre>
 
   <p class="small muted">Using got without canonical git? Every command above still works with
   no <code>git</code> binary on <code>PATH</code> — the built-in engine packs, indexes, checks and
@@ -139,8 +144,8 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
     </div>
     <div class="card">
       <h3>Nothing to trust but a key</h3>
-      <p>A pointer, a magnet link or a DHT record is only a hint about where bytes are. The
-      signature and the signed digests decide what is accepted.</p>
+      <p>A packed link, a pointer, a magnet link or a DHT record is only a hint about where
+      bytes are. The signature and the signed digests decide what is accepted.</p>
     </div>
   </div>
 </section>
@@ -151,11 +156,11 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
   <strong>chunks</strong> named after the SHA-256 of their bytes, verifies the chunks rebuild that
   ref state, describes each chunk as its own torrent, signs a <strong>snapshot</strong> with the
   repository's Ed25519 key and publishes that snapshot as its own torrent too — so its info-hash
-  <em>is</em> the shareable magnet link. The only mutable object is the <strong>pointer</strong>,
+  <em>is</em> the address a link carries. The only mutable object is the <strong>pointer</strong>,
   written last. Freshness is a <code>sequence</code> number, never a timestamp.</p>
   <pre><span class="k">publisher:</span>  plan objects → chunk packs → verify → torrent per chunk → sign snapshot
-            → snapshot torrent → seed all → pointer + magnet link
-<span class="k">consumer:</span>   pointer | magnet | name → verify signature → download missing chunks
+            → snapshot torrent → seed all → pointer + share line + magnet link
+<span class="k">consumer:</span>   packed link | pointer | magnet | name → verify signature → download missing chunks
             → verify → index-pack → mirror → upload-pack</pre>
   <p><a href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">Read the deep
   dive</a> — what gets written, where the cache lives, the exact verification order and the
