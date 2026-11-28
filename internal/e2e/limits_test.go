@@ -34,3 +34,77 @@ func TestE2ESeederPrintsItsCaps(t *testing.T) {
 	}
 	server.kill()
 }
+
+// TestE2ECloneRespectsATinyUploadCap is the cross-process half: the only seeder is a `got
+// serve` told to send 96k/s, and the clone cannot finish faster than the bytes allow. A lower
+// bound is asserted rather than a rate, because the claim is "the cap is in force", and a
+// lower bound cannot be flaky in the optimistic direction.
+func TestE2ECloneRespectsATinyUploadCap(t *testing.T) {
+	const (
+		size     = 512 << 10
+		capBytes = 96 << 10
+	)
+	h := newHarness(t)
+	// Incompressible bytes: a megabyte of "x" deflates to almost nothing, so a rate cap
+	// would have nothing to bound and the measurement would be meaningless.
+	gittest.Commit(t, h.repoDir, "big.bin", incompressible(size), "first commit")
+	h.publish()
+	// The in-process seeder is uncapped, so it must stop before the capped one is measured.
+	h.result.Seeder.Close()
+
+	server := startProcess(t, envWith(h.gitEnv(), "GOT_MAX_UPLOAD=96k"), filepath.Join(binaries, "got"),
+		"serve", "--repo", h.repoDir, "--pointer", h.pointer, "--listen", "127.0.0.1:0")
+	if err := server.waitForOutput("seeders ", 60*time.Second); err != nil {
+		t.Fatalf("capped seeder did not start: %v\n%s", err, server.output())
+	}
+	peer := seederAddress(t, server.output())
+
+	start := time.Now()
+	out, err := runGot(t, envWith(gotOnlyEnv(filepath.Join(h.root, "capped-cache")), "GOT_DHT=off"),
+		"clone", "--pointer", h.pointer, "--peer", peer, filepath.Join(h.root, "capped-clone"))
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("clone from a capped seeder: %v\n%s", err, out)
+	}
+	seconds := float64(size) / float64(capBytes) * 0.7
+	floor := time.Duration(seconds * float64(time.Second))
+	if elapsed < floor {
+		t.Fatalf("clone of %d bytes took %s from a %d B/s seeder, want at least %s",
+			size, elapsed, capBytes, floor)
+	}
+	t.Logf("capped cross-process clone: %d bytes in %s (floor %s)", size, elapsed, floor)
+}
+
+// seederAddress reads the first address out of a "seeders [addr]" header line.
+func seederAddress(t *testing.T, output string) string {
+	t.Helper()
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "seeders [") {
+			continue
+		}
+		addr := strings.TrimSuffix(strings.TrimPrefix(line, "seeders ["), "]")
+		if i := strings.Index(addr, " "); i >= 0 {
+			addr = addr[:i]
+		}
+		if addr != "" {
+			return addr
+		}
+	}
+	t.Fatalf("no seeder address in:\n%s", output)
+	return ""
+}
+
+// incompressible returns size bytes of deterministic pseudo-random data, so git cannot
+// deflate the fixture down to nothing and a rate cap has real bytes to bound.
+func incompressible(size int) string {
+	out := make([]byte, size)
+	state := uint64(0x2545F4914F6CDD1D)
+	for i := range out {
+		state ^= state << 13
+		state ^= state >> 7
+		state ^= state << 17
+		out[i] = byte(state)
+	}
+	return string(out)
+}
