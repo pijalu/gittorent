@@ -8,7 +8,7 @@ for the normative protocol decisions see [`plan.md`](plan.md).
 
 Every command below was run against a real repository and its output is pasted verbatim from
 that run (git 2.56.1, go1.27.4, macOS arm64). The demo repository was created at
-`/tmp/got-demo2/demo` with a pointer at `/tmp/got-demo2/pointer.json`; substitute your own
+`/tmp/got-g6/demo` with pointers under `/tmp/got-g6/`; substitute your own
 paths. Commands appear exactly as executed, so `/tmp/...` paths show up in both command and
 output.
 
@@ -20,15 +20,17 @@ One publication produces five things, in this order:
 
 | Object | Mutable? | What it is |
 | --- | --- | --- |
-| **bundle** | no | A single-file `git bundle` of `refs/heads/*` + `refs/tags/*`, built in a staging dir. |
-| **bundle torrent** | no | v1 metainfo for that bundle; its info-hash never changes. |
-| **snapshot** | no | Signed JSON: repository ID, sequence, refs map, artifact info-hash + sha256 + size. |
+| **chunks** | no | Self-contained Git packs holding the objects reachable from `refs/heads/*` + `refs/tags/*`, one file per chunk, named `chunk-<sha256 of its bytes>.pack`. |
+| **chunk torrents** | no | One v1 metainfo per chunk. The name is the content address, so any repository holding that chunk derives the same info-hash. |
+| **snapshot** | no | Signed JSON: repository ID, sequence, refs map, and one entry per chunk with info-hash + sha256 + size. |
 | **snapshot torrent** | no | v1 metainfo for the snapshot **file itself**, named `<repositoryID>.<sequence>.snapshot.json`. Its info-hash is what a magnet link carries. |
 | **pointer** | **yes** | Names the newest snapshot plus the peers currently seeding it. |
 
 Freshness is the snapshot **sequence**, never a timestamp. Every publish that finds a new
-commit produces sequence *n+1*, a new info-hash, and rewrites the pointer last — after the
-artifact is already hashed and seeding. Seeding is what makes the bytes reachable: `got
+commit produces sequence *n+1* and rewrites the pointer last — after the chunks are staged,
+verified and seeding. Chunks that did not change keep their content address, so their torrents
+are reused as-is; only the chunks holding new objects are new torrents. That is why a fork can
+seed the packs it shares with its upstream (§6a). Seeding is what makes the bytes reachable: `got
 publish` and `got serve` stay in the foreground until you press ctrl-c.
 
 ---
@@ -92,13 +94,13 @@ serve.
 ## 3. One-time: create the repository identity
 
 ```sh
-cd /tmp/got-demo2
-got init --repo demo
+cd /tmp/got-g6/demo
+got init --repo .
 ```
 
 ```
-repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
-key /private/tmp/got-demo2/demo/.git/got/keys/repository.ed25519
+repository got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
+key /private/tmp/got-g6/demo/.git/got/keys/repository.ed25519
 ```
 
 The repository ID is `got1` + lowercase base32 (no padding) of the raw 32-byte Ed25519 public
@@ -122,19 +124,20 @@ got: repository is not initialised for publishing: no signing key at /private/tm
 ## 4. First publication
 
 ```sh
-cd /tmp/got-demo2
-got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
+cd /tmp/got-g6/demo
+got publish --repo . --pointer /tmp/got-g6/p1.json --listen 127.0.0.1:0
 ```
 
 Output pasted verbatim:
 
 ```
-repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
+repository got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
 sequence 1
-infohash aeb901c4ae2a68cd8b6b32929de35411fcb3b7cd
-magnet magnet:?xt=urn:btih:6a344437ccb7b88e42538d390e2cc9900fbffaf0&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json&xl=803&x.pe=127.0.0.1:56016
-pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:56016]
+chunks 2 (new 2, already staged 0)
+infohash e63d661cf79fefccb10f67c05832902444ac14cf
+magnet magnet:?xt=urn:btih:e63d661cf79fefccb10f67c05832902444ac14cf&dn=got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.1.snapshot.json&xl=1059&x.pe=127.0.0.1:57197
+pointer /tmp/got-g6/p1.json
+seeders [127.0.0.1:57197]
 serving; press ctrl-c to stop
 ```
 
@@ -142,7 +145,12 @@ Reading it:
 
 - `sequence 1` — first publication of this repository. Consumers reject anything that does not
   move the sequence forward.
-- `infohash` — the torrent info-hash of the bundle artifact. Immutable; sequence 2 gets a new one.
+- `chunks 2 (new 2, already staged 0)` — how many chunk torrents this publication serves, and how
+  many of those were already in `.git/got/data` from an earlier publish. The second number is
+  what makes republishing cheap; it is always 0 on a repository's first publish.
+- `infohash` — the torrent info-hash of the **snapshot document**, i.e. the magnet's `xt`.
+  Immutable; sequence 2 gets a new one. The per-chunk info-hashes are listed by
+  `got resolve --pointer <pointer>`.
 - `magnet` — a link that carries everything a consumer needs: the snapshot torrent's own
   info-hash (`xt`), the file name (`dn`), its length (`xl`), and this process's address
   (`x.pe`). See §8 for why that is enough.
@@ -183,49 +191,39 @@ loopback port).
 ## 5. What `got` wrote into your `.git`
 
 Nothing outside `.git/got/` is touched — the live `.git` directory is never published. After
-two publications the tree is:
+one publication of a two-chunk repository the tree is (paths from a real run, sizes from
+`ls -l`):
 
 ```
 .git/got
-.git/got/export
-.git/got/keys
+.git/got/data
+.git/got/data/.torrent.db
+.git/got/data/chunk-1abc4826817d63ff2e0d6f6d58e7c585bc6bbddc2daa4ee787dbb849fa0d259c.pack          400468
+.git/got/data/chunk-1abc4826817d63ff2e0d6f6d58e7c585bc6bbddc2daa4ee787dbb849fa0d259c.pack.torrent   184
+.git/got/data/chunk-ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af.pack         2001542
+.git/got/data/chunk-ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af.pack.torrent  306
+.git/got/data/got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.1.snapshot.json             1059
+.git/got/data/got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.1.snapshot.json.torrent      159
 .git/got/keys/repository.ed25519
-.git/got/snapshots
 .git/got/snapshots/1.json
-.git/got/snapshots/2.json
-.git/got/snapshots/3.json
-.git/got/staging
-.git/got/staging/1
-.git/got/staging/1/.torrent.db
-.git/got/staging/1/got-1.bundle
-.git/got/staging/1/got-1.bundle.torrent
-.git/got/staging/1/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json
-.git/got/staging/1/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.1.snapshot.json.torrent
-.git/got/staging/2
-.git/got/staging/2/.torrent.db
-.git/got/staging/2/got-2.bundle
-.git/got/staging/2/got-2.bundle.torrent
-.git/got/staging/2/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.2.snapshot.json
-.git/got/staging/2/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.2.snapshot.json.torrent
-.git/got/staging/3
-.git/got/staging/3/.torrent.db
-.git/got/staging/3/.torrent.db-shm
-.git/got/staging/3/.torrent.db-wal
-.git/got/staging/3/got-3.bundle
-.git/got/staging/3/got-3.bundle.torrent
-.git/got/staging/3/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json
-.git/got/staging/3/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json.torrent
 .git/got/state.json
 ```
 
 - `keys/` — the Ed25519 repository key (mode 0600). Back it up; never commit it.
-- `snapshots/<sequence>.json` — the signed snapshot of each publication. Immutable.
-- `staging/<sequence>/` — the bundle, its metainfo, the snapshot document, the snapshot's
-  metainfo, and the torrent client's data dir.
-- `state.json` — the publisher's highest published sequence and digests. Do not hand-edit.
+- `snapshots/<sequence>.json` — the signed snapshot of each publication. Immutable, kept for audit.
+- `data/` — the seeding data directory: every chunk file, the snapshot document, and each one's
+  `.torrent` metainfo next to it. This is the only directory a seeder serves.
+- `state.json` — the publisher's highest published sequence, the chunk list and digests. Do not
+  hand-edit.
 
-These files are *not* published as a directory: only the bundle and the snapshot document
-inside `staging/<sequence>/` become torrents.
+Chunk file names are content addresses, so `data/` never holds two copies of the same bytes:
+republishing an unchanged repository rewrites nothing, and a re-published fork keeps its
+upstream's chunk files untouched. `data/` therefore grows with the repository's *distinct*
+chunks, not with the number of publications. Nothing here is published as a directory: each
+`.pack` and each snapshot document becomes its own single-file torrent.
+
+The plan/build/verify workspace lives in `scratch/<sequence>/` and is deleted as soon as the
+publication is recorded.
 
 ---
 
@@ -234,27 +232,76 @@ inside `staging/<sequence>/` become torrents.
 Commit as usual, then publish again with the same pointer path:
 
 ```sh
-cd /tmp/got-demo2/demo
-git commit -am "second commit"
-cd /tmp/got-demo2
-got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
+cd /tmp/got-g6/demo
+git commit -am "c9"
+got publish --repo . --pointer /tmp/got-g6/p3.json --listen 127.0.0.1:0
 ```
 
 ```
-repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
+repository got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
 sequence 2
-infohash 898642ba852dfe2177ee5d9bb3faaf1607c0f98b
-magnet magnet:?xt=urn:btih:c396e00e5ad997ac87f1b47012e9a8c6dd39e7c6&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.2.snapshot.json&xl=865&x.pe=127.0.0.1:56017
-pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:56017]
+chunks 2 (new 1, already staged 1)
+infohash 6977bb3ae55606b9d97e3a32d0cda7ee57b19aaa
+magnet magnet:?xt=urn:btih:6977bb3ae55606b9d97e3a32d0cda7ee57b19aaa&dn=got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.2.snapshot.json&xl=1121&x.pe=127.0.0.1:57231
+pointer /tmp/got-g6/p3.json
+seeders [127.0.0.1:57231]
 serving; press ctrl-c to stop
 ```
 
-Same repository ID, sequence +1, both info-hashes new — and a **new magnet link**: a snapshot
-torrent is immutable, so the link for sequence 2 is a different link from sequence 1. Consumers
-that already have sequence 1 fast-forward; see §9. The pointer is rewritten only after the new
-artifacts are staged, hashed and seeding, so an interrupted publish leaves the previous pointer
-intact.
+Same repository ID, sequence +1, a **new magnet link** (a snapshot torrent is immutable, so
+sequence 2 is a different link from sequence 1) — but only **one new chunk**: the chunk holding
+the previous tip was extended by the new commit, and the other chunk kept its content address,
+its file, its torrent and its info-hash. Consumers that already have sequence 1 fast-forward; see
+§9. The pointer is rewritten only after the chunks are staged, verified and seeding, so an
+interrupted publish leaves the previous pointer intact.
+
+---
+
+## 6a. Forking: a fork seeds its upstream's packs
+
+A fork is a normal repository with its own key — and it publishes only what it added. Take the
+demo repository, clone it, add commits, and publish from the clone:
+
+```sh
+cd /tmp/got-g6
+git clone -q demo fork && cd fork && …          # add two commits
+got init --repo .
+got publish --repo . --pointer /tmp/got-g6/p2.json --listen 127.0.0.1:0
+```
+
+```
+repository got1b52mifrhjre2vxzi4lqxg4tjn6rqk25bl34ava2yg2byfchjdwkq
+sequence 1
+chunks 2 (new 2, already staged 0)
+```
+
+A different repository ID means a different key and therefore a different `state.json`, so
+"already staged" is 0 here — the fork writes its own copies. What matters is the info-hashes,
+which `got resolve` prints:
+
+```
+$ got resolve --pointer /tmp/got-g6/p1.json | grep artifact     # upstream
+artifact e6596ab56b04906272692d6a73ffc427b6712a46 ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af 2001542 bytes
+artifact 3fb36a6a330b284c1478bf60c2b4a22428d3d874 1abc4826817d63ff2e0d6f6d58e7c585bc6bbddc2daa4ee787dbb849fa0d259c 400468 bytes
+$ got resolve --pointer /tmp/got-g6/p2.json | grep artifact     # fork
+artifact e6596ab56b04906272692d6a73ffc427b6712a46 ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af 2001542 bytes
+artifact 92540e70a2a6efa4fe9bb0803c210fe181e28bd9 b111c54251c6bdfae7793bfb947d061a4333881d926eaaf9d87401263a26ce26 1201082 bytes
+```
+
+`e6596ab5…` is the **same torrent** in both repositories — same info-hash, same SHA-256 — because
+a chunk's name is the SHA-256 of its bytes. So:
+
+- the swarm serves the fork's clone from whoever holds the upstream's chunks;
+- a peer that only has the upstream never downloads the fork's history to serve it;
+- and the fork's publish only creates torrents for the one chunk it actually added.
+
+One chunk is re-cut on every fork: the chunk that held the upstream's tip, because appending
+commits to that tip changes which commits belong together. Everything else is reused byte for
+byte.
+
+Something the fork cannot do: sign its own repository ID with the upstream's key. A fork is a
+*different* repository, so a consumer pins whichever ID it trusts (`got resolve --id`). Deciding
+that one repository supersedes another is not something the protocol claims.
 
 ---
 
@@ -264,23 +311,25 @@ intact.
 same info-hash, new listen address:
 
 ```sh
-cd /tmp/got-demo2
-got serve --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
+cd /tmp/got-g6
+got serve --repo demo --pointer /tmp/got-g6/p3.json --listen 127.0.0.1:0
 ```
 
 ```
-repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
-sequence 3
-infohash 7fddb4a61f2f6f884abe26d070c6d7082db548f0
-magnet magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&xl=865&x.pe=127.0.0.1:56023
-pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:56023]
+repository got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
+sequence 2
+chunks 2 (new 0, reused 2)
+infohash 6977bb3ae55606b9d97e3a32d0cda7ee57b19aaa
+magnet magnet:?xt=urn:btih:6977bb3ae55606b9d97e3a32d0cda7ee57b19aaa&dn=got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.2.snapshot.json&xl=1121&x.pe=127.0.0.1:57243
+pointer /tmp/got-g6/p3.json
+seeders [127.0.0.1:57243]
 serving; press ctrl-c to stop
 ```
 
-Sequence and both info-hashes are unchanged — the same immutable artifacts are re-advertised.
-What changes is the address (`56023` instead of `56020`) and therefore the `x.pe` hint in the
-magnet: the locator is immutable, the way to reach it is not. Keep seeding in a supervisor
+Sequence and the info-hash are unchanged, and `new 0` says nothing had to be re-derived: the
+same immutable chunks are re-advertised. What changes is the address (`57243` instead of
+`57231`) and therefore the `x.pe` hint in the magnet: the locator is immutable, the way to reach
+it is not. Keep seeding in a supervisor
 (`systemd`, `runit`, `launchd`, `tmux`) if the repository should stay reachable, and re-share
 the freshly printed link if peers need the new address.
 
@@ -302,28 +351,28 @@ magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&dn=got1z26xz475jtrz
 - `x.pe` — this process's address. One entry per listen address.
 
 A consumer needs nothing else. Verified end to end: magnet → snapshot metadata (BEP-9) →
-signature → artifact metadata (BEP-9) → bundle → `git fsck`:
+signature → per-chunk metadata (BEP-9) → chunks → `git index-pack` → `git fsck`:
 
 ```sh
-cd /tmp/got-demo2
-got clone --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&dn=got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha.3.snapshot.json&xl=865&x.pe=127.0.0.1:56023' /tmp/got-demo2/work-magnet
+cd /tmp/got-g6
+got clone --magnet 'magnet:?xt=urn:btih:6977bb3ae55606b9d97e3a32d0cda7ee57b19aaa&dn=got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.2.snapshot.json&xl=1121&x.pe=127.0.0.1:57243' /tmp/got-g6/work
 ```
 
 ```
-Cloning into '/tmp/got-demo2/work-magnet'...
+Cloning into '/tmp/got-g6/work'...
 ```
 
 ```sh
-cd /tmp/got-demo2/work-magnet
+cd /tmp/got-g6/work
 git fsck --strict --no-dangling --no-progress
 git log --oneline | head -3
 ```
 
 ```
 fsck-exit=0
-83a6277 third commit
-42341ae second commit
-697e1c1 initial commit
+0eaa42a c9
+522464a c6
+372902b c5
 ```
 
 ### Why the link is not a trust root
@@ -332,8 +381,8 @@ A magnet is unauthenticated input: anyone can hand you one. It carries an info-h
 addresses, nothing else — and the info-hash is bound to bytes by the torrent's own piece hashes
 before anything else happens. Then the normal order runs unchanged and can only fail:
 
-signature → repository/format → sequence monotonicity → artifact info-hash + sha256/size →
-`git bundle verify` → `git fsck --strict` → applied refs equal the signed refs map.
+signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size →
+`git index-pack` → `git fsck --strict` → applied refs equal the signed refs map.
 
 So a hostile link can waste your time and point you at the wrong torrent; it cannot inject
 content, and it cannot roll you back — the sequence rule is enforced from your cache, not from
@@ -374,79 +423,80 @@ public mirror replacement.
 Resolve the pointer to see exactly what a consumer would trust:
 
 ```sh
-cd /tmp/got-demo2
-got resolve --pointer /tmp/got-demo2/pointer.json
+cd /tmp/got-g6
+got resolve --pointer /tmp/got-g6/p3.json
 ```
 
 ```
-repository got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
-sequence 1
-digest 60cf63845dd17e7b56fd794e01863d9a84882a66c1e7d2ca60523f96c7b6064e
-head refs/heads/main 697e1c11a1a04b1e9c535fde8bda956e7bc8e9e1
+repository got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
+sequence 2
+digest a0740a4eba8440fd69f3a5f6d2e8ee1ec708d32ca34cd7c1490e439e4524bf1c
+head refs/heads/main 0eaa42ac313661affa7e77a69e0c472b61691409
 cached false
-ref refs/heads/main 697e1c11a1a04b1e9c535fde8bda956e7bc8e9e1
-artifact aeb901c4ae2a68cd8b6b32929de35411fcb3b7cd a8c84d38cc3549019f612136bca7dac2538f19b60317b80e2fe7fdaf3a7de336 300 bytes
+ref refs/heads/main 0eaa42ac313661affa7e77a69e0c472b61691409
+artifact e6596ab56b04906272692d6a73ffc427b6712a46 ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af 2001542 bytes
+artifact decc1bfbdeba5aef176578022ec196f7f87b81d1 c2f93034fefa60b67096de59af9c25157c37bdef7408e8ec97b4f509cb6d3dda 800772 bytes
 ```
 
 Then clone it and, with the publisher still running, update an existing clone:
 
 ```sh
-cd /tmp/got-demo2
-got clone --pointer /tmp/got-demo2/pointer.json /tmp/got-demo2/work
-cd /tmp/got-demo2/work
-git pull --ff-only
+cd /tmp/got-g6
+got clone --pointer /tmp/got-g6/p3.json /tmp/got-g6/work2
+cd /tmp/got-g6/work2
+git pull --ff-only                          # nothing new published: a no-op
 ```
 
 ```
-From got::/tmp/got-demo2/pointer.json
-   42341ae..83a6277  main       -> origin/main
-Updating 42341ae..83a6277
-Fast-forward
- README.md | 1 +
- 1 file changed, 1 insertion(+)
+Cloning into '/tmp/got-g6/work2'...
+Already up to date.
 ```
 
 A second pull with nothing published in between is a no-op: the cache already holds the exact
-snapshot, so no artifact is transferred.
+snapshot, so no chunk is transferred.
 
 ```
 Already up to date.
 ```
 
-The clone's remote is the pointer, so `git fetch`/`git pull` keep working:
+The clone's remote is the magnet, so `git fetch`/`git pull` keep working as long as
+`git-remote-got` is on `PATH` (`make install` puts it in `<GOPATH>/bin`):
+
+```sh
+cd /tmp/got-g6/work
+git fetch
+git pull --ff-only
+```
 
 ```
-origin	got::/tmp/got-demo2/pointer.json (fetch)
-origin	got::/tmp/got-demo2/pointer.json (push)
+Already up to date.
 ```
 
 The consumer keeps one cache directory per repository ID (`$GOT_CACHE`, else
-`$XDG_CACHE_HOME/got`, else `~/.cache/got`). Real layout after the clone and both pulls above:
+`$XDG_CACHE_HOME/got`, else `~/.cache/got`), plus a chunk store shared by every repository in
+that cache root. Real layout after the clone above:
 
 ```sh
-cd /tmp/got-demo2/cache/repos/got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha
+cd /tmp/got-g6/cache
 find . -maxdepth 2 | sort
 ```
 
 ```
 .
-./artifacts
-./artifacts/7fddb4a61f2f6f884abe26d070c6d7082db548f0
-./artifacts/898642ba852dfe2177ee5d9bb3faaf1607c0f98b
-./lock
-./mirror.git
-./mirror.git/config
-./mirror.git/description
-./mirror.git/HEAD
-./mirror.git/hooks
-./mirror.git/info
-./mirror.git/objects
-./mirror.git/refs
-./snapshots
-./snapshots/2.json
-./snapshots/3.json
-./state.json
+chunks
+chunks/.torrent.db
+chunks/chunk-ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af.pack
+chunks/chunk-c2f93034fefa60b67096de59af9c25157c37bdef7408e8ec97b4f509cb6d3dda.pack
+magnets
+magnets/6977bb3ae55606b9d97e3a32d0cda7ee57b19aaa
+repos
+repos/got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
 ```
+
+`chunks/` sits next to `repos/` on purpose: a chunk's name is its SHA-256, and its bytes are
+checked against the *signed* digest before `index-pack` sees them, so one store safely serves
+every repository. Clone the fork after its upstream and only the fork's new chunks are
+transferred.
 
 `mirror.git` is the verified bare mirror that `git upload-pack` serves; `state.json` records the
 highest verified sequence and its digest, which is what rejects a rollback. `lock` keeps two
@@ -457,11 +507,11 @@ re-verifies and re-downloads from peers.
 repository is refused.
 
 ```sh
-got resolve --pointer /tmp/got-demo2/pointer.json --id got1wrong
+got resolve --pointer /tmp/got-g6/p3.json --id got1wrong
 ```
 
 ```
-got: snapshot is for a different repository: pointer names got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha, requested got1wrong
+got: snapshot is for a different repository: pointer names got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya, requested got1wrong
 ```
 
 ---
@@ -471,12 +521,12 @@ got: snapshot is for a different repository: pointer names got1z26xz475jtrz357a4
 Publishing is one-way. The remote helper refuses to push:
 
 ```sh
-cd /tmp/got-demo2/work
+cd /tmp/got-g6/work2
 git push origin main
 ```
 
 ```
-git-remote-got: got repositories are read-only: git push is not supported (/tmp/got-demo2/pointer.json)
+git-remote-got: got repositories are read-only: git push is not supported (/tmp/got-g6/p3.json)
 push-exit=128
 ```
 
@@ -493,7 +543,7 @@ got: unsupported git object format: "sha256" (got supports SHA-1 repositories on
 got: unsupported git object format: "sha256" (got supports SHA-1 repositories only)
 ```
 
-Also refused: shallow or partial repositories, alternates, symlinks inside the bundle,
+Also refused: shallow or partial repositories, alternates, symlinks inside the seeding data directory,
 LFS payload expectations, and metainfo above the size cap.
 
 ---
@@ -507,8 +557,9 @@ What a consumer verifies before a single object reaches Git, in this order:
 2. Repository ID and snapshot format.
 3. Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is
    fatal (rollback protection).
-4. Artifact info-hash plus signed sha256 and size.
-5. `git bundle verify` and `git fsck --strict` on the staged artifact.
+4. Per chunk: info-hash plus signed sha256 and size.
+5. Every chunk is `git index-pack`ed into a staging mirror — a thin pack, or a pack whose bytes
+   fail the signed digest, is refused — then `git fsck --strict`.
 6. Applied refs must equal the signed refs map exactly.
 
 Consequences for you as a publisher:

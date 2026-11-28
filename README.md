@@ -2,19 +2,25 @@
 
 `got` distributes **public, read-only** Git repositories as signed, immutable snapshots over
 BitTorrent: you publish a repository once, and everyone else clones it from peers instead of a
-central server. Each publication exports an explicit ref allowlist into a single-file `git
-bundle`, hashes it, signs a snapshot with the repository's Ed25519 key, seeds the bundle as a
-torrent, and rewrites the one mutable thing in the system — the pointer that names the newest
-snapshot and the peers serving it. Consumers verify signature → repository/format → sequence
-monotonicity → artifact info-hash + sha256/size → `git bundle verify` → exact ref equality, and
-only then let canonical `git` read the result through a remote helper. `got` never reimplements
-Git object or pack handling, and it never publishes a live `.git` directory. It is for people
-who want a mirror that keeps working when the origin, DNS name or hosting provider does not.
+central server. Each publication splits the objects reachable from an explicit ref allowlist into
+content-addressed Git pack **chunks**, verifies the chunks reconstruct that ref state, describes
+each chunk as its own torrent, signs a snapshot with the repository's Ed25519 key, and rewrites
+the one mutable thing in the system — the pointer that names the newest snapshot and the peers
+serving it. Consumers verify signature → repository/format → sequence monotonicity → per-chunk
+info-hash + sha256/size → `git index-pack` + `git fsck --strict` → exact ref equality, and only
+then let canonical `git` read the result through a remote helper. `got` never reimplements Git
+object or pack handling, and it never publishes a live `.git` directory. It is for people who
+want a mirror that keeps working when the origin, DNS name or hosting provider does not.
 
 ```
-publisher:  export refs → bundle → verify → torrent artifact → sign snapshot → seed → pointer
-consumer:   resolve pointer → verify signature → download artifact → verify → mirror → upload-pack
+publisher:  plan objects → chunk packs → verify → torrent per chunk → sign snapshot → seed → pointer
+consumer:   resolve pointer → verify signature → download missing chunks → index-pack → mirror → upload-pack
 ```
+
+Chunks are the reason a fork is cheap: a chunk's name is the SHA-256 of its bytes, so any
+repository that holds the same objects derives the same torrent and the same info-hash. Publishing
+a fork re-publishes only the chunks it actually added, and a peer that holds only the upstream's
+chunks can still serve most of a fork clone.
 
 ## Status and limits
 
@@ -35,7 +41,7 @@ limits before you plan a deployment — they are deliberate, load-bearing scope,
   peers' addresses. Publish public repositories only; there is no private mode.
 - **Refused loudly, never partially published:** shallow/partial repositories, alternates,
   symlinks inside artifacts, LFS payload expectations, oversized metainfo, unsupported object
-  formats. Full bundles only; delta emission is M8.
+  formats. Chunks are whole packs; delta emission between sequences is M8.
 
 Normative protocol decisions live in [`docs/plan.md`](docs/plan.md); the evidence-backed spec
 that the plan reviews is [`docs/feasibility.md`](docs/feasibility.md).
@@ -93,12 +99,13 @@ GitHub release; see [`AGENTS.md`](AGENTS.md) for the release procedure.
 
 ## How it works
 
-One publication writes five objects: an immutable single-file **bundle** built from an explicit
-ref allowlist in a staging directory (the live `.git` directory is never published), **torrent
-metainfo** for that bundle, a **signed snapshot** naming the repository ID, a monotonic
-`sequence`, the refs map and each artifact's info-hash + sha256 + size, a **second torrent whose
-only content is that snapshot document**, and the single mutable **pointer** that names the
-newest snapshot plus the peers serving it. The snapshot torrent is what makes a **magnet link**
+One publication writes a set of immutable **chunk** files — self-contained Git packs, one torrent
+each, named after the SHA-256 of their bytes — built from an explicit ref allowlist in a staging
+directory (the live `.git` directory is never published), **torrent metainfo** per chunk, a
+**signed snapshot** naming the repository ID, a monotonic `sequence`, the refs map and each
+chunk's info-hash + sha256 + size, a **separate torrent whose only content is that snapshot
+document**, and the single mutable **pointer** that names the newest snapshot plus the peers
+serving it. The snapshot torrent is what makes a **magnet link**
 possible: the info-hash of the snapshot's own bytes is the whole locator, so nothing mutable has
 to be transmitted. Everything is rewritten last-writer-safe: the pointer is published only after
 the artifacts are staged, hashed and seeding.
@@ -112,9 +119,11 @@ repository ID:
 ~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
   mirror.git/            verified bare mirror; upload-pack serves this
   snapshots/<sequence>.json  verified snapshot history
-  artifacts/<infohash>   downloaded bundle artifacts
   state.json             highest verified sequence + digest (rollback guard)
   lock                   one fetch at a time per repository
+~/.cache/got/chunks/chunk-<sha256>.pack    content-addressed chunk store, shared by every
+                                           repository in this cache root: cloning a fork after
+                                           its upstream downloads only the new chunks
 ~/.cache/got/magnets/<snapshot-infohash>/  snapshot torrent data dir (magnet path only)
 ```
 
@@ -127,25 +136,56 @@ The complete publisher guide — key handling, what lands in `.git/got`, re-seed
 cross-machine caveat, troubleshooting — is [`docs/seeding.md`](docs/seeding.md).
 
 ```sh
-cd /tmp/got-demo2
-got init --repo demo                         # once: creates the Ed25519 repository key
-got publish --repo demo --pointer /tmp/got-demo2/pointer.json --listen 127.0.0.1:0
+cd /tmp/got-g6/demo
+got init --repo .                            # once: creates the Ed25519 repository key
+got publish --repo . --pointer /tmp/got-g6/p1.json --listen 127.0.0.1:0
 ```
 
 ```
-repository got1y2dcdzniryjfqzl4jwpzbgqlevigk3pj3dx6663sx2625johvxva
+repository got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
 sequence 1
-infohash 4711f2523f016c3493a42c743ba409f2e78d247f
-magnet magnet:?xt=urn:btih:91da1583a2251f4e7d587be2228548063fba97de&dn=got1y2dcdzniryjfqzl4jwpzbgqlevigk3pj3dx6663sx2625johvxva.1.snapshot.json&xl=803&x.pe=127.0.0.1:55952
-pointer /tmp/got-demo2/pointer.json
-seeders [127.0.0.1:55952]
+chunks 2 (new 2, already staged 0)
+infohash e63d661cf79fefccb10f67c05832902444ac14cf
+magnet magnet:?xt=urn:btih:e63d661cf79fefccb10f67c05832902444ac14cf&dn=got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya.1.snapshot.json&xl=1059&x.pe=127.0.0.1:57197
+pointer /tmp/got-g6/p1.json
+seeders [127.0.0.1:57197]
 serving; press ctrl-c to stop
 ```
 
-Two info-hashes appear, on purpose: `infohash` is the bundle artifact the signed snapshot names,
-and the magnet's `xt` is the info-hash of the **snapshot document's own torrent**. The magnet is
-what you share (§ [Share by magnet](#share-by-magnet)); the pointer path is the local convenience
-file.
+Two info-hashes appear, on purpose: `infohash` is the info-hash of the **snapshot document's own
+torrent**, and the magnet's `xt` is that same info-hash. The magnet is what you share
+(§ [Share by magnet](#share-by-magnet)); the pointer path is the local convenience file.
+`got resolve --pointer` lists the chunk artifacts the snapshot signs:
+
+```
+$ got resolve --pointer /tmp/got-g6/p1.json
+repository got13czamzoh5i5qo3hf2xlfrv7sufckahqa62m2iuswhgp3kt2zu3ya
+sequence 1
+digest 64b6ba06f64c14c7aa7082e34943b1dfa0b2c2e279277c2fe215b813eed2e8ec
+head refs/heads/main 522464a233072fb28d78b9bf1c850ca23df9d6ef
+cached false
+ref refs/heads/main 522464a233072fb28d78b9bf1c850ca23df9d6ef
+artifact e6596ab56b04906272692d6a73ffc427b6712a46 ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af 2001542 bytes
+artifact 3fb36a6a330b284c1478bf60c2b4a22428d3d874 1abc4826817d63ff2e0d6f6d58e7c585bc6bbddc2daa4ee787dbb849fa0d259c 400468 bytes
+```
+
+A fork of that repository publishes its own snapshot and keeps the upstream's first chunk, which
+is why nothing in the swarm is re-uploaded for it:
+
+```
+$ git clone demo fork && cd fork && …            # add two commits, then got init --repo .
+$ got publish --repo . --pointer /tmp/got-g6/p2.json --listen 127.0.0.1:0
+repository got1b52mifrhjre2vxzi4lqxg4tjn6rqk25bl34ava2yg2byfchjdwkq
+sequence 1
+chunks 2 (new 2, already staged 0)
+…
+$ got resolve --pointer /tmp/got-g6/p2.json | grep artifact
+artifact e6596ab56b04906272692d6a73ffc427b6712a46 ac52adc1cf2c8d355217e2524c9a7c9806b33c1543b4fe3497da4573e63cc7af 2001542 bytes
+artifact 92540e70a2a6efa4fe9bb0803c210fe181e28bd9 b111c54251c6bdfae7793bfb947d061a4333881d926eaaf9d87401263a26ce26 1201082 bytes
+```
+
+`e6596ab5…` is the *same* torrent — same info-hash, same SHA-256 — in both repositories, so any
+peer holding the upstream's chunks serves the fork's clone too.
 
 Commit and publish again to move the sequence; `got serve` re-seeds the last publication
 without minting a new one (and prints the same magnet link against the new seeder address).
@@ -255,8 +295,8 @@ publisher stopped, a magnet that was resolved once still reports its cached snap
 ## Security model
 
 Every consumer verifies, in order: Ed25519 signature → repository/format → sequence
-monotonicity → artifact info-hash and sha256/size → `git bundle verify` → applied refs equal the
-signed refs map. On the magnet path the same order runs after the snapshot torrent's bytes are
+monotonicity → per-chunk info-hash and sha256/size → `git index-pack` + `git fsck --strict` →
+applied refs equal the signed refs map. On the magnet path the same order runs after the snapshot torrent's bytes are
 bound to the link's info-hash by the torrent piece hashes, which is why a hostile link fails at
 the signature stage and a renamed snapshot torrent fails the name/content cross-check. Rollback
 and equal-sequence conflicts are fatal. Publishing is read-only by design: `git push` fails with

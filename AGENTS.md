@@ -6,29 +6,31 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 ## Ground rules
 
 - **Canonical Git owns Git semantics.** Never reimplement object/pack logic. Shell out to `git` via `internal/gitx` with argument arrays — never a shell string, never `go-git` in the critical path.
-- **Never publish a live `.git` directory.** Only bundles built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
-- **Immutability first.** Artifacts are immutable single-file Git bundles and the signed snapshot is published as its own immutable torrent; the only mutable thing is the pointer. Freshness is `sequence`, never timestamps.
-- **Verify before use, in this order:** signature → repository/format → sequence monotonicity → artifact info-hash + sha256/size → `git bundle verify`/`git fsck --strict` → applied refs equal the signed refs map.
+- **Never publish a live `.git` directory.** Only content-addressed chunk packs built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
+- **Immutability first.** Artifacts are immutable content-addressed chunk packs (one self-contained Git pack per torrent, named after the SHA-256 of its bytes) and the signed snapshot is published as its own immutable torrent; the only mutable thing is the pointer. Freshness is `sequence`, never timestamps.
+- **Reuse is a requirement, not an optimisation.** A chunk's name is its content address, so two repositories holding the same objects must derive the same torrent info-hash. Never let local state (pack layout, compression config, ordering) leak into published chunk bytes; a fork must seed the packs it shares with its upstream (plan.md §3.2d).
+- **Verify before use, in this order:** signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size → `git index-pack` per chunk + `git fsck --strict` → applied refs equal the signed refs map.
 - **Public, read-only.** `git push` fails with a clear message. No access-control claims.
 - **A locator is a hint.** A pointer or a magnet link only says *where* bytes are; the signature and the signed digests say *what* they are. Magnet v1 (plan.md §3.2c) must never be allowed to weaken that: reject unknown/unsupported URI parameters loudly instead of ignoring them.
-- **Refuse unsupported inputs loudly:** SHA-256 repos, shallow/partial repositories, alternates, symlinks in artifacts, LFS payload expectations, oversized metainfo.
+- **Refuse unsupported inputs loudly:** SHA-256 repos, shallow/partial repositories, alternates, symlinks in artifacts, thin packs, LFS payload expectations, oversized metainfo.
 
 ## Layout
 
 ```
 cmd/got/                CLI (install, publish/serve, clone, resolve)
 cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
-internal/gitx/          git exec wrappers (rev-parse, refs, bundle, fetch, fsck, upload-pack)
+internal/gitx/          git exec wrappers (rev-parse, refs, pack-objects, index-pack, fsck, upload-pack)
 internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
 internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
+internal/chunk/         content-addressed chunk plan, pack bytes, publish-side verification
 internal/artifact/      staging, sha256, v1 torrent metainfo creation
 internal/torrentx/      anacrolix/torrent client config, seeding, downloading
 internal/pointer/       pointer Resolver interface: file, http, (dht)
 internal/magnet/        magnet v1 link parse/encode + BEP-9 resolver (fetch.Source)
 internal/state/         publisher state (<git-dir>/got) + client cache state
 internal/version/       build version (linker stamp → module version → devel)
-internal/publish/       export → bundle → verify → metainfo → sign → seed → pointer
-internal/fetch/         resolve → verify → download → verify → mirror → upload-pack
+internal/publish/       plan → chunk → verify → metainfo → sign → seed → pointer
+internal/fetch/         resolve → verify → download chunks → index-pack → mirror → upload-pack
 internal/helper/        remote-helper protocol loop
 ```
 

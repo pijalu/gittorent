@@ -33,12 +33,13 @@
   <p class="lead">Distribute public, read-only Git repositories as <strong>signed, immutable
   snapshots over BitTorrent</strong>. Publish a repository once and everyone else clones it from
   peers instead of a central server.</p>
-  <p class="muted">Each publication exports an explicit ref allowlist into a single-file
-  <code>git bundle</code>, hashes it, signs a snapshot with the repository's Ed25519 key, seeds
-  the bundle as a torrent, publishes the signed snapshot as its own torrent so its
-  <strong>magnet link</strong> is the whole locator, and rewrites the one mutable object in the
-  system: the pointer that names the newest snapshot and the peers serving it. Git semantics stay with canonical
-  <code>git</code> — <code>got</code> never reimplements object or pack handling.</p>
+  <p class="muted">Each publication splits the objects behind an explicit ref allowlist into
+  content-addressed Git pack <strong>chunks</strong>, verifies the chunks reconstruct that ref
+  state, signs a snapshot with the repository's Ed25519 key, seeds every chunk plus the signed
+  snapshot as its own torrent so its <strong>magnet link</strong> is the whole locator, and
+  rewrites the one mutable object in the system: the pointer that names the newest snapshot and
+  the peers serving it. Git semantics stay with canonical <code>git</code> — <code>got</code>
+  never reimplements object or pack handling.</p>
   <ul class="pillrow">
     <li class="pill">v0.1.2</li>
     <li class="pill warn">read-only</li>
@@ -57,21 +58,27 @@
   <h2>How it works</h2>
   <p>Two sides, one protocol. The publisher owns the repository and the sequential snapshot;
   consumers verify before they read a single object.</p>
-  <pre><span class="k">publisher:</span>  export refs → bundle → verify → torrent artifact → sign snapshot
-            → snapshot torrent → seed both → pointer + magnet link
-<span class="k">consumer:</span>   magnet (BEP-9 metadata) | pointer → verify signature → download artifacts
-            → verify → mirror → upload-pack</pre>
+  <pre><span class="k">publisher:</span>  plan objects → chunk packs → verify → torrent per chunk → sign snapshot
+            → snapshot torrent → seed all → pointer + magnet link
+<span class="k">consumer:</span>   magnet (BEP-9 metadata) | pointer → verify signature → download missing chunks
+            → verify → index-pack → mirror → upload-pack</pre>
   <div class="grid">
     <div class="card">
       <h3>Immutable artifacts</h3>
-      <p>Refs land in a single-file bundle built in a staging directory from an explicit
-      allowlist. The live <code>.git</code> directory is never published. A bundle's info-hash
-      and sha256 never change.</p>
+      <p>Objects land in self-contained Git pack chunks staged from an explicit allowlist. The
+      live <code>.git</code> directory is never published, and a chunk's name is the SHA-256 of
+      its bytes, so its info-hash is a content address.</p>
+    </div>
+    <div class="card">
+      <h3>Forks reuse packs</h3>
+      <p>A fork with extra commits derives the <em>same</em> torrents for the objects it shares
+      with its upstream. It republishes only its own chunks, and a peer holding just the
+      upstream's chunks still serves most of the fork's clone.</p>
     </div>
     <div class="card">
       <h3>Signed snapshots</h3>
       <p>A snapshot records the repository ID, a monotonic <code>sequence</code>, the refs map and
-      each artifact's info-hash, sha256 and size, signed with Ed25519 over canonical bytes.</p>
+      every chunk's info-hash, sha256 and size, signed with Ed25519 over canonical bytes.</p>
     </div>
     <div class="card">
       <h3>One mutable pointer</h3>
@@ -110,7 +117,7 @@
       <tr><td>Locators</td><td><code>magnet:?xt=urn:btih:…</code> (BEP-9 over explicit <code>x.pe</code> peers) and local pointer files. No trackers, webseeds or DHT yet.</td></tr>
       <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
       <tr><td>Interop</td><td>Public-swarm / NAT / third-party-client behaviour is <em>unproven</em> until the DHT milestone.</td></tr>
-      <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, LFS payloads, oversized metainfo. Full bundles only; delta emission is not shipped.</td></tr>
+      <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, thin packs, LFS payloads, oversized metainfo. Chunks are whole packs; delta emission between sequences is not shipped.</td></tr>
     </tbody>
   </table>
   <div class="callout">A publication is consumable on the publishing machine today (or wherever
@@ -233,7 +240,7 @@ artifact 7fddb4a61f2f6f884abe26d070c6d7082db548f0 787947b4d29c1b8465de202bff7ab9
     <li>Repository ID and snapshot format.</li>
     <li>Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is fatal.</li>
     <li>Artifact info-hash plus signed sha256 and size.</li>
-    <li><code>git bundle verify</code> and <code>git fsck --strict</code>.</li>
+    <li><code>git index-pack</code> for every chunk and <code>git fsck --strict</code>.</li>
     <li>Applied refs equal the signed refs map, exactly.</li>
   </ul>
   <p>Trust rests on the repository key, not on the transport: a pointer or a magnet link is

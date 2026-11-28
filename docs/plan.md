@@ -50,16 +50,17 @@
 ```
 cmd/got/                 CLI: install, serve/publish, clone, resolve (ls-remote)
 cmd/git-remote-got/      Git remote helper (capabilities/option/connect)
-internal/gitx/           git exec wrappers: rev-parse, refs, bundle create/verify,
-                         fetch-from-bundle, fsck, upload-pack
+internal/gitx/           git exec wrappers: rev-parse, refs, pack-objects, index-pack,
+                         fsck, upload-pack
 internal/identity/       Ed25519 key gen/load, repo ID encode/decode
 internal/snapshot/       schema v1, canonical marshal, sign/verify, ref/artifact validation
-internal/artifact/       staging dir, bundle hashing, torrent metainfo creation
+internal/chunk/          content-addressed chunk plan, pack building, publish-side verify
+internal/artifact/       staging dir, artifact hashing, torrent metainfo creation
 internal/torrentx/       anacrolix client config (seed/download), info-hash, peer add
 internal/pointer/        Resolver interface + file implementation (http, dht in M7)
 internal/state/          publisher state + client cache state (sequence, digests, artifacts)
-internal/publish/        export → bundle → verify → metainfo → sign → seed → pointer
-internal/fetch/          resolve → verify → download → verify → apply to mirror
+internal/publish/        plan → chunk → verify → metainfo → sign → seed → pointer
+internal/fetch/          resolve → verify → download chunks → index-pack → fsck → mirror
 internal/helper/         remote-helper protocol loop (transport-independent, testable)
 ```
 
@@ -72,8 +73,8 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → `{gitx,sna
 1. Snapshot signature against repository public key (Ed25519, domain-separated).
 2. `repository` field matches the requested ID; `format` known.
 3. Sequence monotonicity vs cached highest valid sequence; equal sequence ⇒ digest must match, else fatal.
-4. Per artifact: info-hash matches snapshot, `sha256` + `size` match downloaded bytes.
-5. `git bundle verify` + `git fsck --strict` on the resulting mirror; applied refs must equal the signed `refs` map exactly.
+4. Per artifact (one chunk): info-hash matches snapshot, `sha256` + `size` match the downloaded bytes.
+5. Every chunk is `git index-pack`ed into the staging mirror (a thin pack is refused: chunks never reference objects outside themselves), then `git fsck --strict`; applied refs must equal the signed `refs` map exactly.
 6. Only then serve `upload-pack` to Git.
 
 ### 3.2 Snapshot v1 (normative for this repo)
@@ -87,8 +88,10 @@ Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → `{gitx,sna
   "head": {"ref": "refs/heads/main", "oid": "<40 hex>"},
   "refs": {"refs/heads/main": "<40 hex>"},
   "artifacts": [
-    {"kind": "git-bundle", "role": "base", "infoHash": "<40 hex>",
-     "sha256": "<64 hex>", "size": 1234, "creationToken": 1}
+    {"kind": "git-pack", "role": "base", "infoHash": "<40 hex>",
+     "sha256": "<64 hex>", "size": 1234, "creationToken": 1},
+    {"kind": "git-pack", "role": "base", "infoHash": "<40 hex>",
+     "sha256": "<64 hex>", "size": 4321, "creationToken": 1}
   ],
   "previous": null,
   "upstream": null,
@@ -169,18 +172,45 @@ Consequences that are the point of the design:
 
 **Offline re-resolve.** A verified snapshot is cached under `<cache>/repos/<repoID>/snapshots/<seq>.json` and the magnet info-hash is recorded in the client state. Re-resolving a known magnet whose peers are gone reports the cached snapshot explicitly as `cached` (never as fresh), so a link that resolved once keeps describing what was verified.
 
+### 3.2d Chunked object artifacts (normative for this repo)
+
+A publication used to be one immutable Git bundle. That made freshness cheap and reuse impossible: a bundle's bytes depend on the whole repository, so any commit — and any fork — produced a new file, a new info-hash, and a full re-publication of every object. A swarm therefore could not carry two versions of one project, and a fork shared nothing with its upstream.
+
+A publication is now a **set of content-addressed chunk torrents**:
+
+- **Chunk = one self-contained Git pack.** Chunk bytes come from `git pack-objects --stdout` over an explicit object list, with every source of local variation pinned (`--no-reuse-object --no-reuse-delta --window=10 --depth=50 --threads=1`, `pack.compression=6`, `core.compression=6`). Reusing a publisher's already-compressed data would make the same object publish as different bytes in a repository that stores it differently; pinning the settings is what makes chunk bytes a pure function of the object set. Chunks are never thin packs: a chunk must be indexable on its own.
+- **Attribution decides the plan.** Commits are walked in parents-before-children order (`git log --topo-order --reverse --raw -t --root --diff-merges=first-parent`); each object belongs to the first commit whose root tree, first-parent diff, or own id introduced it. A chunk is a run of consecutive commits, closed when it reaches `MinBytes` (1 MiB) *and* the commit id's leading hex digit is a boundary value (one commit in four), or unconditionally at `MaxBytes` (64 MiB). Boundaries therefore depend on content, not on position: inserting commits only re-cuts the chunks they land in.
+- **One documented exception.** The final chunk of a publication is closed because the walk ended. A fork appending commits to that tip regroups it, so exactly that chunk (per enclosing branch tip) is re-cut on a fork. Every other chunk is reused byte-for-byte.
+- **Object coverage is complete and Git-owned.** Annotated tag objects and any object the per-commit diffs did not claim (a merge's side-branch trees already attributed elsewhere stay where they are) fall into a final remainder chunk, so `git rev-list --objects` over the published refs is fully covered.
+- **Name = content address.** `chunk-<sha256 of the pack bytes>.pack`. Because a v1 info dict covers name, length and piece hashes, two repositories that produce the same chunk bytes publish the *same torrent*, with the same info-hash. That — not merely byte equality — is what lets one holder seed another repository's clone.
+- **Snapshot artifact list.** One artifact per chunk: `{"kind": "git-pack", "role": "base", "infoHash", "sha256", "size", "creationToken"}`, in plan order. `MaxArtifacts` (snapshot and pointer) is 4096, so a repository of thousands of chunks is still publishable while the snapshot stays inside its 1 MiB cap.
+- **Publish order.** Plan → build → `git index-pack` every chunk into a throwaway mirror and `git fsck --strict` + ref equality (publisher-side twin of §3.1 steps 5–6) → stage into the content-addressed data directory → sign → seed chunks and the snapshot together → write state → write pointer last. Nothing signed may name bytes that are not already staged and verified.
+- **Reuse.** Staging is idempotent per content address: a chunk already present with a matching size and `.torrent` is reused, never rewritten, and the same info-hash is derived again. A re-publication of unchanged refs therefore stages and seeds the same torrents as before.
+- **Client side.** Chunks download into `<cache>/chunks/` — one store shared by every repository in that cache root, because the signed `sha256` and content-addressed name make a cached chunk either the right bytes or a rejectable corruption. Cloning a fork after its upstream therefore transfers only the chunks that are actually new.
+- **No manifest of offsets.** Chunks are whole packs, so a consumer needs no object→chunk map and no byte reassembly: it indexes packs and canonical Git resolves objects across them. That keeps snapshot bytes bounded by the chunk count, which is the trade-off this design accepts.
+
+Rejected alternatives:
+
+- *Fixed-offset splitting of one bundle*: a single insertion shifts every later offset, so nothing is reused — the exact defect being fixed.
+- *Content-defined chunking over a concatenated object byte stream*: needs a second, got-owned object serialisation and a rolling hash, and would have to reimplement object framing that canonical Git already provides. Attribution + per-chunk packs get the same reuse with Git as the only object authority.
+- *Delta bundles between sequences (M8)*: helps a single writer's own history, but gives a fork nothing to seed — the prerequisite chain belongs to the upstream, not to the fork.
+
 ### 3.3 Cache and publisher layouts
 
 ```
 <cache>/repos/<repoID>/state.json            # highest verified sequence + snapshot digest
 <cache>/repos/<repoID>/snapshots/<seq>.json  # last valid descriptor per sequence
-<cache>/repos/<repoID>/artifacts/<infohash>/ # downloaded bundles (data dir)
 <cache>/repos/<repoID>/mirror.git            # verified bare mirror used by upload-pack
+<cache>/chunks/chunk-<sha256>.pack           # content-addressed chunk store, shared by
+                                             # every repository in this cache root
 <cache>/magnets/<snapshotInfoHash>/          # snapshot torrent data dir (magnet path)
 <git-dir>/got/keys/repository.ed25519        # 0600, never exported
-<git-dir>/got/state.json                     # publisher sequence, artifacts, ref snapshot
-<git-dir>/got/staging/<seq>/                 # immutable artifacts for this publish run,
-                                             # incl. <repoID>.<seq>.snapshot.json
+<git-dir>/got/state.json                     # publisher sequence, chunk list, ref snapshot
+<git-dir>/got/data/chunk-<sha256>.pack        # seeding data dir: every chunk plus
+<git-dir>/got/data/<repoID>.<seq>.snapshot.json  # this publication's snapshot document
+<git-dir>/got/data/<name>.torrent            # metainfo next to each seeded file
+<git-dir>/got/scratch/<seq>/                 # plan/build/verify workspace, removed after
+<git-dir>/got/snapshots/<seq>.json           # snapshot document kept for audit
 ```
 
 `GOT_CACHE` overrides `<cache>` (`$XDG_CACHE_HOME/got` default).
@@ -193,15 +223,16 @@ Each milestone is done only when its tests run green against real binaries (`git
 |---|---|---|---|
 | M0 | Scaffold | `go.mod`, package skeleton, `Makefile`, `AGENTS.md`, git history | `make check` green |
 | M1 | Identity + snapshot | key gen/load, repo ID, canonical marshal, sign/verify | unit: round-trip, tamper/omission/wrong-key/unknown-format rejection, canonical determinism |
-| M2 | gitx | rev-parse/bare detect, ref allowlist + `check-ref-format`, bundle create/verify, fetch-from-bundle, ref reconciliation | unit against throwaway repos; secret/hook/unreachable-object exclusion test |
+| M2 | gitx | rev-parse/bare detect, ref allowlist + `check-ref-format`, pack-objects/index-pack, ref reconciliation | unit against throwaway repos; secret/hook/unreachable-object exclusion test |
 | M3 | artifact + torrentx | staging, sha256, v1 metainfo, seed/download with explicit peers | loopback transfer, sha256 equality, symlink rejection |
-| M4 | publish | `got serve/publish`: export→bundle→verify→metainfo→sign→seed→pointer file | two consecutive publishes: distinct info-hashes, sequence increments, monotonic refs |
+| M4 | publish | `got serve/publish`: plan→chunk→verify→metainfo→sign→seed→pointer file | two consecutive publishes: distinct info-hashes, sequence increments, monotonic refs |
 | M5 | helper + clone | `git-remote-got`, `got clone`, fetch service | e2e: `git clone got::<id>`, `ls-remote`, `fetch`, `pull --ff-only` against real `git`; `fsck --strict` |
 | M6 | updates + hardening | snapshot updates, replay conflict rejection, read-only push error, interrupted-publication safety | e2e update test; rollback/conflict tests; hostile-input tests (traversal, corrupt pack, oversized metainfo) |
 | M7 | DHT pointer | BEP-44/46 publish/resolve via `anacrolix/dht`, hourly republication, offline cache | two-node local DHT resolve; fallback to cached descriptor when DHT empty |
 | M8 | Deltas (release) | prerequisite-based delta bundles, checkpoints | delta catch-up + missing-prerequisite backfill |
 | M9 | Docs/release | README, security notes, unsupported-feature errors, `got install` | manual smoke + `make check` |
 | M10 | Magnet v1 | snapshot-as-torrent publication, `magnet:` encode/parse, BEP-9 resolve | unit: round-trip + hostile URIs; e2e: `got publish` → magnet → clone over loopback with `git fsck --strict`, forged snapshot behind a magnet rejected, offline re-resolve marked cached |
+| M11 | Chunked artifacts (G6) | content-addressed chunk torrents replacing the full bundle: attribution-based plan, pinned pack bytes, chunk store, multi-artifact snapshot/pointer, `index-pack` fetch path | unit: plan determinism, fork keeps upstream chunks, published chunks reconstruct the signed refs; e2e: fork republishes only its own chunks (same info-hashes for shared ones) and a clone completes from an upstream-only seeder plus a new-chunks-only seeder |
 
 MVP = M0–M6. DHT (M7) is required for the product claim but is not on the deterministic test path; it is implemented behind `pointer.Resolver` so M0–M6 never depend on it.
 
