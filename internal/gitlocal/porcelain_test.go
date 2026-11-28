@@ -165,6 +165,44 @@ func TestCommitRefusesWhatGitRefuses(t *testing.T) {
 	}
 }
 
+// TestStatusHonoursGitignore is the ignored-files half of staging: a file matched
+// by .gitignore is neither reported as untracked nor swept in by `got add`, which
+// is exactly what canonical git does with the same worktree.
+func TestStatusHonoursGitignore(t *testing.T) {
+	repo := newGoGitRepo(t)
+	dir := repo.Path()
+	writeWorktreeFile(t, dir, ".gitignore", "*.log\nbuild/\n")
+	writeWorktreeFile(t, dir, "keep.txt", "keep\n")
+	writeWorktreeFile(t, dir, "noise.log", "noise\n")
+	writeWorktreeFile(t, dir, "build/artifact.o", "object\n")
+
+	requireStatuses(t, repo, "?? .gitignore", "?? keep.txt")
+	if want := gitStatusPorcelain(t, dir); !reflect.DeepEqual(statusEntries(t, repo), want) {
+		t.Fatalf("go-git status = %q, git status --porcelain = %q", statusEntries(t, repo), want)
+	}
+
+	if err := repo.Add(); err != nil {
+		t.Fatalf("add all: %v", err)
+	}
+	if _, err := repo.Commit("honour gitignore", CommitOptions{}); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	if files := strings.TrimSpace(gittest.Git(t, dir, "ls-files")); files != ".gitignore\nkeep.txt" {
+		t.Fatalf("git ls-files = %q, want only the unignored files", files)
+	}
+	requireCleanInGit(t, dir)
+}
+
+// statusEntries returns the Status entries, failing on error.
+func statusEntries(t *testing.T, repo *Repo) []string {
+	t.Helper()
+	changes, err := repo.Status()
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	return changes
+}
+
 // TestStatusAgreesWithGitStatusPorcelain compares the two notations directly:
 // every code our Status reports is the code `git status --porcelain` reports, in
 // a worktree carrying one file per state at once.

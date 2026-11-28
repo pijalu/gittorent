@@ -67,6 +67,59 @@ func TestLocalCommandsDriveARealRepository(t *testing.T) {
 	gittest.Git(t, dir, "fsck", "--strict")
 }
 
+// TestLocalCommandsCoverTheNewerVocabulary exercises the operations added after the
+// first pass — show, both diff modes, amend, switch, fast-forward merge — and lets
+// canonical git judge each one.
+func TestLocalCommandsCoverTheNewerVocabulary(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	requireRun(t, "init", "--branch", "main", "--user", "got test <test@example.com>")
+	writeFile(t, dir, "a.txt", "one\n")
+	requireRun(t, "add")
+	requireRun(t, "commit", "-m", "base")
+
+	// diff with no revision is the worktree, and --cached is the index.
+	writeFile(t, dir, "a.txt", "one\ntwo\n")
+	if patch := captureRun(t, "diff"); !strings.Contains(patch, "+two") {
+		t.Fatalf("got diff = %q, want the unstaged change", patch)
+	}
+	requireRun(t, "add")
+	if patch := captureRun(t, "diff", "--cached"); !strings.Contains(patch, "+two") {
+		t.Fatalf("got diff --cached = %q, want the staged change", patch)
+	}
+	if patch := captureRun(t, "diff"); patch != "" {
+		t.Fatalf("got diff after staging = %q, want nothing unstaged", patch)
+	}
+
+	// amend replaces the commit instead of adding one.
+	requireRun(t, "commit", "--amend", "-m", "base, amended")
+	if got := strings.TrimSpace(gittest.Git(t, dir, "rev-list", "--count", "HEAD")); got != "1" {
+		t.Fatalf("commit count = %s, want 1 after an amend", got)
+	}
+	if got := strings.TrimSpace(gittest.Git(t, dir, "log", "-1", "--pretty=%s")); got != "base, amended" {
+		t.Fatalf("subject = %q", got)
+	}
+
+	// show prints the commit header and its patch.
+	if out := captureRun(t, "show"); !strings.Contains(out, "base, amended") || !strings.Contains(out, "+two") {
+		t.Fatalf("got show = %q, want the subject and the patch", out)
+	}
+
+	// switch -c creates the branch, and merge fast-forwards main onto it.
+	requireRun(t, "switch", "-c", "feature")
+	writeFile(t, dir, "feature.txt", "feature\n")
+	requireRun(t, "add")
+	requireRun(t, "commit", "-m", "feature commit")
+	featureHead := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD"))
+	requireRun(t, "switch", "main")
+	requireRun(t, "merge", "feature")
+	if got := gittest.Head(t, dir); got != featureHead {
+		t.Fatalf("HEAD = %s, want the fast-forwarded %s", got, featureHead)
+	}
+	requireCleanInGit(t, dir)
+	gittest.Git(t, dir, "fsck", "--strict", "--no-dangling")
+}
+
 // TestLocalStatusReportsCleanWorktree pins the wording a user sees when there is
 // nothing to report: silence would look like a failure.
 func TestLocalStatusReportsCleanWorktree(t *testing.T) {

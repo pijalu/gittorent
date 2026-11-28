@@ -4,12 +4,11 @@
 package gitlocal
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/go-git/go-git/v6/plumbing"
-	"github.com/go-git/go-git/v6/plumbing/format/diff"
 	"github.com/go-git/go-git/v6/plumbing/object"
 )
 
@@ -22,7 +21,7 @@ const diffContext = 3
 // first parent of to — so Diff("", "HEAD") is "what the last commit changed" —
 // and an empty to is HEAD. A root commit diffs against nothing.
 //
-// The worktree is reported by Status, not here: this compares committed history.
+// The worktree and the index are reported by DiffWorktree and DiffStaged.
 func (r *Repo) Diff(from, to string) (string, error) {
 	fromTree, toTree, err := r.diffTrees(from, to)
 	if err != nil {
@@ -36,11 +35,42 @@ func (r *Repo) Diff(from, to string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("diff %s..%s in %s: %w", revName(from), revName(to), r.path, err)
 	}
-	var buf bytes.Buffer
-	if err := diff.NewUnifiedEncoder(&buf, diffContext).Encode(patch); err != nil {
-		return "", fmt.Errorf("encode diff in %s: %w", r.path, err)
+	return encodePatch(patch)
+}
+
+// Show returns one commit as `git show` prints it: the commit header, the message
+// indented, then the patch against the first parent.
+func (r *Repo) Show(rev string) (string, error) {
+	commit, err := r.commit(revName(rev))
+	if err != nil {
+		return "", err
 	}
-	return buf.String(), nil
+	patch, err := r.Diff("", revName(rev))
+	if err != nil {
+		return "", err
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "commit %s\nAuthor: %s <%s>\nDate:   %s\n\n",
+		commit.Hash, commit.Author.Name, commit.Author.Email,
+		commit.Committer.When.Format("2006-01-02 15:04:05 -0700"))
+	for _, line := range strings.Split(strings.TrimRight(commit.Message, "\n"), "\n") {
+		fmt.Fprintf(&out, "    %s\n", line)
+	}
+	out.WriteString("\n")
+	out.WriteString(patch)
+	return out.String(), nil
+}
+
+// headTree returns HEAD's tree, or nil when HEAD is unborn.
+func (r *Repo) headTree() (*object.Tree, error) {
+	ref, commit, err := r.Head()
+	if err != nil {
+		return nil, err
+	}
+	if ref == "" && commit == "" {
+		return nil, nil
+	}
+	return r.treeOf("HEAD")
 }
 
 // diffTrees resolves both sides of a Diff call to trees.

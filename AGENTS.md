@@ -24,11 +24,13 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
   readable through it. Every operation added to the backend needs a test in both directions
   (`git fsck --strict` clean outbound, `git rev-parse`/`git log` agreement inbound) in
   `internal/gitlocal/porcelain_test.go`, and any go-git compatibility gap that breaks a direction is
-  a defect to fix or gate, not a footnote. The current set — `init` (with `--branch`/`--bare`), `add`,
-  `status`, `commit`, `log`, `diff`, branch/checkout, tag, remote — is reachable as
-  `got init/add/status/commit/log/diff/branch/checkout/tag/remote` (`cmd/got/local.go`); the real
-  CLI surface is G13, and a round-trip `git clone` of a backend-built repository is part of the gate
-  (`internal/gitlocal/roundtrip_test.go`).
+  a defect to fix or gate, not a footnote. The current set — `init` (with `--branch`/`--bare`),
+  `add`, `status`, `commit` (with `--amend`), `log`, `diff` (worktree, `--cached`, revisions),
+  `show`, branch/`checkout`/`switch`, `merge` (fast-forward only), tag, remote, and `clone` of a
+  local path — is reachable as `got init/add/status/commit/log/diff/show/branch/checkout/switch/
+  tag/merge/remote` (`cmd/got/local.go`); the real CLI surface is G13, and a round-trip `git clone`
+  of a backend-built repository plus a published-and-cloned go-git-authored one
+  (`internal/gitlocal/roundtrip_test.go`, `internal/fetch/gogit_author_test.go`) are part of the gate.
 - **Never publish a live `.git` directory.** Only content-addressed chunk packs built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
 - **Immutability first.** Artifacts are immutable content-addressed chunk packs (one self-contained Git pack per torrent, named after the SHA-256 of its bytes) and the signed snapshot is published as its own immutable torrent; the only mutable thing is the pointer. Freshness is `sequence`, never timestamps.
 - **Reuse is a requirement, not an optimisation.** A chunk's name is its content address, so two repositories holding the same objects must derive the same torrent info-hash. Never let local state (pack layout, compression config, ordering) leak into published chunk bytes; a fork must seed the packs it shares with its upstream (plan.md §3.2d).
@@ -48,13 +50,16 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 
 ```
 cmd/got/                CLI (init, publish/serve/seed, clone, resolve, and the local Git
-                        vocabulary from G12: add/status/commit/log/diff/branch/checkout/tag/remote)
+                        vocabulary from G12: add/status/commit/log/diff/show/branch/checkout/
+                        switch/tag/merge/remote)
 cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
 internal/gitx/          canonical git exec wrappers (rev-parse, refs, pack-objects, index-pack,
                         fsck, upload-pack) — the bytes got publishes and verifies
-internal/gitlocal/      go-git backend for local repository operations (init with branch/bare
-                        control, HEAD, status, log, add/commit, diff, branch/checkout, tag,
-                        remote, identity); no pack, fsck or wire protocol
+internal/gitlocal/      go-git backend for local repository operations: discovery (worktree, bare,
+                        subdirectory) with SHA-256/alternates/shallow refusal, init with
+                        branch/bare control, status, log, add/commit (amend), diff (revisions,
+                        index, worktree), show, branch/checkout/switch, fast-forward merge, tag,
+                        remote, local clone, identity; no pack, fsck or wire protocol
 internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
 internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
 internal/chunk/         content-addressed chunk plan, pack bytes, publish-side verification

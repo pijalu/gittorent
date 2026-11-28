@@ -139,9 +139,11 @@ The everyday local Git vocabulary works in-process through
 
 ```sh
 got init --branch main --user "You <you@example.com>"   # create the repository (and the signing key)
-got add README.md && got commit -m "first commit"
-got log --oneline            got status            got diff HEAD~1 HEAD
-got branch topic             got checkout topic    got tag -m "release" v1
+got add README.md && got commit -m "first commit"      # --amend to replace the last one
+got log --oneline            got status            got diff
+got diff --cached            got show HEAD         got diff HEAD~1 HEAD
+got branch topic             got checkout topic    got switch -c next
+got merge topic              got tag -m "release" v1
 got remote add origin https://example.com/repo.git
 ```
 
@@ -149,8 +151,12 @@ The repository it writes is an ordinary one: canonical `git` opens it without re
 `git fsck --strict` stays clean — the interoperability requirement in
 [`docs/plan.md` §3.4](docs/plan.md). What still runs the reference implementation is exactly what
 `got` publishes or verifies: `pack-objects`, `index-pack`, `fsck --strict` and `upload-pack`.
-`diff` compares revisions (empty `FROM` means the first parent of `TO`); pending worktree changes
-are what `got status` reports.
+
+`diff` with no revision is the worktree, `--cached` is the index, and two revisions compare history.
+`merge` is fast-forward only and refuses a diverged branch with the reason — merge commits are out
+of scope (plan.md §6). A repository `got` cannot serve is refused by name: SHA-256 object format,
+shallow history, and alternates. Run from a subdirectory, every command applies to the repository
+that contains it, as canonical git does.
 
 ## Publish (short version)
 

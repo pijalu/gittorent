@@ -27,6 +27,8 @@ type CommitOptions struct {
 	All bool
 	// AllowEmpty records a commit even when it changes no tree entry.
 	AllowEmpty bool
+	// Amend replaces the commit HEAD points at instead of adding one.
+	Amend bool
 	// Author overrides the configured identity. When nil the repository config,
 	// then the GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL environment is used.
 	Author *Signature
@@ -87,9 +89,11 @@ func (r *Repo) Commit(message string, opts CommitOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	verb := commitVerb(opts.Amend)
 	hash, err := wt.Commit(strings.TrimSpace(message)+"\n", &git.CommitOptions{
 		All:               opts.All,
 		AllowEmptyCommits: opts.AllowEmpty,
+		Amend:             opts.Amend,
 		Author:            sig,
 		Committer:         sig,
 	})
@@ -97,9 +101,18 @@ func (r *Repo) Commit(message string, opts CommitOptions) (string, error) {
 		return "", fmt.Errorf("commit in %s: nothing staged to commit", r.path)
 	}
 	if err != nil {
-		return "", fmt.Errorf("commit in %s: %w", r.path, err)
+		return "", fmt.Errorf("%s in %s: %w", verb, r.path, err)
 	}
 	return hash.String(), nil
+}
+
+// commitVerb names the operation in errors, so an amend failure does not read as
+// a plain commit failure.
+func commitVerb(amend bool) string {
+	if amend {
+		return "amend commit"
+	}
+	return "commit"
 }
 
 // signature resolves the identity a commit or tag is attributed to: the explicit

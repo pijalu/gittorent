@@ -80,14 +80,6 @@ func CreateIfMissing(path string, opts InitOptions) (*Repo, error) {
 	return Init(path, opts)
 }
 
-// Open opens the repository at path, bare or with a worktree.
-func Open(path string) (*Repo, error) {
-	repo, err := git.PlainOpen(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	return &Repo{repo: repo, path: path}, nil
-}
 
 // Path returns the directory the repository was opened or created at.
 func (r *Repo) Path() string { return r.path }

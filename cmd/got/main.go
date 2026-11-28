@@ -73,7 +73,7 @@ func run(args []string) error {
 	switch command {
 	case "init":
 		return runInit(rest)
-	case "add", "status", "commit", "log", "diff", "branch", "checkout", "tag", "remote":
+	case "add", "status", "commit", "log", "diff", "show", "branch", "checkout", "switch", "tag", "merge", "remote":
 		return runLocal(command, rest)
 	case "publish":
 		return runSeedCommand(rest, publish.Publish)

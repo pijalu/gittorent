@@ -269,14 +269,23 @@ Consequences that are the point of the rule:
   here with its interop test as it lands; the go-git compatibility matrix is evidence, not a
   guarantee, so a feature is "supported" only once the test in this repo exercises it. Shipped in
   M15: `Init`, `CreateIfMissing`, `Open`, `Head`, `Status`, `Log`. Shipped in M16 — each with an
-  outbound *and* an inbound interop test in `internal/gitlocal/porcelain_test.go`, plus CLI
-  wiring (`cmd/got/local.go`) so the vocabulary is reachable: `Add`, `Commit`, `Diff`, `Branches`,
-  `CreateBranch`, `DeleteBranch`, `Checkout`, `CurrentBranch`, `Tags`, `CreateTag`, `DeleteTag`,
-  `Remotes`, `AddRemote`, `RemoveRemote`, `SetIdentity`, and `InitOptions{DefaultBranch, Bare}` (§4).
-  Two compatibility gaps are named rather than papered over: go-git creates a branch ref but no
-  `branch.<name>` config section, and `Diff` compares committed revisions only — the worktree is
-  reported by `Status`. Both are tested as they are, so an upgrade that changes either shows up
-  as a failing interop test instead of a surprise.
+  outbound *and* an inbound interop test in `internal/gitlocal/*_test.go`, plus CLI wiring
+  (`cmd/got/local.go`) so the vocabulary is reachable: `Add`, `Commit` (including `Amend`),
+  `Diff`/`DiffStaged`/`DiffWorktree`, `Show`, `Branches`, `CreateBranch`, `DeleteBranch`,
+  `Checkout`, `CurrentBranch`, `MergeFastForward`, `Tags`, `CreateTag`, `DeleteTag`, `Remotes`,
+  `AddRemote`, `RemoveRemote`, `Clone` (local paths), `SetIdentity`, and
+  `InitOptions{DefaultBranch, Bare}` (§4). The tests named: `porcelain_test.go` (staging, commits,
+  status, branches, checkout, tags, remotes, `.gitignore`), `diffworktree_test.go` (both uncommitted
+  diff modes, `show`, amend), `merge_clone_test.go` (fast-forward and non-fast-forward, local and
+  bare clone), `open_test.go` (subdirectory discovery, SHA-256/alternates/shallow refusal),
+  `roundtrip_test.go` (clone round trip), and `internal/fetch/gogit_author_test.go` (a
+  go-git-authored repository published and cloned through the canonical-git path).
+  Three compatibility gaps are named rather than papered over: go-git creates a branch ref but no
+  `branch.<name>` config section; a clone carries no identity of its own because go-git does not read
+  the global config, so `SetIdentity` is the documented next step; and `DiffWorktree`/`DiffStaged`
+  compare through an in-memory object store, leaving the user's repository without a single loose
+  object. All three are tested as they are, so an upgrade that changes one shows up as a failing
+  interop test instead of a surprise.
 
 ## 4. Milestones
 
@@ -300,7 +309,7 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M13 | Decentralised operation (G8) | serverless discovery per §9: a BEP-44 mutable item mapping `<repoID>` to the newest snapshot, BEP-5 peer discovery plus PEX, uTP, non-loopback peers, `got::<repoID>` as a remote URL, a `GOT_DHT` switch, honest offline and no-peer degradation | §9.10 criteria 1–4 green in `internal/dhtx`, 1/7/8 green in the `e2e` suite over a private in-process DHT relay; 5, 6 and the live probe of 9 open (§9.10 status) |
 | M14 | Swarm (G10) | announce/peer-acquisition/serving work above: every holder announces (`swarm.Announces`), peer sets merged per info-hash and capped (`swarm.Normalize`), waiting for peers instead of failing, hybrid serve-while-downloading peer (`torrentx.Peer`), `got seed` for caches | unit: merge/cap/reject, announce cadence + deregistration + failure tolerance, serve-while-downloading sampled while the peer is still incomplete, wait-for-peers, vanished peer, cache scan; e2e: `git clone got::<repoID>` completes with two seeders holding disjoint chunk sets, both asserted on their own per-torrent upload counters |
 | M15 | Client Git backend (G11) | `internal/gitlocal`: go-git owns local repository operations (init/open, HEAD, status, log, and the porcelain added later), `internal/gitx` keeps pack/index/fsck/upload-pack; dependency pinned and audited (§3.4) | unit: outbound interop (a go-git-written repository is `git fsck --strict` clean and agrees with `git rev-parse`/`git log`), inbound interop (a canonical-git repository read through go-git), bare-repository status; the boundary test fails `make check` if any other package imports go-git or if `internal/gitx` stops running real `git` |
-| M16 | Core local Git operations (G12) | `internal/gitlocal` grows the everyday vocabulary — `Init` with `DefaultBranch`/`Bare`, `Add`, `Commit`, `Diff`, branch create/delete/checkout, tag create/delete, remote add/remove, `SetIdentity` — and `cmd/got` exposes it as `got init/add/status/commit/log/diff/branch/checkout/tag/remote` for exercising it; `internal/gitx` still owns pack/index/fsck/upload-pack, so the published-torrent path is untouched | unit, both directions per operation: `git status --porcelain` agreement, `git rev-parse`/`git log` agreement, `git config`/`git remote -v` agreement, `git cat-file -t` for annotated vs lightweight tags, `git apply` reproducing the target tree hash from a `Diff` patch, `git fsck --strict` clean outbound, and a round-trip `git clone` of a backend-built repository that canonical git then commits into and go-git reads back; CLI test drives all ten commands against a real repository checked by canonical git |
+| M16 | Core local Git operations (G12) | `internal/gitlocal` grows the everyday vocabulary — `Init` with `DefaultBranch`/`Bare`, repository discovery with loud refusal of SHA-256/alternates/shallow, `Add`, `Commit` with `All`/`AllowEmpty`/`Amend`/`Author`, `Diff`/`DiffStaged`/`DiffWorktree`, `Show`, branch create/delete/checkout plus `MergeFastForward` for fast-forward-only merges, tag create/delete, remote add/remove, `Clone` of a local path — and `cmd/got` exposes it as `got init/add/status/commit/log/diff/show/branch/checkout/switch/tag/merge/remote` for exercising it; `internal/gitx` still owns pack/index/fsck/upload-pack, so the published-torrent path is untouched | unit, both directions per operation: `git status --porcelain` agreement (including `.gitignore`), `git rev-parse`/`git log` agreement, `git config`/`git remote -v` agreement, `git cat-file -t` for annotated vs lightweight tags, `git apply` reproducing the target tree hash from a revision patch and the index/worktree state from the uncommitted ones, `git rev-list --count` around `--amend`, `git merge-base --is-ancestor` for the fast-forward boundary, `git fsck --strict --no-dangling` clean outbound, a round-trip `git clone` of a backend-built repository that canonical git then commits into and go-git reads back, and a go-git-authored repository published and cloned through the canonical-git path (`internal/fetch/gogit_author_test.go`); CLI test drives the commands against a real repository checked by canonical git |
 
 MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` and runs in `make e2e` like everything else, against a private in-process DHT relay rather than the public network, so the suite is deterministic without being less real. §9 is normative for the product claim and is reached through M7 (done) and M13; nothing in §3.1 changed when it landed.
 

@@ -20,26 +20,33 @@ import (
 const localUsage = `  got add      [--repo PATH] [--] PATH...         stage changes (all of them by default)
   got status   [--repo PATH]                      report what differs from HEAD
   got commit   -m MESSAGE [--repo PATH] [-a]      record the staged tree
-               [--allow-empty] [--author "N <E>"]
+               [--amend] [--allow-empty] [--author "N <E>"]
   got log      [--repo PATH] [-n N] [--oneline]   print history, newest first
-  got diff     [--repo PATH] [FROM] [TO]          unified diff between two revisions
+  got diff     [--repo PATH] [--cached] [FROM TO] unstaged by default, staged with
+                                                  --cached, or between two revisions
+  got show     [--repo PATH] [REV]                print one commit and its patch
   got branch   [--repo PATH] [-d] [NAME]          list, create or delete a branch
-  got checkout [--repo PATH] [-b] [-f] NAME       switch the worktree and HEAD
+  got checkout [--repo PATH] [-b|-c] [-f] NAME    switch the worktree and HEAD
+  got switch   [--repo PATH] [-c] [-f] NAME       same, spelled the newer way
   got tag      [--repo PATH] [-m MESSAGE] [NAME]  list, create or delete a tag
+  got merge    [--repo PATH] REF                  fast-forward only; refuses to diverge
   got remote   [--repo PATH] [add NAME URL]       list, add or remove a remote
                [--repo PATH] [remove NAME]
 `
 
-// localCommand is one of the go-git-backed commands, dispatched in run.
+// localCommands are the go-git-backed commands, dispatched in run.
 var localCommands = map[string]func([]string) error{
 	"add":      runAdd,
 	"status":   runStatus,
 	"commit":   runCommit,
 	"log":      runLog,
 	"diff":     runDiff,
+	"show":     runShow,
 	"branch":   runBranch,
 	"checkout": runCheckout,
+	"switch":   runCheckout,
 	"tag":      runTag,
+	"merge":    runMerge,
 	"remote":   runRemote,
 }
 
@@ -111,6 +118,7 @@ func runCommit(args []string) error {
 	message := fs.String("m", "", "commit message")
 	all := fs.Bool("a", false, "stage tracked changes first")
 	allowEmpty := fs.Bool("allow-empty", false, "record a commit that changes nothing")
+	amend := fs.Bool("amend", false, "replace the commit HEAD points at")
 	author := fs.String("author", "", "identity to attribute the commit to, as \"Name <email>\"")
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err
@@ -123,7 +131,7 @@ func runCommit(args []string) error {
 	if err != nil {
 		return err
 	}
-	hash, err := repo.Commit(*message, gitlocal.CommitOptions{All: *all, AllowEmpty: *allowEmpty, Author: sig})
+	hash, err := repo.Commit(*message, gitlocal.CommitOptions{All: *all, AllowEmpty: *allowEmpty, Amend: *amend, Author: sig})
 	if err != nil {
 		return err
 	}
@@ -169,6 +177,8 @@ func printCommits(w io.Writer, commits []gitlocal.Commit, oneline bool) {
 func runDiff(args []string) error {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	var repoPath string
+	staged := fs.Bool("cached", false, "diff the index against HEAD, like git diff --cached")
+	fs.BoolVar(staged, "staged", false, "same as --cached")
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err
 	}
@@ -176,15 +186,68 @@ func runDiff(args []string) error {
 	if err != nil {
 		return err
 	}
-	revs := fs.Args()
-	for len(revs) < 2 {
-		revs = append(revs, "")
-	}
-	patch, err := repo.Diff(revs[0], revs[1])
+	patch, err := localPatch(repo, *staged, fs.Args())
 	if err != nil {
 		return err
 	}
 	fmt.Fprint(os.Stdout, patch)
+	return nil
+}
+
+// localPatch picks the diff a user asked for by argument count: no revision is the
+// worktree (or the index with --cached), one or two revisions are a revision diff.
+func localPatch(repo *gitlocal.Repo, staged bool, revs []string) (string, error) {
+	switch len(revs) {
+	case 0:
+		if staged {
+			return repo.DiffStaged()
+		}
+		return repo.DiffWorktree()
+	case 1:
+		return repo.Diff(revs[0], "")
+	case 2:
+		return repo.Diff(revs[0], revs[1])
+	default:
+		return "", fmt.Errorf("diff takes at most two revisions, got %d", len(revs))
+	}
+}
+
+func runShow(args []string) error {
+	fs := flag.NewFlagSet("show", flag.ContinueOnError)
+	var repoPath string
+	if err := localFlags(fs, args, &repoPath); err != nil {
+		return err
+	}
+	repo, err := openLocal(repoPath)
+	if err != nil {
+		return err
+	}
+	out, err := repo.Show(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(os.Stdout, out)
+	return nil
+}
+
+func runMerge(args []string) error {
+	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
+	var repoPath string
+	if err := localFlags(fs, args, &repoPath); err != nil {
+		return err
+	}
+	repo, err := openLocal(repoPath)
+	if err != nil {
+		return err
+	}
+	ref := fs.Arg(0)
+	if ref == "" {
+		return errors.New("merge needs the branch or commit to fast-forward to")
+	}
+	if err := repo.MergeFastForward(ref); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "fast-forwarded to %s\n", ref)
 	return nil
 }
 
@@ -225,6 +288,7 @@ func runCheckout(args []string) error {
 	fs := flag.NewFlagSet("checkout", flag.ContinueOnError)
 	var repoPath string
 	create := fs.Bool("b", false, "create the branch first")
+	fs.BoolVar(create, "c", false, "same as -b, the spelling `git switch` uses")
 	force := fs.Bool("f", false, "discard local changes")
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err
@@ -237,11 +301,34 @@ func runCheckout(args []string) error {
 	if target == "" {
 		return errors.New("checkout needs a branch or commit")
 	}
-	return repo.Checkout(gitlocal.CheckoutOptions{
-		Branch: target,
-		Create: *create,
-		Force:  *force,
-	})
+	return repo.Checkout(checkoutOptions(repo, target, *create, *force))
+}
+
+// checkoutOptions picks the one thing `git checkout` was asked for: a branch when
+// one by that name exists (or is being created), otherwise a revision, which is
+// how `got checkout <sha>` detaches HEAD. The engine takes a branch and a commit as
+// mutually exclusive, so exactly one is set here.
+func checkoutOptions(repo *gitlocal.Repo, target string, create, force bool) gitlocal.CheckoutOptions {
+	opts := gitlocal.CheckoutOptions{Branch: target, Create: create, Force: force}
+	if !create && !branchExists(repo, target) {
+		opts.Branch = ""
+		opts.Commit = target
+	}
+	return opts
+}
+
+// branchExists reports whether a local branch of that name exists.
+func branchExists(repo *gitlocal.Repo, name string) bool {
+	branches, err := repo.Branches()
+	if err != nil {
+		return false
+	}
+	for _, branch := range branches {
+		if branch.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func runTag(args []string) error {
