@@ -62,10 +62,10 @@ checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
 remote origin got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
 ```
 
-A pointer file, a magnet link and the bare repository name all work the same way when a pointer
-file can travel (same machine, CI, a shared disk). Note what a link promises: it pins **one
-publication**, so a clone made from it pulls that publication, not later ones — `got pull` says so
-and prints the command that follows the newest.
+A pointer file, a magnet link, a `.torrent` file and the bare repository name all work the same
+way when they can travel (same machine, CI, a shared disk, a chat attachment). Note what a link
+promises: it pins **one publication**, so a clone made from it pulls that publication, not later
+ones — `got pull` says so and prints the command that follows the newest.
 
 ```console
 $ got clone --pointer /tmp/got-share/pointer.json copy
@@ -113,9 +113,10 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
    only the chunks it added, and a peer holding only the upstream's chunks helps its clone.
 3. **Freshness is a number.** Each publication signs a snapshot with a `sequence`. Rollback and
    equal-sequence conflicts are refused — timestamps never decide anything.
-4. **Four ways to share, and one of them fits in a chat message.** A packed link (`gotp1:…`,
+4. **Five ways to share, and one of them fits in a chat message.** A packed link (`gotp1:…`,
    ~90 characters) carries the repository identity, the publication and a peer; a pointer file
-   (a path) and a magnet link (self-contained address of the signed snapshot) both work too, and a
+   (a path), a magnet link (self-contained address of the signed snapshot) and a `.torrent` file
+   (the conventional BitTorrent document, with your addresses in it) all work too, and a
    repository name is resolved through the DHT. All of them are hints: the signature decides what
    is accepted.
 5. **Git is optional.** `got` is an all-in-one client: `init`, `add`, `commit`, `log`, `diff`,
@@ -149,12 +150,13 @@ got v0.1.2
 | work as usual | `got add .` · `got commit -m "msg"` · `got status` · `got log --oneline` · `got diff` |
 | branch, merge, tag, remotes | `got branch topic` · `got checkout topic` · `got merge topic` · `got tag -m "release" v1` · `got remote add origin URL` |
 | publish a snapshot and seed it | `got publish --pointer pointer.json` |
+| hand the publication over as a file | `got publish --pointer pointer.json --torrent repo.torrent` |
 | re-seed the last publication | `got serve --pointer pointer.json` |
 | serve everything this cache holds | `got seed` |
 | share it with someone | send them the `share gotp1:…` line `got publish` prints |
-| clone from a packed link, a pointer, a magnet or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --id got1… dir` |
+| clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |
 | update a clone | `got pull` (in the clone) or `git pull` when git is installed |
-| check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` |
+| check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` · `got resolve --torrent repo.torrent` |
 | read the manual | `got help`, `got help commit` |
 
 Notes that save an afternoon: flags are Go-style, so it is `got commit -a -m "msg"`, never

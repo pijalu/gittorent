@@ -52,7 +52,7 @@ var helpTopics = map[string]helpEntry{
 	"publish": {
 		summary: "publish a snapshot of the repository and seed it",
 		usage: []string{
-			"got publish [--repo PATH] [--pointer PATH] [--listen ADDR]",
+			"got publish [--repo PATH] [--pointer PATH] [--listen ADDR] [--torrent PATH]",
 			"            [--bootstrap NODES] [--peer ADDRS] [--no-announce] [--offline]",
 		},
 		notes: []string{
@@ -68,6 +68,7 @@ var helpTopics = map[string]helpEntry{
 			`--repo PATH          path inside the repository to publish (default ".")`,
 			`--pointer PATH       pointer file location (default <git-dir>/got/pointer.json)`,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
+			`--torrent PATH       also write the publication as a .torrent file at this path`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
@@ -77,7 +78,7 @@ var helpTopics = map[string]helpEntry{
 	"serve": {
 		summary: "re-seed the last publication without publishing a new snapshot",
 		usage: []string{
-			"got serve [--repo PATH] [--pointer PATH] [--listen ADDR]",
+			"got serve [--repo PATH] [--pointer PATH] [--listen ADDR] [--torrent PATH]",
 			"          [--bootstrap NODES] [--peer ADDRS] [--no-announce] [--offline]",
 		},
 		notes: []string{
@@ -89,6 +90,7 @@ var helpTopics = map[string]helpEntry{
 			`--repo PATH          path inside the repository to serve (default ".")`,
 			`--pointer PATH       pointer file to re-seed (default <git-dir>/got/pointer.json)`,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
+			`--torrent PATH       also write the publication as a .torrent file at this path`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
@@ -114,11 +116,12 @@ var helpTopics = map[string]helpEntry{
 		},
 	},
 	"resolve": {
-		summary: "verify a pointer, magnet link, packed link or repository name and print the snapshot",
+		summary: "verify a pointer, magnet link, packed link, torrent file or repository name and print the snapshot",
 		usage: []string{
 			"got resolve --pointer PATH [--id REPOSITORY] [--peer ADDRS]",
 			"got resolve --magnet URI [--id REPOSITORY]",
 			"got resolve --packed gotp1:…",
+			"got resolve --torrent FILE.torrent",
 			"got resolve --id got1… [--timeout 2m]",
 		},
 		notes: []string{
@@ -132,6 +135,7 @@ var helpTopics = map[string]helpEntry{
 			`--pointer PATH       pointer file to resolve`,
 			`--magnet URI         magnet link to resolve`,
 			`--packed gotp1:…     packed link to resolve (about 90 characters)`,
+			`--torrent PATH       .torrent file to resolve`,
 			`--id got1…           expected repository ID, or the only locator (DHT)`,
 			`--timeout DURATION   bound on a magnet resolution (default 2m)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
@@ -145,6 +149,7 @@ var helpTopics = map[string]helpEntry{
 			"got clone --pointer PATH [--] DIRECTORY",
 			"got clone --magnet URI [--] DIRECTORY",
 			"got clone gotp1:… DIRECTORY",
+			"got clone --torrent FILE.torrent [--] DIRECTORY",
 			"got clone --id got1… DIRECTORY",
 			"got clone got1… DIRECTORY",
 		},
@@ -162,6 +167,7 @@ var helpTopics = map[string]helpEntry{
 			`--pointer PATH       pointer file to clone from`,
 			`--magnet URI         magnet link to clone from`,
 			`--packed gotp1:…     packed link to clone from (about 90 characters)`,
+			`--torrent PATH       .torrent file to clone from (recorded as its magnet link)`,
 			`--id got1…           repository ID to resolve through the DHT`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
@@ -172,7 +178,7 @@ var helpTopics = map[string]helpEntry{
 		summary: "update a clone to the newest published snapshot, without git",
 		usage: []string{
 			"got pull [--repo PATH]",
-			"got pull [--repo PATH] --pointer PATH | --magnet URI | --packed gotp1:… | --id got1…",
+			"got pull [--repo PATH] --pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…",
 		},
 		notes: []string{
 			"Fetches and verifies the newest snapshot of the origin this working copy was cloned from,",
@@ -191,6 +197,7 @@ var helpTopics = map[string]helpEntry{
 			`--pointer PATH       update from this pointer file instead of the origin`,
 			`--magnet URI         update from this magnet link`,
 			`--packed gotp1:…     update from this packed link`,
+			`--torrent PATH       update from this .torrent file`,
 			`--id got1…           update from this repository ID, resolved through the DHT`,
 			`--timeout DURATION   bound on discovery and transfer (default 5m)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,

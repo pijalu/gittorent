@@ -25,10 +25,7 @@ import (
 // and with none the clone's own origin is used, which is the common case.
 type pullFlags struct {
 	repo      string
-	pointer   string
-	magnet    string
-	packed    string
-	repoID    string
+	loc       locators
 	timeout   time.Duration
 	discovery dhtFlags
 }
@@ -43,10 +40,7 @@ func runPull(args []string) error {
 	fs := newFlagSet("pull")
 	var opts pullFlags
 	fs.StringVar(&opts.repo, "repo", ".", "path inside the working copy to update")
-	fs.StringVar(&opts.pointer, "pointer", "", "pointer file to update from (default: the origin URL)")
-	fs.StringVar(&opts.magnet, "magnet", "", "magnet link to update from")
-	fs.StringVar(&opts.packed, "packed", "", "packed link (gotp1:…) to update from")
-	fs.StringVar(&opts.repoID, "id", "", "repository id to resolve through the DHT")
+	opts.loc.register(fs)
 	fs.DurationVar(&opts.timeout, "timeout", 0, "bound on discovery and transfer (default 5m)")
 	opts.discovery.register(fs, false)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
@@ -146,8 +140,8 @@ func reportPinnedOrigin(applied applyResult, locator string, snap *snapshot.Snap
 // otherwise the origin URL the clone recorded, which is why `got pull` needs no
 // arguments in a clone got created.
 func pullLocator(repo *gitlocal.Repo, opts *pullFlags) (string, error) {
-	if opts.pointer != "" || opts.magnet != "" || opts.packed != "" || opts.repoID != "" {
-		return locationFor(opts.pointer, opts.magnet, opts.packed, opts.repoID)
+	if opts.loc.count() > 0 {
+		return opts.loc.location()
 	}
 	remotes, err := repo.Remotes()
 	if err != nil {
@@ -160,7 +154,7 @@ func pullLocator(repo *gitlocal.Repo, opts *pullFlags) (string, error) {
 		return remote.URLs[0], nil
 	}
 	return "", errors.New("this working copy has no origin to update from: " +
-		"give --pointer, --magnet, --packed or --id, or `got remote add origin got::<locator>`")
+		"give --pointer, --magnet, --packed, --torrent or --id, or `got remote add origin got::<locator>`")
 }
 
 // reportPull prints what moved, in the same key-value shape the other got commands

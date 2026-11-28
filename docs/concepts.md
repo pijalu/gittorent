@@ -56,18 +56,19 @@ both valid packs but produce different chunk names, so a publication's chunks de
 that built it. That is safe — the snapshot signs the digests it produced — but a fork seeds its
 upstream's chunks only when it publishes with the same engine.
 
-## Locators: packed link, pointer, magnet, name
+## Locators: packed link, pointer, magnet, torrent file, name
 
 | locator | what it is | why you would use it |
 | --- | --- | --- |
 | **packed link** | `gotp1:…`, ~90 characters: repository key, sequence, snapshot info-hash, peers | sharing in a chat message; it survives a paste unedited |
 | **pointer file** | a small JSON file naming the newest snapshot and the peers serving it | local convenience, CI, a hand-off that is not public |
 | **magnet link** | `magnet:?xt=urn:btih:…` — the info-hash of the signed snapshot torrent, plus `x.pe` peer hints | self-contained sharing; nothing mutable is transmitted |
+| **torrent file** | `…torrent` — the standard BitTorrent document for the snapshot torrent, with the publisher's addresses under `nodes` | a file can travel where a message cannot: an attachment, a USB stick, a download directory, a script |
 | **repository name** | `got1…`, resolved through a signed BEP-44 DHT item | discovery with no link at all |
 
-All four are **hints, never trust roots**. A locator decides *where* bytes are; the signature and
-the signed digests decide *what* they are. A hostile pointer, magnet or packed link can therefore
-only make a client fetch bytes that fail verification.
+All five are **hints, never trust roots**. A locator decides *where* bytes are; the signature and
+the signed digests decide *what* they are. A hostile pointer, magnet, torrent file or packed link
+can therefore only make a client fetch bytes that fail verification.
 
 ### What a shareable link is made of
 
@@ -83,6 +84,7 @@ and base64url-encoded:
 | the same JSON with the local paths stripped, gzipped | 326 characters |
 | magnet link | 168 characters |
 | **packed link** | **89 characters** |
+| `.torrent` file for the same snapshot | 189 bytes |
 
 Compressing the JSON is the worst of the options: the document is small, so gzip's header, the
 redundant JSON keys and base64's 33% expansion cost more than the repetition they remove. And a
@@ -95,6 +97,16 @@ A packed link expands to a magnet link internally, so a consumer runs the magnet
 verification pipeline, not two. Its sequence is pinned in the snapshot torrent's name
 (`<repoID>.<sequence>.snapshot.json`), which is why a packed link refuses a different publication
 while a bare repository name follows the newest one.
+
+A `.torrent` file is the same publication in BitTorrent's own document format. Its info dict is
+copied byte for byte from the snapshot torrent, so the info-hash it carries is the one the magnet
+and packed links carry; got adds a `nodes` list (BEP 5) holding the publisher's dialable
+addresses, which is what makes the file work on its own. It is about 189 bytes — heavier than a
+packed link, but a file can be attached, copied to a USB stick or fetched by a script where a chat
+message cannot. Because the document carries the info dict, a consumer holding it needs no BEP-9
+metadata exchange: the first request can already be for the snapshot's pieces. Cloning from a file
+records the **magnet link** it names as the origin, not the path, because a path stops working on
+the next machine.
 
 Magnet v1 is strict on purpose: `xt` must be exactly one `urn:btih` hash (40 hex or 32 base32),
 `x.pe` must be at least one address another machine can dial, and tracker/webseed/discovery

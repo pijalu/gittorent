@@ -490,7 +490,45 @@ The longer forms still work, and `got publish` prints them for callers that need
   name and length (cross-checks only); `x.pe` is the publisher's address.
 - **pointer file** — a local path, which is what you want for CI, a shared disk or the same
   machine.
+- **torrent file** (`--torrent repo.torrent`) — the same snapshot torrent as a BitTorrent
+  document, which is what you want when a file travels better than a message: an attachment in a
+  ticket, a download directory, a USB stick, a script that moves files around. It is about 190
+  bytes and carries the publisher's addresses under `nodes` (BEP 5), so a receiver needs no
+  discovery. The info-hash inside is the one the magnet link carries, so the two describe the same
+  bytes.
 - **repository name** (`got1…`) — resolved through the DHT, always to the newest publication.
+
+A torrent file is handed over the same way a link is. Publish with `--torrent`, send the file,
+and the receiver clones from it — no editing, and the origin it records is the link, not the path:
+
+```console
+$ got publish --pointer /tmp/got-torrent/pointer.json --torrent /tmp/got-torrent/repo.torrent
+share gotp1:AVlgypSuIyYPwbXg8AIRl5DY2LmLuKXNNOLUC8ZqWZyYAajoiIzMpMT2EEqfd2UO7U0E1yvEAQTAqACJwBQ
+repository got1lfqmvffoemta7qnv4dyaeemxsdmnromlxcs42nhc2qf4m2sztsma
+sequence 1
+chunks 1 (new 1, already staged 0)
+infohash a8e8888ccca4c4f6104a9f77650eed4d04d72bc4
+magnet magnet:?xt=urn:btih:a8e8888ccca4c4f6104a9f77650eed4d04d72bc4&dn=got1lfq…sma.1.snapshot.json&xl=801&x.pe=192.168.0.137:49172
+pointer /tmp/got-torrent/pointer.json
+seeders [192.168.0.137:49172]
+torrent /tmp/got-torrent/repo.torrent
+serving; press ctrl-c to stop
+```
+
+```console
+$ got clone --torrent /tmp/got-torrent/repo.torrent copy
+Cloning into 'copy'...
+```
+
+```console
+$ git -C copy config --get remote.origin.url
+got::magnet:?xt=urn:btih:a8e8888ccca4c4f6104a9f77650eed4d04d72bc4&dn=got1lfq…sma.1.snapshot.json&xl=801&x.pe=192.168.0.137:49172
+```
+
+The file works as the first argument too (`got clone repo.torrent copy`), and `got pull --torrent`
+updates an existing clone from a newer file. A document with an empty `nodes` list names the
+snapshot but no machine to ask, so add the address you can reach with `--peer ADDR`: got has no
+tracker and no webseed, by design.
 
 ### Why a link is not a trust root
 
@@ -528,6 +566,7 @@ got: invalid magnet link: x.pe "0.0.0.0:6882": peer address "0.0.0.0:6882" is no
 | the shortest thing that works in a chat message | the `share gotp1:…` line |
 | a link a BitTorrent-minded reader will recognise | the `magnet:` line |
 | a file, for a script or a machine you control | the pointer file |
+| a file that any BitTorrent-minded tool recognises | the `.torrent` file `--torrent` writes |
 | "just the name" that always follows your latest publication | the `repository got1…` line, resolved through the DHT |
 
 ### What does not work yet, and why

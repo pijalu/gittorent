@@ -54,6 +54,7 @@ type harness struct {
 	repoDir string
 	cache   string
 	pointer string
+	torrent string
 	pubKey  string
 	result  *publish.Result
 }
@@ -67,6 +68,7 @@ func newHarness(t *testing.T) *harness {
 		repoDir: filepath.Join(root, "source"),
 		cache:   filepath.Join(root, "cache"),
 		pointer: filepath.Join(root, "pointer.json"),
+		torrent: filepath.Join(root, "publication.torrent"),
 	}
 	gittest.InitWorktree(t, h.repoDir, "main")
 	gitDir := strings.TrimSpace(gittest.Git(t, h.repoDir, "rev-parse", "--absolute-git-dir"))
@@ -86,6 +88,7 @@ func (h *harness) publish() *publish.Result {
 	result, err := publish.Publish(ctx, publish.Options{
 		RepoPath:    h.repoDir,
 		PointerPath: h.pointer,
+		TorrentPath: h.torrent,
 		Now:         func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {

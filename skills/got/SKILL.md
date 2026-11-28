@@ -23,8 +23,9 @@ the signed refs map.
 Two hard limits, always worth stating before you start:
 
 - **Read-only.** There is no push. `got` distributes published snapshots; it is not a forge.
-- **Public.** Torrents expose peer addresses and have no access control. Loopback peer
-  addresses only in this build, so a publication is consumable on the publishing machine.
+- **Public.** Torrents expose peer addresses and have no access control. Peer hints are
+  dialable addresses (LAN, WAN or DNS name), so a publication is reachable wherever the
+  announced address is reachable.
 
 ## 1. Confirm what you have
 
@@ -47,12 +48,13 @@ Keep the cache explicit in anything you script: `export GOT_CACHE=/tmp/got-cache
 | --- | --- |
 | create a repository + signing key | `got init --user "Name <email>"` (`--branch`, `--bare`) |
 | local Git, no `git` needed | `got add .` · `got commit -m "msg"` (also `-a`, `--amend`) · `got status` · `got log --oneline` · `got diff [--cached] [FROM TO]` · `got show REV` · `got branch` · `got checkout` · `got switch -c NAME` · `got merge NAME` (fast-forward only) · `got tag -m "msg" NAME` · `got remote add origin URL` |
-| publish + seed | `got publish --repo PATH --pointer P.json` |
+| publish + seed | `got publish --repo PATH --pointer P.json` (`--torrent OUT.torrent` also writes the publication as a torrent file) |
 | re-seed the last publication | `got serve --repo PATH --pointer P.json` |
 | serve everything in a cache | `got seed --cache DIR` |
-| clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --id got1… DIR` |
+| clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --torrent REPO.torrent DIR` · `got clone --id got1… DIR` |
+| hand a repository over as a file | `got publish --torrent repo.torrent` then send `repo.torrent`; a clone records the magnet link inside it as the origin |
 | hand a repository to a human | print the `share gotp1:…` line (`got publish`/`got serve` print it); it is ~90 characters and pastes into a chat unedited |
-| inspect what a consumer would trust | `got resolve --pointer P.json` · `got resolve --packed gotp1:…` · `got resolve --id got1…` |
+| inspect what a consumer would trust | `got resolve --pointer P.json` · `got resolve --packed gotp1:…` · `got resolve --torrent REPO.torrent` · `got resolve --id got1…` |
 
 Discovery flags on `publish`/`serve`/`seed`/`resolve`/`clone`: `--offline` (no network
 discovery), `--no-announce` (seed silently), `--bootstrap NODES` (private DHT),

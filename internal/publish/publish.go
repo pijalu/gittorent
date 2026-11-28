@@ -52,6 +52,10 @@ type Options struct {
 	// ListenAddr is the torrent listen address (default every interface, random port);
 	// an explicit non-wildcard host is what the publication announces verbatim.
 	ListenAddr string
+	// TorrentPath, when set, is where a copy of the publication is written as a
+	// `.torrent` file: the snapshot torrent with the publisher's addresses added, so
+	// the publication can be handed over as a document instead of a link.
+	TorrentPath string
 	// Now supplies the publication timestamp; tests pin it.
 	Now func() time.Time
 }
@@ -70,6 +74,7 @@ type Result struct {
 	SnapshotArtifact artifact.Descriptor
 	Magnet           string
 	Packed           string
+	TorrentPath      string
 	PointerPath      string
 	Seeder           *torrentx.Seeder
 }
@@ -149,6 +154,10 @@ func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts O
 	if err != nil {
 		return nil, err
 	}
+	torrentFile, err := writeTorrent(opts.TorrentPath, previous.snapshot, seeder.Addrs())
+	if err != nil {
+		return nil, err
+	}
 	record := previous.record
 	return &Result{
 		Repository:       key.ID(),
@@ -162,6 +171,7 @@ func resumeResult(previous *previousPublication, seeder *torrentx.Seeder, opts O
 		SnapshotArtifact: previous.snapshot,
 		Magnet:           link,
 		Packed:           short,
+		TorrentPath:      torrentFile,
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
 	}, nil
@@ -305,6 +315,10 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 	if err != nil {
 		return nil, err
 	}
+	torrentFile, err := writeTorrent(opts.TorrentPath, snapDesc, seeder.Addrs())
+	if err != nil {
+		return nil, err
+	}
 	return &Result{
 		Repository:       key.ID(),
 		Sequence:         snap.Sequence,
@@ -315,6 +329,7 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 		SnapshotArtifact: snapDesc,
 		Magnet:           link,
 		Packed:           short,
+		TorrentPath:      torrentFile,
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
 	}, nil

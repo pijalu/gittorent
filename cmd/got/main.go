@@ -33,24 +33,26 @@ Usage:
   got init    [--repo PATH] [--branch NAME] [--bare] create a repository here if needed
               [--user "Name <email>"]              and the repository signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
-              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
+              [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
-              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
+              [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
   got seed    [--cache DIR]                       serve and announce everything
               [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
                                                   the cache holds (you become a peer)
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
   got resolve --packed gotp1:…                    same, from a short shareable link
+  got resolve --torrent FILE.torrent              same, from a .torrent file
   got resolve --id got1…                          same, resolving a repository name only
   got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
   got clone   gotp1:… DIRECTORY                   same, from a short link (paste-friendly)
+  got clone   --torrent FILE.torrent DIRECTORY    same, from a .torrent file
   got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
   got clone   got1… DIRECTORY                     same, with the name as the first argument
   got pull    [--repo PATH]                       update a clone to the newest snapshot
-  got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --id got1…]
+  got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
   got version                                     print the build version
 
@@ -65,8 +67,9 @@ A normal Git workflow needs nothing but this binary:
   got init --user "You <you@example.com>"
   got add . && got commit -m "first commit"
   got branch topic && got checkout topic && got log --oneline && got diff
-  got tag -m "release" v1 && got publish --pointer /tmp/pointer.json
+  got tag -m "release" v1 && got publish --pointer /tmp/pointer.json --torrent /tmp/repo.torrent
   got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
+  got clone --torrent /tmp/repo.torrent ./other-copy  # or the .torrent file itself
 `
 
 func main() {
@@ -140,6 +143,7 @@ type seedFlags struct {
 	repo    string
 	pointer string
 	listen  string
+	torrent string
 	dht     dhtFlags
 }
 
@@ -148,6 +152,7 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 	fs.StringVar(&f.repo, "repo", ".", "path inside the repository to publish")
 	fs.StringVar(&f.pointer, "pointer", "", "pointer file location (default <git-dir>/got/pointer.json)")
 	fs.StringVar(&f.listen, "listen", ":0", "torrent listen address (empty host accepts every interface)")
+	fs.StringVar(&f.torrent, "torrent", "", "also write the publication as a .torrent file at this path")
 	f.dht.register(fs, true)
 	if err := fs.Parse(args); err != nil {
 		return f, err
@@ -222,6 +227,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		RepoPath:    flags.repo,
 		PointerPath: flags.pointer,
 		ListenAddr:  flags.listen,
+		TorrentPath: flags.torrent,
 	})
 	if err != nil {
 		return err
@@ -239,6 +245,9 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		result.Packed, result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(),
 		result.ReusedChunks, result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
 		result.Seeder.Addrs())
+	if result.TorrentPath != "" {
+		fmt.Printf("torrent %s\n", result.TorrentPath)
+	}
 	fmt.Println("serving; press ctrl-c to stop")
 	fmt.Println("to let someone else clone this repository, send them the line above starting with \"share\"")
 	watchUploads(ctx, []uploads{result.Seeder})
@@ -248,22 +257,20 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 
 func runResolve(args []string) error {
 	fs := newFlagSet("resolve")
-	pointerPath := fs.String("pointer", "", "pointer file to resolve")
-	magnetURI := fs.String("magnet", "", "magnet link to resolve")
-	packedURI := fs.String("packed", "", "packed link (gotp1:…) to resolve")
-	repository := fs.String("id", "", "expected repository id")
+	var loc locators
+	loc.register(fs)
 	timeout := fs.Duration("timeout", 0, "bound on a magnet resolution (default 2m)")
 	var flags dhtFlags
 	flags.register(fs, false)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	source, err := resolverFor(*pointerPath, *magnetURI, *packedURI, *repository, &flags, *timeout)
+	source, err := resolverFor(loc, &flags, *timeout)
 	if err != nil {
 		return err
 	}
 	defer fetch.CloseSource(source)
-	resolved, err := fetch.Resolve(context.Background(), source, *repository)
+	resolved, err := fetch.Resolve(context.Background(), source, loc.repoID)
 	if err != nil {
 		return err
 	}
@@ -281,16 +288,14 @@ func runResolve(args []string) error {
 
 func runClone(args []string) error {
 	fs := newFlagSet("clone")
-	pointerPath := fs.String("pointer", "", "pointer file to clone from")
-	magnetURI := fs.String("magnet", "", "magnet link to clone from")
-	packedURI := fs.String("packed", "", "packed link (gotp1:…) to clone from")
-	repoID := fs.String("id", "", "repository id to resolve through the DHT")
+	var loc locators
+	loc.register(fs)
 	var flags dhtFlags
 	flags.register(fs, false)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
 		return err
 	}
-	location, target, err := cloneLocation(*pointerPath, *magnetURI, *packedURI, *repoID, fs.Args())
+	location, target, err := cloneLocation(loc, fs.Args())
 	if err != nil {
 		return err
 	}

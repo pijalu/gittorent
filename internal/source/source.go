@@ -3,13 +3,14 @@
 
 // Package source turns a locator into the resolver that fetch consumes.
 //
-// Three locator forms exist and each one only says where the bytes are: a pointer
+// Four locator forms exist and each one only says where the bytes are: a pointer
 // file (a local path or file: URL), a magnet link (the info-hash of the signed
-// snapshot torrent plus peer hints), a packed link (the same four facts in about
-// 90 characters) and a bare repository ID (`got1…`), which is resolved through the
-// DHT. None of them is a trust root — the snapshot signature
-// and the signed digests decide what is accepted — so this package is deliberately
-// small: it maps a string to a resolver and never inspects content.
+// snapshot torrent plus peer hints), a packed link (the same facts in about 90
+// characters), a `.torrent` file (the conventional BitTorrent document, carrying the
+// same info-hash and the publisher's addresses) and a bare repository ID (`got1…`),
+// which is resolved through the DHT. None of them is a trust root — the snapshot
+// signature and the signed digests decide what is accepted — so this package is
+// deliberately small: it maps a string to a resolver and never inspects content.
 //
 // It is shared by the remote helper (which receives `got::…` URLs from Git) and by
 // the CLI (which resolves the same forms and, for `got pull`, the origin URL a
@@ -27,6 +28,7 @@ import (
 	"github.com/pijalu/gittorent/internal/packed"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/gittorent/internal/torrentfile"
 )
 
 // Prefix marks a got locator inside a Git remote URL. `got clone` writes it so a
@@ -43,11 +45,14 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 	target := strings.TrimPrefix(url, Prefix)
 	switch {
 	case target == "":
-		return nil, fmt.Errorf("locator is empty: give a pointer path, a magnet link or a repository id")
+		return nil, fmt.Errorf("locator is empty: give a pointer path, a magnet link, " +
+			"a packed link, a torrent file or a repository id")
 	case strings.HasPrefix(target, magnet.Scheme):
 		return magnet.NewSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, packed.Prefix):
 		return packed.NewSource(target, cacheRoot, timeout)
+	case strings.HasSuffix(target, torrentfile.Suffix):
+		return torrentfile.NewSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, "got1"):
 		return DHT(target, cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, "file:"):
@@ -56,7 +61,7 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 		// A pointer feed over HTTP would be a server in the path, which this
 		// protocol does not have; say so instead of dialling it.
 		return nil, fmt.Errorf("locator %q is a web URL: got has no pointer feed over HTTP, "+
-			"use a pointer file, a magnet link or a repository id", url)
+			"use a pointer file, a magnet link, a torrent file or a repository id", url)
 	default:
 		return pointer.FileResolver{Path: target}, nil
 	}

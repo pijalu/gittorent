@@ -6,10 +6,12 @@ package main
 // This file owns the locator vocabulary of the CLI: how a flag or a positional
 // argument becomes the single `got::` payload, and how that payload becomes a
 // resolver. Every command that fetches goes through it, so `got clone gotp1:…`,
-// `got clone --pointer P.json` and `got pull` cannot drift apart.
+// `got clone --pointer P.json`, `got clone --torrent out.torrent` and `got pull`
+// cannot drift apart.
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -20,84 +22,120 @@ import (
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/packed"
 	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/torrentfile"
 )
 
-// cloneLocation turns the location flags into the single "got::" payload: an
-// absolute pointer path, a magnet URI that carries everything else, a packed link,
-// or a repository ID that only the DHT can turn into bytes.
-func cloneLocation(pointerPath, magnetURI, packedURI, repoID string, rest []string) (location, target string, err error) {
-	pointerPath, magnetURI, packedURI, repoID, rest = positionalLocator(pointerPath, magnetURI, packedURI, repoID, rest)
-	if len(rest) == 0 || rest[0] == "" {
-		return "", "", errors.New("clone requires a target directory")
-	}
-	location, err = locationFor(pointerPath, magnetURI, packedURI, repoID)
-	return location, rest[0], err
+// locators holds the locator flags every fetching command shares: exactly one of a
+// pointer file, a magnet link, a packed link, a `.torrent` file or a repository ID.
+// Keeping the set in one struct is what makes "exactly one locator" mean the same
+// thing everywhere, and what lets a command offer all five with one call.
+type locators struct {
+	pointer string
+	magnet  string
+	packed  string
+	torrent string
+	repoID  string
 }
 
-// positionalLocator lifts a leading locator argument into the matching slot, which
-// is what makes `got clone <locator> DIR` work: a pasted magnet link, a packed link
-// or a repository ID all mean the same thing whether they arrive as a flag or as the
-// first argument.
-func positionalLocator(pointerPath, magnetURI, packedURI, repoID string, rest []string) (
-	string, string, string, string, []string,
-) {
-	if pointerPath != "" || magnetURI != "" || packedURI != "" || repoID != "" || len(rest) == 0 {
-		return pointerPath, magnetURI, packedURI, repoID, rest
-	}
-	first := rest[0]
-	switch {
-	case strings.HasPrefix(first, packed.Prefix):
-		return pointerPath, magnetURI, first, repoID, rest[1:]
-	case strings.HasPrefix(first, magnet.Scheme):
-		return pointerPath, first, packedURI, repoID, rest[1:]
-	case strings.HasPrefix(first, "got1"):
-		return pointerPath, magnetURI, packedURI, first, rest[1:]
-	}
-	return pointerPath, magnetURI, packedURI, repoID, rest
+// register adds the five locator flags to a command's flag set.
+func (l *locators) register(fs *flag.FlagSet) {
+	fs.StringVar(&l.pointer, "pointer", "", "pointer file to read")
+	fs.StringVar(&l.magnet, "magnet", "", "magnet link (magnet:?xt=urn:btih:…)")
+	fs.StringVar(&l.packed, "packed", "", "packed link (gotp1:…)")
+	fs.StringVar(&l.torrent, "torrent", "", "torrent file (.torrent) naming the publication")
+	fs.StringVar(&l.repoID, "id", "", "repository id (got1…) to resolve through the DHT")
 }
 
-// locationFor turns exactly one locator flag into the "got::" payload.
-func locationFor(pointerPath, magnetURI, packedURI, repoID string) (string, error) {
-	switch {
-	case countNonEmpty(repoID, pointerPath, magnetURI, packedURI) != 1:
-		return "", errors.New("give exactly one of --id, --pointer, --magnet or --packed")
-	case repoID != "":
-		if _, err := identity.ParseRepoID(repoID); err != nil {
-			return "", err
-		}
-		return repoID, nil
-	case packedURI != "":
-		// Re-render the parsed link, so a re-shared link is canonical whatever
-		// whitespace or padding it arrived with.
-		link, err := packed.Parse(packedURI)
-		if err != nil {
-			return "", err
-		}
-		return link.String()
-	case magnetURI != "":
-		uri := bareMagnet(magnetURI)
-		if _, err := magnet.Parse(uri); err != nil {
-			return "", err
-		}
-		return uri, nil
-	default:
-		abs, err := filepath.Abs(pointerPath)
-		if err != nil {
-			return "", fmt.Errorf("resolve pointer path: %w", err)
-		}
-		return abs, nil
-	}
-}
-
-// countNonEmpty counts the locators a caller supplied.
-func countNonEmpty(values ...string) int {
+// count reports how many locators the caller supplied.
+func (l locators) count() int {
 	count := 0
-	for _, value := range values {
+	for _, value := range []string{l.pointer, l.magnet, l.packed, l.torrent, l.repoID} {
 		if value != "" {
 			count++
 		}
 	}
 	return count
+}
+
+// lifted moves a leading positional locator into its slot, which is what makes
+// `got clone <paste> DIR` work: a pasted magnet link, packed link, torrent file or
+// repository ID all mean the same thing whether they arrive as a flag or as the
+// first argument. An explicit flag wins, because that is what the user typed last.
+func (l locators) lifted(rest []string) (locators, []string) {
+	if l.count() > 0 || len(rest) == 0 {
+		return l, rest
+	}
+	first := rest[0]
+	switch {
+	case strings.HasPrefix(first, packed.Prefix):
+		l.packed = first
+	case strings.HasPrefix(first, magnet.Scheme):
+		l.magnet = first
+	case strings.HasPrefix(first, "got1"):
+		l.repoID = first
+	case strings.HasSuffix(first, torrentfile.Suffix):
+		l.torrent = first
+	default:
+		return l, rest
+	}
+	return l, rest[1:]
+}
+
+// location turns the one locator into the `got::` payload.
+func (l locators) location() (string, error) {
+	switch {
+	case l.count() != 1:
+		return "", errors.New("give exactly one of --pointer, --magnet, --packed, --torrent or --id")
+	case l.repoID != "":
+		if _, err := identity.ParseRepoID(l.repoID); err != nil {
+			return "", err
+		}
+		return l.repoID, nil
+	case l.packed != "":
+		// Re-render the parsed link, so a re-shared link is canonical whatever
+		// whitespace or padding it arrived with.
+		link, err := packed.Parse(l.packed)
+		if err != nil {
+			return "", err
+		}
+		return link.String()
+	case l.magnet != "":
+		uri := bareMagnet(l.magnet)
+		if _, err := magnet.Parse(uri); err != nil {
+			return "", err
+		}
+		return uri, nil
+	case l.torrent != "":
+		return torrentLocation(l.torrent)
+	default:
+		return pointerLocation(l.pointer)
+	}
+}
+
+// torrentLocation reads a `.torrent` document and returns the magnet link it names.
+// The file's path is deliberately not the origin: a clone that recorded a path would
+// break as soon as the file moved or the clone did, while the link carries the
+// info-hash and the document's peer hints and keeps working.
+func torrentLocation(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve torrent path: %w", err)
+	}
+	file, err := torrentfile.Read(abs)
+	if err != nil {
+		return "", err
+	}
+	return file.Magnet()
+}
+
+// pointerLocation absolutises a pointer path, because a clone records it and the
+// record must not depend on the directory the command happened to run in.
+func pointerLocation(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve pointer path: %w", err)
+	}
+	return abs, nil
 }
 
 // bareMagnet accepts a magnet link with or without the "got::" remote prefix, so
@@ -106,10 +144,21 @@ func bareMagnet(uri string) string {
 	return strings.TrimPrefix(uri, "got::")
 }
 
-// resolverFor builds the resolver the location flags name, so `got resolve`
-// accepts the same locator forms as `got clone`.
-func resolverFor(pointerPath, magnetURI, packedURI, repoID string, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
-	location, err := locationFor(pointerPath, magnetURI, packedURI, repoID)
+// cloneLocation turns the locator flags into the single "got::" payload plus the
+// target directory `got clone` creates.
+func cloneLocation(loc locators, rest []string) (location, target string, err error) {
+	loc, rest = loc.lifted(rest)
+	if len(rest) == 0 || rest[0] == "" {
+		return "", "", errors.New("clone requires a target directory")
+	}
+	location, err = loc.location()
+	return location, rest[0], err
+}
+
+// resolverFor builds the resolver the locator flags name, so `got resolve` accepts
+// the same locator forms as `got clone`.
+func resolverFor(loc locators, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
+	location, err := loc.location()
 	if err != nil {
 		return nil, err
 	}
@@ -121,23 +170,32 @@ func resolverFor(pointerPath, magnetURI, packedURI, repoID string, flags *dhtFla
 // arrived as a flag, as a positional argument, or as a `got::` remote URL.
 func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
 	switch {
-	case strings.HasPrefix(location, magnet.Scheme):
-		cacheRoot, err := fetch.DefaultCacheRoot()
-		if err != nil {
-			return nil, err
-		}
-		return magnet.NewSource(location, cacheRoot, timeout)
 	case strings.HasPrefix(location, packed.Prefix):
 		cacheRoot, err := fetch.DefaultCacheRoot()
 		if err != nil {
 			return nil, err
 		}
 		return packed.NewSource(location, cacheRoot, timeout)
+	case strings.HasPrefix(location, magnet.Scheme):
+		cacheRoot, err := fetch.DefaultCacheRoot()
+		if err != nil {
+			return nil, err
+		}
+		return magnet.NewSource(location, cacheRoot, timeout)
+	case strings.HasSuffix(location, torrentfile.Suffix):
+		// A clone records the link a torrent file names, but a caller may still hand
+		// the file itself to a command or to an origin URL, so the file path resolves
+		// too — with the file's own metainfo, and therefore no metadata exchange.
+		cacheRoot, err := fetch.DefaultCacheRoot()
+		if err != nil {
+			return nil, err
+		}
+		return torrentfile.NewSource(location, cacheRoot, timeout)
 	case strings.HasPrefix(location, "got1"):
 		// The node lives as long as the command; the process owns the socket.
 		return dhtSource(location, flags, timeout)
 	case location == "":
-		return nil, errors.New("give exactly one of --id, --pointer, --magnet or --packed")
+		return nil, errors.New("give exactly one of --pointer, --magnet, --packed, --torrent or --id")
 	default:
 		return pointer.FileResolver{Path: location}, nil
 	}

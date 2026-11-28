@@ -37,6 +37,11 @@ type Source struct {
 	CacheRoot string
 	// Timeout bounds each transfer when the caller's context has no deadline.
 	Timeout time.Duration
+	// Metainfo, when set, is the exact torrent bytes the caller already holds: the
+	// user was handed a .torrent file instead of a link. Resolve then downloads with
+	// that metainfo and skips the BEP-9 metadata exchange; every check the link path
+	// performs still runs, so a torrent file is no more trusted than a link.
+	Metainfo []byte
 }
 
 // NewSource parses a magnet link and prepares a resolver for it. Parsing here
@@ -77,6 +82,9 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	if cached, cachedErr := s.cachedSnapshot(dir); cachedErr == nil {
 		return cached, nil
 	}
+	if len(s.Metainfo) > 0 {
+		return s.resolveExact(ctx, dir)
+	}
 	info, miBytes, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
 		DataDir:  dir,
 		InfoHash: s.Link.SnapshotInfoHash,
@@ -84,12 +92,7 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 		Timeout:  s.Timeout,
 	})
 	if err != nil {
-		cached, cachedErr := s.cachedSnapshot(dir)
-		if cachedErr == nil {
-			return cached, nil
-		}
-		return pointer.Snapshot{}, fmt.Errorf("%w: %v (peers %v are unreachable; ask the publisher to run `got serve` and share the link it prints)",
-			ErrOffline, err, s.Link.Peers)
+		return s.fallback(dir, err)
 	}
 	if err := s.checkTorrent(info); err != nil {
 		return pointer.Snapshot{}, err
@@ -107,6 +110,54 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 		return pointer.Snapshot{}, err
 	}
 	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
+}
+
+// resolveExact downloads the snapshot from metainfo the caller already holds. It is
+// the .torrent-file path: the info dict does not have to be exchanged first, but the
+// torrent is still checked against the link it was read into, its bytes are still
+// checked against the torrent, and the snapshot is still checked against its name.
+func (s *Source) resolveExact(ctx context.Context, dir string) (pointer.Snapshot, error) {
+	info, err := artifact.Parse(s.Metainfo)
+	if err != nil {
+		return pointer.Snapshot{}, err
+	}
+	if info.InfoHash != s.Link.SnapshotInfoHash {
+		return pointer.Snapshot{}, fmt.Errorf("%w: torrent file describes %s, the locator names %s",
+			ErrBadMagnet, info.InfoHash, s.Link.SnapshotInfoHash)
+	}
+	if err := s.checkTorrent(info); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	path, err := torrentx.Download(ctx, torrentx.DownloadSpec{
+		DataDir:  dir,
+		Metainfo: s.Metainfo,
+		Peers:    s.Link.Peers,
+		Timeout:  s.Timeout,
+	})
+	if err != nil {
+		return s.fallback(dir, err)
+	}
+	bytes, err := readSnapshotFile(path, info.Length)
+	if err != nil {
+		return pointer.Snapshot{}, err
+	}
+	if err := s.checkContent(info, bytes); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	if err := storeMetainfo(dir, info, s.Metainfo); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
+}
+
+// fallback explains a transfer that produced nothing: a cached copy of this pinned
+// publication is still the answer, and without one the peers are simply gone.
+func (s *Source) fallback(dir string, cause error) (pointer.Snapshot, error) {
+	if cached, cachedErr := s.cachedSnapshot(dir); cachedErr == nil {
+		return cached, nil
+	}
+	return pointer.Snapshot{}, fmt.Errorf("%w: %v (peers %v are unreachable; ask the publisher to run `got serve` and share the link it prints)",
+		ErrOffline, cause, s.Link.Peers)
 }
 
 // MetainfoFor resolves an artifact's info dict over BEP-9 from the same peers.

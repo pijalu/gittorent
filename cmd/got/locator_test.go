@@ -4,12 +4,20 @@
 package main
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/anacrolix/torrent/bencode"
+	"github.com/anacrolix/torrent/metainfo"
+
+	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/packed"
+	"github.com/pijalu/gittorent/internal/torrentfile"
 )
 
 // testPackedLink builds a valid packed link for the wiring tests, so they exercise
@@ -40,31 +48,26 @@ func TestPositionalLocatorLiftsEveryForm(t *testing.T) {
 	link := testPackedLink(t)
 	magnetURI := "magnet:?xt=urn:btih:c8fd1a5885a5f250f616b6d4ee04b6fca72064b6&x.pe=127.0.0.1:6881"
 	repoID := identity.RepoIDFromPublic(make([]byte, 32))
+	torrentPath := "/tmp/publication.torrent"
 
 	type slots struct {
-		Pointer string
-		Magnet  string
-		Packed  string
-		ID      string
-		Rest    []string
-	}
-	filled := func(pointer, magnet, packed, id string, rest ...string) slots {
-		return slots{Pointer: pointer, Magnet: magnet, Packed: packed, ID: id, Rest: rest}
+		Lifted locators
+		Rest   []string
 	}
 	cases := []struct {
 		name  string
 		first string
 		want  slots
 	}{
-		{name: "packed", first: link, want: filled("", "", link, "", "DIR")},
-		{name: "magnet", first: magnetURI, want: filled("", magnetURI, "", "", "DIR")},
-		{name: "repository id", first: repoID, want: filled("", "", "", repoID, "DIR")},
+		{name: "packed", first: link, want: slots{locators{packed: link}, []string{"DIR"}}},
+		{name: "magnet", first: magnetURI, want: slots{locators{magnet: magnetURI}, []string{"DIR"}}},
+		{name: "repository id", first: repoID, want: slots{locators{repoID: repoID}, []string{"DIR"}}},
+		{name: "torrent file", first: torrentPath, want: slots{locators{torrent: torrentPath}, []string{"DIR"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			pointerPath, magnetOut, packedOut, idOut, rest :=
-				positionalLocator("", "", "", "", []string{tc.first, "DIR"})
-			got := filled(pointerPath, magnetOut, packedOut, idOut, rest...)
+			lifted, rest := locators{}.lifted([]string{tc.first, "DIR"})
+			got := slots{Lifted: lifted, Rest: rest}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("slots = %+v, want %+v", got, tc.want)
 			}
@@ -77,13 +80,12 @@ func TestPositionalLocatorLiftsEveryForm(t *testing.T) {
 // silently fetch something else.
 func TestPositionalLocatorKeepsFlagsWinning(t *testing.T) {
 	link := testPackedLink(t)
-	_, magnetOut, packedOut, _, rest :=
-		positionalLocator("", "magnet:?xt=urn:btih:c8fd1a5885a5f250f616b6d4ee04b6fca72064b6&x.pe=127.0.0.1:6881",
-			"", "", []string{link, "DIR"})
-	if packedOut != "" {
-		t.Fatalf("positional packed link %q was accepted beside --magnet", packedOut)
+	magnetURI := "magnet:?xt=urn:btih:c8fd1a5885a5f250f616b6d4ee04b6fca72064b6&x.pe=127.0.0.1:6881"
+	lifted, rest := locators{magnet: magnetURI}.lifted([]string{link, "DIR"})
+	if lifted.packed != "" {
+		t.Fatalf("positional packed link %q was accepted beside --magnet", lifted.packed)
 	}
-	if magnetOut == "" {
+	if lifted.magnet == "" {
 		t.Fatal("--magnet was cleared by a positional argument")
 	}
 	if strings.Join(rest, ",") != link+",DIR" {
@@ -96,9 +98,9 @@ func TestPositionalLocatorKeepsFlagsWinning(t *testing.T) {
 // client added.
 func TestLocationForPackedCanonicalises(t *testing.T) {
 	link := testPackedLink(t)
-	location, err := locationFor("", "", "  "+link+"  ", "")
+	location, err := locators{packed: "  " + link + "  "}.location()
 	if err != nil {
-		t.Fatalf("locationFor: %v", err)
+		t.Fatalf("location: %v", err)
 	}
 	if location != link {
 		t.Fatalf("location %q, want the canonical link %q", location, link)
@@ -110,24 +112,95 @@ func TestLocationForPackedCanonicalises(t *testing.T) {
 func TestLocationForRejectsBadPackedLinks(t *testing.T) {
 	link := testPackedLink(t)
 	for _, bad := range []string{"gotp1:", "gotp1:!!!!", link[:len(link)-4], "gotp2:" + strings.TrimPrefix(link, "gotp1:")} {
-		if _, err := locationFor("", "", bad, ""); err == nil {
-			t.Fatalf("locationFor accepted %q", bad)
+		if _, err := (locators{packed: bad}).location(); err == nil {
+			t.Fatalf("location accepted %q", bad)
 		} else if !strings.Contains(err.Error(), "packed link") {
 			t.Fatalf("error %q does not name the packed link", err)
 		}
 	}
 }
 
-// TestLocationForRefusesTwoLocators proves the one-locator rule now counts the
-// packed form too, so a caller cannot get two answers to "where from".
+// TestLocationForRefusesTwoLocators proves the one-locator rule counts every form,
+// so a caller cannot get two answers to "where from".
 func TestLocationForRefusesTwoLocators(t *testing.T) {
 	link := testPackedLink(t)
-	_, err := locationFor("/tmp/pointer.json", "", link, "")
+	_, err := locators{pointer: "/tmp/pointer.json", packed: link}.location()
 	if err == nil {
-		t.Fatal("locationFor accepted a pointer file and a packed link")
+		t.Fatal("location accepted a pointer file and a packed link")
 	}
 	if !strings.Contains(err.Error(), "exactly one") {
 		t.Fatalf("error %q does not explain the one-locator rule", err)
+	}
+}
+
+// TestLocationForTorrentFileNamesTheLink proves a torrent file is read and replaced
+// by the magnet link it names: the path is local to the machine that received the
+// file, while the link is what a clone can record and re-resolve elsewhere.
+func TestLocationForTorrentFileNamesTheLink(t *testing.T) {
+	path := writeTestTorrent(t)
+	location, err := locators{torrent: path}.location()
+	if err != nil {
+		t.Fatalf("location: %v", err)
+	}
+	file, err := torrentfile.Read(path)
+	if err != nil {
+		t.Fatalf("read torrent: %v", err)
+	}
+	want, err := file.Magnet()
+	if err != nil {
+		t.Fatalf("render magnet: %v", err)
+	}
+	if location != want {
+		t.Fatalf("location %q, want the document's own link %q", location, want)
+	}
+	if !strings.Contains(location, "x.pe=192.168.0.137:58065") {
+		t.Fatalf("location %q does not carry the document's peer hint", location)
+	}
+}
+
+// writeTestTorrent writes a minimal but valid snapshot torrent with one `nodes`
+// hint, which is exactly what `got publish --torrent` produces.
+func writeTestTorrent(t *testing.T) string {
+	t.Helper()
+	data := []byte("{}\n")
+	payload := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(payload, data, 0o600); err != nil {
+		t.Fatalf("write payload: %v", err)
+	}
+	info := metainfo.Info{PieceLength: artifact.PieceLength}
+	if err := info.BuildFromFilePath(payload); err != nil {
+		t.Fatalf("build torrent info: %v", err)
+	}
+	info.Name = identity.RepoIDFromPublic(make([]byte, 32)) + ".7.snapshot.json"
+	infoBytes, err := bencode.Marshal(info)
+	if err != nil {
+		t.Fatalf("encode info: %v", err)
+	}
+	document := metainfo.MetaInfo{InfoBytes: infoBytes, Nodes: []metainfo.Node{"192.168.0.137:58065"}}
+	var buf bytes.Buffer
+	if err := document.Write(&buf); err != nil {
+		t.Fatalf("encode torrent: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "publication.torrent")
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatalf("write torrent: %v", err)
+	}
+	return path
+}
+
+// TestLocationForRejectsBadTorrentFiles proves a document that is not a published
+// snapshot is refused with a reason, not fetched.
+func TestLocationForRejectsBadTorrentFiles(t *testing.T) {
+	dir := t.TempDir()
+	notATorrent := filepath.Join(dir, "junk.torrent")
+	if err := os.WriteFile(notATorrent, []byte("not bencode"), 0o600); err != nil {
+		t.Fatalf("write junk torrent: %v", err)
+	}
+	if _, err := (locators{torrent: notATorrent}).location(); err == nil {
+		t.Fatal("location accepted a file that is not a torrent")
+	}
+	if _, err := (locators{torrent: filepath.Join(dir, "missing.torrent")}).location(); err == nil {
+		t.Fatal("location accepted a path that does not exist")
 	}
 }
 

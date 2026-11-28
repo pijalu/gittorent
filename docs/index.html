@@ -144,8 +144,9 @@ artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95c
     </div>
     <div class="card">
       <h3>Nothing to trust but a key</h3>
-      <p>A packed link, a pointer, a magnet link or a DHT record is only a hint about where
-      bytes are. The signature and the signed digests decide what is accepted.</p>
+      <p>A packed link, a pointer, a magnet link, a <code>.torrent</code> file or a DHT record is
+      only a hint about where bytes are. The signature and the signed digests decide what is
+      accepted.</p>
     </div>
   </div>
 </section>
@@ -160,7 +161,7 @@ artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95c
   written last. Freshness is a <code>sequence</code> number, never a timestamp.</p>
   <pre><span class="k">publisher:</span>  plan objects → chunk packs → verify → torrent per chunk → sign snapshot
             → snapshot torrent → seed all → pointer + share line + magnet link
-<span class="k">consumer:</span>   packed link | pointer | magnet | name → verify signature → download missing chunks
+<span class="k">consumer:</span>   packed link | pointer | magnet | torrent file | name → verify signature → download missing chunks
             → verify → index-pack → mirror → upload-pack</pre>
   <p><a href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">Read the deep
   dive</a> — what gets written, where the cache lives, the exact verification order and the
@@ -170,7 +171,7 @@ artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95c
 <section id="status" class="wrap">
   <h2>Status and limits</h2>
   <p>The vertical slice is implemented and tested end to end against real <code>git</code> over
-  loopback torrents. These limits are deliberate scope, not bugs — read them before planning a
+  local torrents. These limits are deliberate scope, not bugs — read them before planning a
   deployment.</p>
   <table>
     <thead>
@@ -179,16 +180,17 @@ artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95c
     <tbody>
       <tr><td>Write path</td><td>None. <code>git push</code> fails with an explicit read-only error.</td></tr>
       <tr><td>Object format</td><td>SHA-1 only; SHA-256 repositories are refused at init and publish.</td></tr>
-      <tr><td>Peers</td><td>Loopback only: discovery (DHT) resolves names, but non-loopback peer addresses are rejected, so a publication is consumable on the publishing machine.</td></tr>
+      <tr><td>Peers</td><td>Any address another machine can dial — LAN, WAN, or a DNS name. The socket listens on every interface and asks the router to map its port over UPnP/NAT-PMP; discovery is DHT, PEX, uTP and IPv6. Reaching a peer across a hostile NAT is still <em>unproven</em>.</td></tr>
       <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
       <tr><td>Interop</td><td>Public-swarm, NAT and third-party-client behaviour is <em>unproven</em>.</td></tr>
       <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, thin packs, LFS payloads, oversized metainfo. Chunks are whole packs; delta emission between sequences is not shipped.</td></tr>
       <tr><td>Platforms</td><td>macOS, Linux and Windows on amd64/arm64 — <a href="https://github.com/pijalu/gittorent/blob/main/docs/platforms.md">per-target test status</a>.</td></tr>
     </tbody>
   </table>
-  <div class="callout">A repository is portable today only as far as the files travel: the
-  pointer, the snapshot and the metainfo must be visible to the consumer, and the swarm reaches
-  whichever machine seeds it. Do not announce a public swarm this build cannot serve.</div>
+  <div class="callout">What a repository is not: a server. There is no host to trust and no
+  tracker to ask — a consumer reaches whichever machine seeds it, using the addresses a link,
+  a <code>.torrent</code> file or a DHT record names. If nobody reachable is seeding, nothing is
+  reachable.</div>
 </section>
 
 <section id="install" class="wrap">

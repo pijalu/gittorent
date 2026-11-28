@@ -4,10 +4,13 @@
 package publish
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/anacrolix/torrent/metainfo"
 
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/fsx"
@@ -56,6 +59,41 @@ func packedLink(key *identity.Key, sequence int64, snapDesc artifact.Descriptor,
 		return "", fmt.Errorf("build packed link: %w", err)
 	}
 	return uri, nil
+}
+
+// writeTorrent saves the publication's snapshot torrent as a `.torrent` document.
+//
+// A torrent file is the conventional way to hand someone one immutable transfer,
+// and it can travel where a chat message cannot: as an attachment, on a USB stick,
+// in a download directory. The info dict is copied byte for byte, so the document's
+// info-hash is the one the magnet link and the packed link carry and nothing a
+// consumer verifies changes. What is added is the `nodes` list (BEP 5): the
+// publisher's dialable addresses, which is what makes the file work for a receiver
+// that cannot resolve the repository name.
+func writeTorrent(path string, snapDesc artifact.Descriptor, peers []string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve torrent path %s: %w", path, err)
+	}
+	mi, err := metainfo.Load(bytes.NewReader(snapDesc.Metainfo))
+	if err != nil {
+		return "", fmt.Errorf("read staged snapshot metainfo: %w", err)
+	}
+	mi.Nodes = make([]metainfo.Node, 0, len(peers))
+	for _, peer := range peers {
+		mi.Nodes = append(mi.Nodes, metainfo.Node(peer))
+	}
+	var buf bytes.Buffer
+	if err := mi.Write(&buf); err != nil {
+		return "", fmt.Errorf("encode torrent file: %w", err)
+	}
+	if err := fsx.WriteFileAtomic(abs, buf.Bytes(), 0o644); err != nil {
+		return "", fmt.Errorf("write torrent file: %w", err)
+	}
+	return abs, nil
 }
 
 // writePointer publishes the mutable pointer last, after the artifacts it names
