@@ -310,6 +310,8 @@ no access control.
 ## Documentation
 
 - [`docs/seeding.md`](docs/seeding.md) — publish, update, re-seed, share, troubleshoot.
+- [`docs/decentralization.md`](docs/decentralization.md) — the no-server model: identity,
+  discovery, trust, threat model, offline behaviour, and what is shipped versus specified.
 - [`docs/plan.md`](docs/plan.md) — normative decisions, contracts, milestones.
 - [`docs/feasibility.md`](docs/feasibility.md) — evidence-backed spec (research output).
 - [`docs/licensing.md`](docs/licensing.md) — license audit of every dependency.

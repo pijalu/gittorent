@@ -595,6 +595,7 @@ Consequences for you as a publisher:
 ## 13. Related documents
 
 - [`../README.md`](../README.md) — what `got` is, install, clone/update, limits.
-- [`plan.md`](plan.md) — normative protocol decisions, milestones (M7 = DHT pointer).
+- [`decentralization.md`](decentralization.md) — the no-server model, threat model, offline behaviour, and what is shipped versus specified.
+- [`plan.md`](plan.md) — normative protocol decisions, milestones (M7 = DHT pointer, M13 = decentralised operation).
 - [`feasibility.md`](feasibility.md) — evidence-backed spec (research output).
 - [`licensing.md`](licensing.md) — dependency-license audit.

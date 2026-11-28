@@ -12,6 +12,8 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 - **Verify before use, in this order:** signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size → `git index-pack` per chunk + `git fsck --strict` → applied refs equal the signed refs map.
 - **Public, read-only.** `git push` fails with a clear message. No access-control claims.
 - **A locator is a hint.** A pointer or a magnet link only says *where* bytes are; the signature and the signed digests say *what* they are. Magnet v1 (plan.md §3.2c) must never be allowed to weaken that: reject unknown/unsupported URI parameters loudly instead of ignoring them.
+- **Discovery is never a trust anchor.** Anything that finds content — pointer, magnet, DHT item, PEX, peer hint — may only decide *what to request*. Nothing on a discovery path may construct a snapshot, mutate the mirror, or advance client state before the verification order above completes (plan.md §9.4), and no new verification step may be inserted before it. Availability failures are never reported as integrity failures, or the reverse.
+- **No servers in the path.** No tracker, webseed, HTTP pointer feed, relay, official seeder, account or central index, at any milestone (plan.md §7, §9.1, §9.9). If a change needs one to work, the change is wrong.
 - **Refuse unsupported inputs loudly:** SHA-256 repos, shallow/partial repositories, alternates, symlinks in artifacts, thin packs, LFS payload expectations, oversized metainfo.
 
 ## Layout

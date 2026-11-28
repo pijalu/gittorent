@@ -1,0 +1,246 @@
+# Decentralised operation: how `got` works without a server
+
+`got` exists so that copying a Git repository and keeping it correct does not require anyone to
+run a server for you. The normative rules are [`plan.md`](plan.md) §9; this page explains the
+model, what it promises, what it refuses to promise, and what is already shipped.
+
+## 1. What "decentralised" means here
+
+Three tests. A design passes only if all three hold:
+
+1. **No operator in the path.** Nothing between publisher and consumer has to be run, paid for,
+   or permitted by a third party.
+2. **No authority.** No component decides *what* a client accepts. Components may decide *whether*
+   a client can fetch right now — that is availability — but never *what* it ends up with.
+3. **No side channel.** A consumer must not need a file, a hand-delivered address, or a mutable
+   record on someone's disk before the first byte can arrive.
+
+`got` passes 1 and 2 today. Test 3 is the product direction this document specifies: today the
+share path is a pointer file or a magnet link carrying peer addresses, and a link is a side
+channel, so the decentralisation is currently *verification-complete but discovery-incomplete*.
+
+## 2. Your freedom is three things you own
+
+| You keep | Why it matters |
+|---|---|
+| **The repository key** | It is the repository's identity. Nobody can issue it, suspend it, or revoke it. |
+| **A signed snapshot history** | Every state you ever verified stays locally verifiable forever. No server has to confirm it. |
+| **A plain bare Git mirror** | Your last verified copy is an ordinary bare repository: `git` alone can read it, even if `got` disappears. |
+
+If all three of those live on your machine, no outage, policy change, or shutdown elsewhere can
+take your history away from you. That is the concrete meaning of "user freedom" in this project.
+
+## 3. Identity: the repository *is* its key
+
+- A repository ID looks like `got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha` and is
+  just `got1` plus the base32 of an Ed25519 public key. Knowing the ID means knowing how to check
+  every signature that claims to belong to that repository.
+- That one key does three jobs: it signs snapshots, it signs the discovery record that points to
+  the newest snapshot, and it is the name you share. There is no certificate, no domain name, no
+  registry, and no second key to leak.
+- **Consequence, stated plainly:** losing the key ends the identity — nothing can reissue it — and
+  stealing the key *is* the identity. There is no help desk in a system with no authority.
+- Publishing keys sit at `<git-dir>/got/keys/repository.ed25519` with mode `0600` and are never
+  included in any artifact.
+
+## 4. Discovery: three questions, no server
+
+| Question | Today | Target |
+|---|---|---|
+| How do I find the newest snapshot for an ID? | someone hands you a pointer file or a magnet link | a signed record in the DHT, keyed by the repository key |
+| Who has the bytes? | `x.pe` peer addresses inside the link | DHT peer lookup per info-hash, PEX, plus the link hints |
+| How do I reach any node at all? | a peer address you were given | any DHT node as a bootstrap point |
+
+The pieces, in plain language:
+
+- **The signed record** is an ordinary BEP-44 mutable DHT item, signed with the repository key and
+  stored at `sha1(pubkey ‖ "got/v1")`. Its value is small: `v1|<info-hash of the snapshot torrent>`.
+  It says *where bytes are*, never *what they are*, so the record cannot smuggle content.
+- **The snapshot is a torrent too.** Its info-hash names the exact bytes, so the record points at
+  immutable content. That is why an out-of-date record cannot corrupt anything: it can only fail.
+- **Records are refreshed, not trusted forever.** DHT items expire after roughly two hours, so a
+  publisher re-announces about every 45 minutes (with jitter) and re-announces each info-hash it
+  serves about every 30 minutes. Republication is idempotent: same sequence, same bytes.
+- **Peer lookup is ordinary BitTorrent.** `get_peers` for the snapshot info-hash, then for each
+  chunk info-hash; `announce_peer` while seeding; PEX to learn about peers already in the swarm.
+- **Hints always work on their own.** If you have an address, `got` dials it. Discovery is a
+  convenience, never a prerequisite — two nodes can always talk without a third party.
+- **You may refuse to announce.** Serving without announcing is legal; you are simply not
+  findable.
+
+## 5. Transport: peers are symmetric
+
+- Standard v1 torrents over TCP (uTP on the target list), single-file per chunk. Nothing
+  `got`-specific goes on the wire, so any BitTorrent client can carry the payload.
+- `got serve` seeds and dials with equal standing. There is no "server mode" and no consumer tier
+  that depends on someone else's infrastructure: once you verify chunks, you can serve them.
+- **NAT is a cost, not a wall.** Outbound alone is enough to consume. To be *dialled* you need a
+  mapped port (UPnP/NAT-PMP where available). Behind a symmetric NAT you can fetch and cannot be
+  reached — a limitation of the network, not of the design. Relays are deliberately excluded,
+  because a relay is just a server with extra steps.
+
+## 6. Sharing: from link to ID
+
+Shipped today:
+
+```sh
+got publish --repo . --pointer /tmp/p.json --listen 127.0.0.1:0   # prints repository, magnet, pointer
+got clone --magnet 'magnet:?xt=urn:btih:...&x.pe=127.0.0.1:56023' work
+got clone --pointer /tmp/p.json work
+```
+
+Target, once discovery lands:
+
+```sh
+# on the publisher
+got publish --repo .
+#   repository got1z26xz...  (nothing else to transmit)
+# on the consumer
+git clone got::got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha work
+```
+
+The difference between the two is the whole point: a magnet or a pointer is a *thing you hand
+over*, an ID is *a name you can say out loud, write in a README, or print on a slide*. Today
+`git clone got::<repoID>` fails with an explicit "use a pointer or a magnet" error — the honest
+form of a missing mechanism, not a silent one.
+
+## 7. Offline
+
+- **Your cache is authoritative for what you verified.** Verified snapshots, chunks and the bare
+  mirror never expire locally: no lease, no renewal, no "recheck online".
+- **Offline is a mode, not an error.** Resolving something you already verified works with the
+  network unplugged. `got` reports `cached true`, which means "this came from your verified
+  store", never "this is current".
+- **No phone-home.** No telemetry, no update check, no version ping, no counter, no licence
+  server. Network I/O happens only when you publish or seed, when you explicitly fetch from a
+  hint, or when you enable DHT discovery.
+- **Escape hatch forever.** `git clone ~/.cache/got/repos/<repoID>/mirror.git` gives you the last
+  verified state as a normal bare repository, readable by canonical `git` alone.
+- **Air gap.** `GOT_DHT=off` (target) turns discovery off. Everything answerable from hints or the
+  cache keeps working; everything else fails inside a bounded timeout with a remedy.
+
+## 8. What you verify, and what discovery cannot do
+
+Since discovery is unauthenticated input, it is worth being exact about the verification order
+that never changes (`plan.md` §3.1):
+
+1. Ed25519 signature over the canonical snapshot bytes, against the key the repository ID decodes
+   to.
+2. Repository ID and format match the request.
+3. Sequence monotonicity against *your* cached state — lower is fatal, equal with a different
+   digest is fatal.
+4. Per chunk: info-hash, plus the signed `sha256` and `size`.
+5. `git index-pack` into a staging mirror (a thin pack is refused), then `git fsck --strict`.
+6. Applied refs equal the signed refs map exactly.
+
+Nothing discovery produces can be inserted before step 1. A hostile link, record, or peer can
+choose *what you request* and waste your time; it cannot choose *what you accept*.
+
+## 9. Threat model
+
+Adversaries are separated by what they can do, not by where they sit. This is the user-facing
+summary of the normative table in `plan.md` §9.5.
+
+### 9.1 A malicious peer serving data
+
+| Can | Cannot |
+|---|---|
+| Serve wrong, truncated, or garbage bytes | Pass `sha256` and info-hash checks |
+| Refuse to serve, disconnect mid-transfer, drip bytes slowly | Alter objects: `git index-pack` plus `git fsck --strict` would fail |
+| Claim a chunk is something it is not | Change what refs get applied — they must equal the signed map |
+| Announce itself as a seeder it is not | Make you accept a snapshot or a sequence you would otherwise reject |
+| Learn your IP address while you fetch | Read your repository contents — it already has the public payload; nothing private is published |
+
+Result: the peer costs you time and possibly bandwidth, and can be dropped. It cannot inject
+content.
+
+### 9.2 A malicious network or on-path attacker
+
+| Can | Cannot |
+|---|---|
+| Drop, delay, reorder, or block your traffic | Modify bytes undetected — content addresses and signatures catch it |
+| Observe that you are fetching a given info-hash, and correlate IPs | Forge a snapshot without the repository key |
+| Replay old bytes | Roll you back below the sequence you already verified |
+| Block you entirely | Prevent you from working from your cache |
+
+Result: the network can deny service and observe metadata. It cannot change what you end up
+holding.
+
+### 9.3 A malicious DHT node, or a whole eclipse of hostile nodes
+
+| Can | Cannot |
+|---|---|
+| Refuse to store or return the record | Forge the record — it is signed with the repository key |
+| Return peers that are slow, dead, or hostile | Forge the snapshot the record points to |
+| Surround your node with hostile neighbours (eclipse) | Force acceptance of an older sequence |
+| Hide an update from you | Learn your private key or your cache contents |
+
+Result: an eclipse attack makes a publication *invisible* to you, and in the worst case leaves you
+on the last state you verified: **stale but authentic**. Freshness is monotone local state — an
+adversary can hide newer work, never substitute older work.
+
+### 9.4 Compromise of the publisher key
+
+| Can | Cannot |
+|---|---|
+| Publish arbitrary snapshots for that repository ID | — nothing in the design can stop this |
+| Keep control until the operator rotates to a new identity | Take over *other* repositories |
+
+There is no revocation authority, by design. Mitigations are operational: keep the key at `0600`
+and off backup media you share, compare sequence numbers out of band with the publisher, and
+rotate to a successor ID — which requires the old key, so a stolen key is unrecoverable rather
+than recoverable-but-slow.
+
+### 9.5 What nobody can do
+
+- **No confidentiality:** torrents expose peer addresses, and there is no access control. Publish
+  public repositories only.
+- **No revocation of copies:** sequence *n* stays verifiable forever. If a secret lands in a
+  published commit, rotate the secret; deleting history does not unpublish it.
+- **No availability guarantee:** someone has to be online holding the bytes. A serverless network
+  cannot promise a seeder exists, and no design that could promise it would be serverless.
+- **No privacy from swarm membership:** peers learn each other's addresses by participating.
+
+## 10. Status: shipped versus specified
+
+| Capability | Today | Where it lands |
+|---|---|---|
+| Self-certifying repository ID | shipped | — |
+| Signed snapshots, rollback protection, chunk digests | shipped | — |
+| Magnet link (snapshot-as-torrent) and pointer file | shipped | — |
+| Cache-only offline work, `cached true`, plain bare mirror | shipped | — |
+| Peers with real (non-loopback) addresses | blocked by a test restriction | M13 |
+| Resolving a repository ID to its newest snapshot | not implemented | M7 (signed DHT record) |
+| Peer discovery for an info-hash | not implemented | M13 (DHT `get_peers` + PEX) |
+| `git clone got::<repoID>` | explicit "use a pointer or a magnet" error | M13 |
+| `GOT_DHT=off` air-gap switch | not implemented | M13 |
+
+Until M7 and M13 land, describe `got` as **local distribution with the full verification chain**,
+not as a serverless network. That sentence is a requirement of `plan.md` §9.10, and it is the
+difference between a spec and a claim.
+
+## 11. Common questions
+
+**Is a magnet link a server?** No, but it is a side channel: someone has to send it to you. That
+is why the target is an ID you can say out loud instead of a link you must copy.
+
+**Does `got` need any always-on machine?** No. Someone must be online holding the bytes you want —
+that can be you, and a laptop that was online an hour ago leaves a cache behind.
+
+**What if the publisher disappears permanently?** You keep every sequence you verified, verifiable
+forever, plus a bare Git mirror that plain `git` can read. You will not see new work, because
+there is nobody to sign it.
+
+**Can a mirror lie to me?** No. A mirror stores signed snapshots and content-addressed chunks.
+Lying means failing a check.
+
+**Can someone take my repository away?** Not from you. They can refuse to carry it, or, with your
+private key, impersonate it — which is why the key is the whole security model.
+
+## 12. Related documents
+
+- [`plan.md`](plan.md) §9 — normative spec: identity, discovery, transport, trust, failure modes,
+  offline behaviour, threat model, acceptance gates.
+- [`seeding.md`](seeding.md) — publishing, re-seeding and sharing in practice, today's commands.
+- [`feasibility.md`](feasibility.md) — the evidence behind the DHT/mutable-pointer approach.
+- [`../README.md`](../README.md) — install, limits, security summary.
