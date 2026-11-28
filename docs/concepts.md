@@ -54,8 +54,10 @@ can still serve most of a fork's clone.
 One caveat, stated in [`plan.md`](plan.md): pack bytes are deterministic per engine, not
 across engines. The same objects packed by canonical `git` and by the built-in go-git engine are
 both valid packs but produce different chunk names, so a publication's chunks depend on the engine
-that built it. That is safe — the snapshot signs the digests it produced — but a fork seeds its
-upstream's chunks only when it publishes with the same engine.
+that built it. That is safe — the snapshot signs the digests it produced — and it is proven safe,
+not assumed: tests make each engine index, verify and read the other's pack, and a publisher with
+no `git` installed is exercised end to end in the suite. The one practical consequence that
+remains: a fork seeds its upstream's chunks only when it publishes with the same engine.
 
 ## Locators: packed link, pointer, magnet, torrent file, name
 
@@ -182,7 +184,9 @@ Fixed and load-bearing — every consumer runs it before a single object reaches
 3. Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is
    fatal.
 4. Per-chunk info-hash plus the signed sha256 and size.
-5. `git index-pack` for every chunk and `git fsck --strict` (or the built-in engine's equivalent).
+5. `git index-pack` for every chunk and `git fsck --strict` (or the built-in engine's equivalent,
+   which enforces the same rules — the parity suite runs every crafted hostile object past both
+   engines and requires the same verdict).
 6. Applied refs equal the signed refs map, exactly.
 
 On the magnet path the snapshot torrent's bytes are bound to the link's info-hash by the torrent
