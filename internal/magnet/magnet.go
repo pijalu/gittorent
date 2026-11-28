@@ -68,7 +68,9 @@ type Link struct {
 	// Length is the optional xl parameter: the snapshot file's byte length, or
 	// 0 when absent.
 	Length int64
-	// Peers are the x.pe hints, validated and normalised to host:port.
+	// Peers are the x.pe hints, validated and normalised to host:port. They may
+	// be empty: a link may name its swarm by info-hash alone and leave the
+	// peers to discovery, so a link is usable wherever the DHT is.
 	Peers []string
 }
 
@@ -311,16 +313,15 @@ func validateLength(length int64) error {
 
 // validatePeers validates the x.pe hints with the same policy the pointer peer list
 // uses — any host another machine is reachable at — and returns them normalised.
+// An empty list is accepted: a link may name a swarm by its info-hash alone and
+// leave the peers to discovery, which is what makes a peer-less magnet usable
+// wherever the DHT is; who to ask is still only ever a hint.
 func validatePeers(raw []string) ([]string, error) {
 	hints := make([]string, 0, len(raw))
 	for _, addr := range raw {
 		if addr != "" {
 			hints = append(hints, addr)
 		}
-	}
-	if len(hints) == 0 {
-		return nil, fmt.Errorf("%w: no %s peer hint; ask the publisher for the link `got publish` or `got serve` prints",
-			ErrBadMagnet, paramPeer)
 	}
 	if len(hints) > MaxPeers {
 		return nil, fmt.Errorf("%w: %d peer hints exceed limit %d", ErrBadMagnet, len(hints), MaxPeers)

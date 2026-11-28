@@ -269,7 +269,7 @@ func TestE2EMagnetRejectsHostileLinks(t *testing.T) {
 		{name: "v2 magnet", uri: "magnet:?xt=urn:btmh:1220" + head + "&x.pe=127.0.0.1:1", want: "not a"},
 		{name: "tracker hint", uri: "magnet:?xt=urn:btih:" + head + "&tr=udp://t.example:1&x.pe=127.0.0.1:1",
 			want: "not supported in magnet v1"},
-		{name: "no peers", uri: "magnet:?xt=urn:btih:" + head, want: "no x.pe peer hint"},
+		{name: "no peers", uri: "magnet:?xt=urn:btih:" + head, want: "discovery is off"},
 		{name: "wildcard peer", uri: "magnet:?xt=urn:btih:" + head + "&x.pe=0.0.0.0:6881", want: "not dialable"},
 		{name: "short hash", uri: "magnet:?xt=urn:btih:abc&x.pe=127.0.0.1:1", want: "want 40 hex"},
 	}

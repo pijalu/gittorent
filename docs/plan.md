@@ -158,19 +158,19 @@ magnet:?xt=urn:btih:<40 hex snapshot info-hash>&dn=<repoID>.<seq>.snapshot.json&
 ```
 
 - `xt`: exactly one, `urn:btih:` only, 40 hex digits or 32 base32 characters; accepted forms are normalised to lowercase hex. `urn:btmh` and any other scheme ⇒ reject (this build supports v1 torrents only, §6).
-- `x.pe`: one parameter per seeder listen address, 1..64 entries, each validated by the same loopback-only policy as pointer peers. Absent or empty ⇒ hard error with the remedy text (`got publish` prints the magnet; after a restart run `got serve` and use the link it prints).
+- `x.pe`: zero or more parameters naming seeder listen addresses (cap 64), each validated by the same dialability policy as pointer peers. Present hints are the locator's whole network definition: a hinted link dials exactly those addresses and never touches the DHT. A link with no `x.pe` names its swarm by info-hash alone and resolves through discovery (§9.3): with `GOT_DHT=off`/`--offline` it is refused at source construction with the `dhtx.ErrDiscoveryOff` remedy text (`set GOT_DHT=on (and GOT_DHT_BOOTSTRAP for a private swarm), pass --peer, or ask the publisher for the link got serve prints, which carries its address`); with discovery on but no peer answering it is an availability failure, never an integrity one. `got publish` still prints its own address as `x.pe` — the hint is an optimisation that saves the lookup, not a requirement.
 - `dn` and `xl` are optional cross-checks only: when present they must equal the fetched snapshot torrent's name and byte length.
 - Unknown parameters — including `tr`, `ws`, `as`, `xs`, `kt`, `so` — ⇒ reject with an explicit "not supported in magnet v1" error. This build has no tracker, webseed or discovery service, and silently ignoring the parameter would promise reachability the client cannot deliver. Trackers arrive with a tracker milestone, not by tolerating the parameter.
 - The whole URI is bounded at 2048 bytes; the parser percent-decodes once and rejects malformed escapes and a repeated `xt`.
 
 **Resolution order** (extends §3.1; the trust anchor is unchanged — signature plus signed digests, nothing else):
 
-1. Parse the magnet strictly (§3.2c rules). The link carries an info-hash and peer hints, no content.
-2. BEP-9 metadata exchange against the `x.pe` peers only: obtain the snapshot torrent's info dict and validate it with the same bound/single-file/piece-length checks used for artifacts, plus the `<repoID>.<seq>.snapshot.json` name pattern.
+1. Parse the magnet strictly (§3.2c rules). The link carries an info-hash and optional peer hints, no content.
+2. BEP-9 metadata exchange against the peers the locator names — the `x.pe` hints, or the peers DHT discovery answers for that exact info-hash when the link names none (§9.3): obtain the snapshot torrent's info dict and validate it with the same bound/single-file/piece-length checks used for artifacts, plus the `<repoID>.<seq>.snapshot.json` name pattern.
 3. Download the snapshot file; its integrity against `xt` is guaranteed by the torrent piece hashes, so bytes and locator are bound.
 4. Decode strictly, then §3.1 steps 1–2: signature over canonical bytes against the Ed25519 key the repository ID decodes to, then `format` and `repository`.
 5. Cross-check the torrent name and length against the *verified* `repository` and `sequence` (a renamed snapshot torrent fails here even if it parses), plus `dn`/`xl` when present.
-6. For each signed artifact: BEP-9 metadata exchange for its info-hash from the same peers, `checkArtifactMetainfo` (info-hash and length against the signed descriptor), download, `sha256`/`size` verification, then §3.1 steps 3–6 unchanged.
+6. For each signed artifact: BEP-9 metadata exchange for its info-hash from the same peers — or from the discovery answer for that hash when the link named none — `checkArtifactMetainfo` (info-hash and length against the signed descriptor), download, `sha256`/`size` verification, then §3.1 steps 3–6 unchanged.
 
 Consequences that are the point of the design:
 
@@ -389,7 +389,7 @@ The product requirement this section specifies: `got` must support fully decentr
 
 `got` must be usable with **no server anywhere in the path**: no component that is authoritative, none that must be operated by someone other than the participants, and none whose refusal changes *what* a client accepts — at most *whether* it can fetch.
 
-This is already true of verification and must stay true (see §3.1): the trust anchor is the repository key plus content addresses, never a service. What is not yet true is the *share path*: today a consumer needs a pointer file or a magnet link carrying `x.pe` addresses, both of which are side channels handed over out of band (§3.2a, §3.2c). §9.3–§9.4 replace the side channel with self-certifying discovery while leaving the anchor untouched.
+This is already true of verification and must stay true (see §3.1): the trust anchor is the repository key plus content addresses, never a service. The share path needs no server either: a magnet that names only an info-hash resolves through DHT discovery (§3.2c), and the repository name resolves through the signed item (§9.3), so peer addresses and pointer files are conveniences that save a lookup, not requirements. What §9.3–§9.4 still guard is the boundary discovery must respect — it decides only *what to request*, never *what to accept* — and what §9.10 leaves open is reachability at scale (NAT, uTP, PEX, non-loopback dialing), not a missing discovery mechanism.
 
 ### 9.2 Identity: self-certifying, one key
 

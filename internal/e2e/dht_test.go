@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -139,4 +140,77 @@ func (h *harness) gitWithEnv(env []string, dir string, args ...string) (string, 
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// magnetHashRegexp pulls the snapshot info-hash out of a publisher's output,
+// which prints the link the publication is shared by.
+var magnetHashRegexp = regexp.MustCompile(`magnet magnet:\?xt=urn:btih:([0-9a-f]{40})`)
+
+// TestE2EPeerlessMagnetClonesThroughDHT is #32's acceptance test: a consumer
+// holding only `magnet:?xt=urn:btih:<hash>` — no x.pe, no pointer, no
+// repository ID — clones through a real DHT, because the publisher announces
+// every torrent it holds and discovery answers per info-hash. The snapshot is
+// fetched over BEP-9 and the chunks the same way, all without a single explicit
+// peer address.
+func TestE2EPeerlessMagnetClonesThroughDHT(t *testing.T) {
+	h := newHarness(t)
+	relay := dhtRelay(t)
+	publisher := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
+		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
+	if err := h.waitForSequence(1, 90*time.Second); err != nil {
+		t.Fatalf("publish: %v\n%s", err, publisher.output())
+	}
+	match := magnetHashRegexp.FindStringSubmatch(publisher.output())
+	if match == nil {
+		t.Fatalf("publisher output carries no magnet info-hash:\n%s", publisher.output())
+	}
+	link := "magnet:?xt=urn:btih:" + match[1]
+	wantHead := strings.TrimSpace(h.mustGit(h.repoDir, "rev-parse", "HEAD"))
+
+	cloneDir := filepath.Join(h.root, "peerless-clone")
+	if out, err := h.gitWithEnv(h.dhtEnv(relay.Addr()), h.root, "clone", "got::"+link, cloneDir); err != nil {
+		t.Fatalf("git clone got::%s: %v\n%s\npublisher:\n%s", link, err, out, publisher.output())
+	}
+	if _, err := os.Stat(filepath.Join(cloneDir, "README.md")); err != nil {
+		t.Fatalf("peer-less magnet clone is missing README.md: %v", err)
+	}
+	h.mustGit(cloneDir, "fsck", "--strict", "--no-dangling", "--no-progress")
+	if head := strings.TrimSpace(h.mustGit(cloneDir, "rev-parse", "HEAD")); head != wantHead {
+		t.Fatalf("peer-less magnet clone HEAD = %s, want %s", head, wantHead)
+	}
+
+	// The same claim through the CLI's own clone, which wires discovery through
+	// its flags instead of the helper's environment.
+	cliCloneDir := filepath.Join(h.root, "peerless-cli-clone")
+	clone := startProcess(t, h.dhtEnv(relay.Addr()), filepath.Join(binaries, "got"),
+		"clone", "--bootstrap", relay.Addr(), link, cliCloneDir)
+	if err := clone.wait(); err != nil {
+		t.Fatalf("got clone %s: %v\n%s", link, err, clone.output())
+	}
+	if head := strings.TrimSpace(h.mustGit(cliCloneDir, "rev-parse", "HEAD")); head != wantHead {
+		t.Fatalf("peer-less CLI clone HEAD = %s, want %s", head, wantHead)
+	}
+}
+
+// TestE2EPeerlessMagnetWithDiscoveryOffNamesTheRemedy is the loud half of the
+// rule: a peer-less link with the DHT off is refused with the way out, by the
+// helper and by the CLI alike, instead of stalling on peers that cannot arrive.
+func TestE2EPeerlessMagnetWithDiscoveryOffNamesTheRemedy(t *testing.T) {
+	h := newHarness(t)
+	offline := envWith(h.gitEnv(), "GOT_DHT=off")
+	link := "magnet:?xt=urn:btih:" + strings.Repeat("a", 40)
+	if out, err := h.gitWithEnv(offline, h.root, "clone", "got::"+link,
+		filepath.Join(h.root, "peerless-offline")); err == nil {
+		t.Fatalf("git clone of a peer-less magnet with the DHT off succeeded:\n%s", out)
+	} else if !strings.Contains(out, "GOT_DHT") {
+		t.Fatalf("helper refusal does not name the remedy:\n%s", out)
+	}
+	clone := startProcess(t, offline, filepath.Join(binaries, "got"),
+		"clone", link, filepath.Join(h.root, "peerless-offline-cli"))
+	if err := clone.wait(); err == nil {
+		t.Fatalf("got clone of a peer-less magnet with the DHT off succeeded:\n%s", clone.output())
+	}
+	if out := clone.output(); !strings.Contains(out, "GOT_DHT") {
+		t.Fatalf("CLI refusal does not name the remedy:\n%s", out)
+	}
 }

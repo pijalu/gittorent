@@ -38,7 +38,7 @@ command that takes a remote:
 | URL | what it names | needs |
 | --- | --- | --- |
 | `got::/path/pointer.json` | a pointer file: the newest snapshot, plus peers | a path the process can read |
-| `got::magnet:?xt=urn:btih:…` | one publication, by snapshot info-hash (+ `x.pe` hints) | reachable peers |
+| `got::magnet:?xt=urn:btih:…` | one publication, by snapshot info-hash (`x.pe` peer hints optional) | reachable peers, or discovery when the link names none |
 | `got::gotp1:…` | the same publication in ~90 characters | reachable peers |
 | `got::/path/repo.torrent` | the same publication as a BitTorrent document, with the publisher's addresses | reachable peers |
 | `got::got1…` | the repository name, resolved through the DHT | discovery (see below) |
@@ -157,7 +157,7 @@ be polluted.
 | `got: no dht item found for repository …` | name-only URLs need discovery: set `GOT_DHT_BOOTSTRAP`, or use a pointer/magnet/`gotp1:` link instead of `got1…` |
 | `got: cannot follow got1…: … dht discovery is disabled …; using the publication the origin pins` | a warning: `GOT_DHT=off` (or no reachable DHT) means the pinned publication answered from the cache. Nothing failed |
 | `got: following got1…: … timed out …; using the publication the origin pins (if the publisher is on this network, add --peer ADDR and run again)` | the name resolved to an address this machine cannot dial (typical on the publisher's own LAN). Add `GOT_PEERS=<lan-address:port>` |
-| `invalid magnet link: parameter "tr" is not supported in magnet v1` | got has no trackers: use `x.pe` hints or a name |
+| `invalid magnet link: parameter "tr" is not supported in magnet v1` | got has no trackers: use `x.pe` hints, a bare info-hash with discovery on, or a name |
 | clone hangs after `Cloning into …` | no reachable peer holding the bytes. Check the publisher is still serving (`got serve`), and that its address is reachable from this machine |
 
 ## Limits worth knowing before you plan around this

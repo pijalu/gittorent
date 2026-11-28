@@ -126,7 +126,9 @@ to let someone else clone this repository, send them the line above starting wit
 - `repository` — the identity consumers pin; it never changes for a repository.
 - `sequence` — freshness. Monotonic. A consumer refuses a lower one (rollback).
 - `infohash` + `magnet` — the address of the **signed snapshot document's own torrent**; the
-  longer form of the same locator. `x.pe` carries the seeder addresses.
+  longer form of the same locator. `x.pe` carries the seeder addresses and is optional: a link
+  with only `xt` resolves through DHT discovery (needs `GOT_DHT=on`; refused with the remedy
+  when discovery is off), so it keeps working after the publisher's address changes.
 - `pointer` — local convenience file, rewritten on every publication. It names paths on this
   machine, so it is not shareable off-host; use the `share` line for that.
 - `publications` — printed when `got serve` re-seeds more than the newest publication: the
@@ -147,10 +149,11 @@ so a cached copy *is* the named bytes) it only means the bytes were already veri
 | `got: dht item not published: no dht node reachable … configure GOT_DHT_BOOTSTRAP` | a warning, not a failure: the snapshot is published and seeded, only name lookup is unavailable. Use `--offline` to silence it, or publish the pointer/magnet instead |
 | `git-remote-got: no dht item found for repository …` | `--id` needs the DHT record; `--peer` cannot supply it. Ask the publisher for a pointer or a magnet |
 | `no peers available for torrent: timed out transferring artifact` (with the remedy appended) | nobody served the bytes. A clone with no reachable seeder **waits** for its timeout instead of failing fast, so run `got serve --pointer …` on the publishing machine first; it re-seeds the same sequence without minting a new one. Large publications over slow peers that legitimately exceed the 10-minute helper bound: export `GOT_FETCH_TIMEOUT=1h30m` before `git fetch` (a Go duration, plain seconds also accepted) |
-| `no peers available for torrent: no peers supplied for … and no discovery source` | the locator carried no peer hint and discovery is off: pass `--peer ADDRS`, use a magnet with `x.pe`, or drop `--offline` |
+| `no peers available for torrent: no peers supplied for … and no discovery source` | the locator carried no peer hint and discovery is off: pass `--peer ADDRS`, drop `--offline`, or use a locator that names its swarm (a `got1…` name, or a bare magnet) |
+| `dht discovery is disabled: the locator names no peers and discovery is off …` | a magnet with no `x.pe` needs discovery to find its swarm: set `GOT_DHT=on` (+ `GOT_DHT_BOOTSTRAP` for a private swarm), pass `--peer ADDR`, or use the whole link `got serve` prints |
 | `got: snapshot is for a different repository: …` | you pinned the wrong `got1…` id with `--id` |
 | rollback / `ErrRollback` | the pointer points at an older sequence than this cache verified; that is the attack the state file stops. Do not delete `state.json` to "fix" it |
-| `invalid magnet link: parameter "tr" is not supported in magnet v1` | magnets are strict: `xt` (one `urn:btih`) plus `x.pe`; trackers/webseeds are refused, not ignored |
+| `invalid magnet link: parameter "tr" is not supported in magnet v1` | magnets are strict: `xt` (one `urn:btih`) plus optional `x.pe`; trackers/webseeds are refused, not ignored |
 | `invalid packed link: …` | the `gotp1:` line was truncated or altered in transit (a chat client that "fixes" the text, an ellipsis). Ask for the line again; base64 is not resilient to edits |
 | `peer address "0.0.0.0:6882" is not dialable` | the link carries a wildcard bind address, which names no machine. The publisher needs a routable listen address or an up address; nothing a consumer can do |
 | key permission error (`require 0600`) | the repository key is group/world readable; `chmod 600 .git/got/keys/repository.ed25519` (unix only) |

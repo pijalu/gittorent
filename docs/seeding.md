@@ -169,7 +169,10 @@ Reading it:
   `got resolve --pointer <pointer>`.
 - `magnet` — a link that carries everything a consumer needs: the snapshot torrent's own
   info-hash (`xt`), the file name (`dn`), its length (`xl`), and this process's address
-  (`x.pe`). See [Sharing what you published](#8-sharing-what-you-published) for why that is enough.
+  (`x.pe`). The hint is optional: a link carrying only `xt` resolves through DHT discovery
+  wherever `GOT_DHT=on`, which is how the link keeps working when this address changes —
+  as long as some swarm member serves the bytes. See [Sharing what you
+  published](#8-sharing-what-you-published) for the whole locator menu.
 - `pointer` — where the mutable pointer was written. Omit `--pointer` to use
   `<git-dir>/got/pointer.json`.
 - `seeders` — the address(es) this process is seeding on. Recorded in the pointer so consumers
@@ -564,7 +567,12 @@ The longer forms still work, and `got publish` prints them for callers that need
   ```
 
   `xt=urn:btih:…` names the snapshot document's own torrent; `dn` and `xl` are the snapshot file's
-  name and length (cross-checks only); `x.pe` is the publisher's address.
+  name and length (cross-checks only); `x.pe` is the publisher's address. The address is
+  optional: strip everything after the info-hash and the bare `magnet:?xt=urn:btih:<hash>`
+  still works wherever discovery is on (`GOT_DHT=on`) — the consumer then finds the swarm the
+  same way a `got1…` name does, and announces what it verified like any other member. With
+  discovery off the bare form is refused up front with the remedy, so the safest thing to send
+  is the line exactly as printed.
 - **pointer file** — a local path, which is what you want for CI, a shared disk or the same
   machine.
 - **torrent file** (`--torrent repo.torrent`) — the same snapshot torrent as a BitTorrent
@@ -854,7 +862,7 @@ Consequences for you as a publisher:
 | Only your own machine can clone | The publisher's announce address was a LAN address and the consumer is outside that LAN: the DHT advertises what the host can see, and NAT keeps the rest out. Put both on the same network, pass `--peer <public-host>:<port>`, or forward the port. |
 | `serving; press ctrl-c to stop` then the terminal closes | Seeding stopped; restart with `got serve --pointer <pointer>` to serve the same sequence. |
 | Consumer says `Already up to date.` | Correct: the cache holds that exact snapshot. Publish a new commit to move the sequence. |
-| `invalid magnet link: no x.pe peer hint; ask the publisher ...` | The link was truncated or hand-written without peers: copy the whole link `got publish`/`got serve` printed. |
+| `dht discovery is disabled: the locator names no peers and discovery is off …` | A magnet with no `x.pe` needs discovery to find its swarm: set `GOT_DHT=on` (and `GOT_DHT_BOOTSTRAP` for a private swarm), pass `--peer <addr>`, or use the whole link `got publish`/`got serve` printed, which carries the publisher's address. |
 | `magnet could not be resolved and nothing is cached` | The publisher is gone and this cache never verified that info-hash: restart it (`got serve`) and use the link it prints. |
 | `got resolve --magnet` prints `cached true` | The publisher was unreachable; the descriptor came from the local cache. It is a cache hit, not proof the publication is still being served. |
 | Publishing a small change re-sends too much | Chunks are the unit of transfer, so `--chunk-bytes 256k` (or `GOT_CHUNK_BYTES`) splits the history further and bounds what an update costs. The default is 512k; the trade is more torrents for a smaller update, measured in [`concepts.md`](concepts.md#what-an-update-costs-and-the-knob-that-decides-it). |

@@ -75,6 +75,23 @@ func TestParseValid(t *testing.T) {
 			wantHash:  infoHash,
 			wantPeers: []string{"[::1]:5"},
 		},
+		{
+			// A link may name its swarm by info-hash alone and leave the peers
+			// to discovery; parsing accepts it, and who to ask is decided when
+			// the locator is wired up (the DHT or an explicit refusal).
+			name:      "no peer hints",
+			uri:       "magnet:?xt=urn:btih:" + infoHash,
+			wantHash:  infoHash,
+			wantPeers: nil,
+		},
+		{
+			name:      "no peer hints with dn and xl",
+			uri:       "magnet:?xt=urn:btih:" + infoHash + "&dn=" + name + "&xl=1234",
+			wantHash:  infoHash,
+			wantName:  name,
+			wantLen:   1234,
+			wantPeers: nil,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -139,8 +156,6 @@ func TestParseRejectsHostileInput(t *testing.T) {
 			want: "appears 2 times"},
 		{name: "trailing separator", uri: "magnet:?xt=urn:btih:" + infoHash + "&" + peer + "&",
 			want: "empty query parameter"},
-		{name: "no peers", uri: "magnet:?xt=urn:btih:" + infoHash, want: "no x.pe peer hint"},
-		{name: "empty peer", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=", want: "no x.pe peer hint"},
 		{name: "wildcard peer", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=0.0.0.0:6881",
 			want: "not dialable"},
 		{name: "peer without port", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=127.0.0.1",
@@ -228,7 +243,6 @@ func TestNewRejectsBadInput(t *testing.T) {
 		{name: "bad name", hash: infoHash, dn: "evil", peers: []string{"127.0.0.1:1"}},
 		{name: "negative length", hash: infoHash, dn: magnet.SnapshotName(id, 1), length: -1,
 			peers: []string{"127.0.0.1:1"}},
-		{name: "no peers", hash: infoHash, dn: magnet.SnapshotName(id, 1)},
 		{name: "wildcard peer", hash: infoHash, dn: magnet.SnapshotName(id, 1), peers: []string{"0.0.0.0:5"}},
 	}
 	for _, tc := range cases {
@@ -237,6 +251,31 @@ func TestNewRejectsBadInput(t *testing.T) {
 				t.Fatalf("New(%q, %q, %d, %v) accepted invalid input", tc.hash, tc.dn, tc.length, tc.peers)
 			}
 		})
+	}
+}
+
+// TestNewAcceptsPeerlessLink covers the constructor side of the peer-less link:
+// a link without hints is well-formed, and round-trips without inventing peers.
+func TestNewAcceptsPeerlessLink(t *testing.T) {
+	id := repoID(t)
+	name := magnet.SnapshotName(id, 3)
+	link, err := magnet.New(infoHash, name, 4096, nil)
+	if err != nil {
+		t.Fatalf("New with no peers: %v", err)
+	}
+	if len(link.Peers) != 0 {
+		t.Fatalf("peers = %v, want none", link.Peers)
+	}
+	rendered := link.String()
+	if strings.Contains(rendered, "x.pe") {
+		t.Fatalf("rendered peer-less link = %q, want no x.pe parameter", rendered)
+	}
+	parsed, err := magnet.Parse(rendered)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", rendered, err)
+	}
+	if parsed.String() != rendered {
+		t.Fatalf("re-encoded link = %q, want %q", parsed.String(), rendered)
 	}
 }
 

@@ -157,6 +157,62 @@ func TestMetadataRejectsBadInput(t *testing.T) {
 	}
 }
 
+// TestDiscoverSuppliesThePeers proves a transfer with no peer hints at all
+// completes when discovery answers: this is the peer-less magnet path, where
+// every peer address comes from the Discover callback instead of the link.
+func TestDiscoverSuppliesThePeers(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	bundle, snap, dataDir := stageTwo(t, root, artifact.PieceLength+4096)
+	seeder, err := torrentx.Seed(ctx, dataDir, "127.0.0.1:0", bundle.Metainfo, snap.Metainfo)
+	if err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+	t.Cleanup(seeder.Close)
+
+	hints := seeder.Addrs()
+	discover := func(ctx context.Context) ([]string, error) { return hints, nil }
+	// Metadata by discovery alone, then the whole file by discovery alone: the
+	// two halves of a peer-less magnet resolution, neither given a single hint.
+	info, miBytes, err := torrentx.Metadata(ctx, torrentx.MetadataSpec{
+		DataDir:  filepath.Join(root, "meta"),
+		InfoHash: snap.InfoHash,
+		Discover: discover,
+		Timeout:  60 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Metadata with discovery only: %v", err)
+	}
+	if info.InfoHash != snap.InfoHash || len(miBytes) == 0 {
+		t.Fatalf("metadata = %+v, want %s and non-empty metainfo", info, snap.InfoHash)
+	}
+	got, _, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
+		DataDir:  filepath.Join(root, "download"),
+		InfoHash: snap.InfoHash,
+		Discover: discover,
+		Timeout:  60 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("DownloadByInfoHash with discovery only: %v", err)
+	}
+	if got.InfoHash != snap.InfoHash {
+		t.Fatalf("downloaded info-hash = %s, want %s", got.InfoHash, snap.InfoHash)
+	}
+	staged, err := os.ReadFile(filepath.Join(dataDir, snap.Name))
+	if err != nil {
+		t.Fatalf("read staged snapshot: %v", err)
+	}
+	downloaded, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read download: %v", err)
+	}
+	if string(downloaded) != string(staged) {
+		t.Fatal("discovery-only download differs from the staged bytes")
+	}
+}
+
 // TestMetadataTimesOut proves the resolver gives up instead of hanging when the
 // peers it was given do not serve the requested torrent.
 func TestMetadataTimesOut(t *testing.T) {

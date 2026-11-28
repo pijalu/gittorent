@@ -369,22 +369,7 @@ func (r *Resolver) peers(ctx context.Context, infoHash string) ([]string, error)
 
 // lookupPeers runs the bounded announce traversal for one info-hash.
 func (r *Resolver) lookupPeers(ctx context.Context, infoHash string) ([]string, error) {
-	deadline := time.Now().Add(r.timeout())
-	var lastErr error
-	for attempt := 0; ; attempt++ {
-		peers, err := r.Node.Peers(ctx, infoHash)
-		if err != nil {
-			lastErr = err
-		} else if len(peers) > 0 || attempt >= peerAttempts {
-			return peers, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, lastErr
-		}
-		if err := sleepCtx(ctx, peerRetryDelay); err != nil {
-			return nil, err
-		}
-	}
+	return PeersBounded(ctx, r.Node, r.timeout(), infoHash)
 }
 
 // sleepCtx waits for d or until the caller gives up.

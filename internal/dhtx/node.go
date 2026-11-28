@@ -445,6 +445,34 @@ func (n *Node) Peers(ctx context.Context, infoHash string) ([]string, error) {
 	return collectPeers(ctx, ann.Peers), nil
 }
 
+// PeersBounded runs the bounded announce traversal for one info-hash: up to
+// peerAttempts lookups with peerRetryDelay between them, until peers come back,
+// the attempts run out, or the timeout expires. An empty first answer is not an
+// answer: a seeder announces asynchronously, so the first get_peers after a
+// fresh announce legitimately comes back empty, and "nobody is seeding" may only
+// be reported after several traversals have had their chance.
+func PeersBounded(ctx context.Context, node *Node, timeout time.Duration, infoHash string) ([]string, error) {
+	if node == nil {
+		return nil, fmt.Errorf("look up peers for %s: no dht node", infoHash)
+	}
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for attempt := 0; ; attempt++ {
+		peers, err := node.Peers(ctx, infoHash)
+		if err != nil {
+			lastErr = err
+		} else if len(peers) > 0 || attempt >= peerAttempts {
+			return peers, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, lastErr
+		}
+		if err := sleepCtx(ctx, peerRetryDelay); err != nil {
+			return nil, err
+		}
+	}
+}
+
 // collectPeers reads peer values until the traversal stalls or the quiet period
 // after the last answer expires.
 func collectPeers(ctx context.Context, values <-chan dht.PeersValues) []string {

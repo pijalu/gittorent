@@ -42,6 +42,24 @@ type Source struct {
 	// that metainfo and skips the BEP-9 metadata exchange; every check the link path
 	// performs still runs, so a torrent file is no more trusted than a link.
 	Metainfo []byte
+
+	// discovery is the swarm half of a peer-less resolution: it is nil for a
+	// link that carries its own peer hints, which need no discovery at all, and
+	// set by the locator wiring when the link names no peers but the DHT is
+	// available. The swarm interface itself lives in swarm.go with the code
+	// that uses it.
+	discovery *swarmState
+}
+
+// AttachSwarm gives a peer-less link its discovery source. It must be called
+// before the first Resolve, and only when the link carries no peer hints: a
+// link that names its peers dials them directly and stays off the network
+// around them, exactly as before.
+func (s *Source) AttachSwarm(sw Swarm, warn func(string)) {
+	if len(s.Link.Peers) > 0 {
+		return
+	}
+	s.discovery = &swarmState{swarm: sw, warn: warn}
 }
 
 // NewSource parses a magnet link and prepares a resolver for it. Parsing here
@@ -91,6 +109,9 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	if len(s.Metainfo) > 0 {
 		return s.resolveExact(ctx, dir)
 	}
+	if s.discovered() {
+		return s.resolveDiscovered(ctx)
+	}
 	info, miBytes, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
 		DataDir:  dir,
 		InfoHash: s.Link.SnapshotInfoHash,
@@ -118,6 +139,39 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
 }
 
+// resolveDiscovered runs a peer-less resolution on the source's own hybrid
+// peer: BEP-9 metadata first, then the bytes, every peer address coming from
+// discovery because the link names none. When the snapshot is verified against
+// its torrent, the peer holds and announces it, so a peer-less clone is a
+// contribution like every other (§9.6).
+func (s *Source) resolveDiscovered(ctx context.Context) (pointer.Snapshot, error) {
+	peer, err := s.transferPeer()
+	if err != nil {
+		return pointer.Snapshot{}, err
+	}
+	info, miBytes, path, err := peer.FetchByInfoHash(ctx, torrentx.FetchSpec{
+		InfoHash: s.Link.SnapshotInfoHash,
+		Peers:    s.discoveryPeers(ctx, s.Link.SnapshotInfoHash),
+		Discover: s.discover(s.Link.SnapshotInfoHash),
+		Timeout:  s.Timeout,
+	})
+	if err != nil {
+		return s.fallback(s.dataDir(), err)
+	}
+	if err := s.checkTorrent(info); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	bytes, err := readSnapshotFile(path, info.Length)
+	if err != nil {
+		return pointer.Snapshot{}, err
+	}
+	if err := s.checkContent(info, bytes); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	s.serve(miBytes)
+	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
+}
+
 // resolveExact downloads the snapshot from metainfo the caller already holds. It is
 // the .torrent-file path: the info dict does not have to be exchanged first, but the
 // torrent is still checked against the link it was read into, its bytes are still
@@ -134,12 +188,7 @@ func (s *Source) resolveExact(ctx context.Context, dir string) (pointer.Snapshot
 	if err := s.checkTorrent(info); err != nil {
 		return pointer.Snapshot{}, err
 	}
-	path, err := torrentx.Download(ctx, torrentx.DownloadSpec{
-		DataDir:  dir,
-		Metainfo: s.Metainfo,
-		Peers:    s.Link.Peers,
-		Timeout:  s.Timeout,
-	})
+	path, err := s.downloadExact(ctx, dir, info)
 	if err != nil {
 		return s.fallback(dir, err)
 	}
@@ -150,30 +199,79 @@ func (s *Source) resolveExact(ctx context.Context, dir string) (pointer.Snapshot
 	if err := s.checkContent(info, bytes); err != nil {
 		return pointer.Snapshot{}, err
 	}
+	s.serve(s.Metainfo)
 	if err := storeMetainfo(dir, info, s.Metainfo); err != nil {
 		return pointer.Snapshot{}, err
 	}
 	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
 }
 
+// downloadExact transfers a snapshot whose metainfo the caller already holds:
+// a throwaway client dials the link's hints directly, while a discovery-backed
+// source runs on its persistent peer so the bytes are held for the next
+// consumer the moment they are verified.
+func (s *Source) downloadExact(ctx context.Context, dir string, info artifact.Info) (string, error) {
+	if !s.discovered() {
+		return torrentx.Download(ctx, torrentx.DownloadSpec{
+			DataDir:  dir,
+			Metainfo: s.Metainfo,
+			Peers:    s.Link.Peers,
+			Timeout:  s.Timeout,
+		})
+	}
+	peer, err := s.transferPeer()
+	if err != nil {
+		return "", err
+	}
+	return peer.Fetch(ctx, torrentx.FetchSpec{
+		InfoHash:   info.InfoHash,
+		Metainfo:   s.Metainfo,
+		Peers:      s.discoveryPeers(ctx, info.InfoHash),
+		Discover:   s.discover(info.InfoHash),
+		WantSHA256: "",
+		Timeout:    s.Timeout,
+	})
+}
+
 // fallback explains a transfer that produced nothing: a cached copy of this pinned
-// publication is still the answer, and without one the peers are simply gone.
+// publication is still the answer, and without one the swarm is simply gone. The
+// remedy names the two ways a peer-less link can reach somebody: a hint from the
+// publisher, or a DHT to ask.
 func (s *Source) fallback(dir string, cause error) (pointer.Snapshot, error) {
 	if cached, cachedErr := s.cachedSnapshot(dir); cachedErr == nil {
 		return cached, nil
+	}
+	if s.discovered() {
+		return pointer.Snapshot{}, fmt.Errorf("%w: %v (no peer answered for %s; "+
+			"ask the publisher to run `got serve` so the swarm has a member, or check GOT_DHT_BOOTSTRAP)",
+			ErrOffline, cause, s.Link.SnapshotInfoHash)
 	}
 	return pointer.Snapshot{}, fmt.Errorf("%w: %v (peers %v are unreachable; ask the publisher to run `got serve` and share the link it prints)",
 		ErrOffline, cause, s.Link.Peers)
 }
 
-// MetainfoFor resolves an artifact's info dict over BEP-9 from the same peers.
-// The returned bytes are an untrusted hint until `fetch` checks them against the
-// signed descriptor.
+// MetainfoFor resolves an artifact's info dict over BEP-9 from the link's peers
+// and, when discovery is attached, from the swarm's announcements. The returned
+// bytes are an untrusted hint until `fetch` checks them against the signed
+// descriptor.
 func (s *Source) MetainfoFor(ctx context.Context, infoHash string) ([]byte, error) {
-	_, miBytes, err := torrentx.Metadata(ctx, torrentx.MetadataSpec{
-		DataDir:  s.dataDir(),
+	if !s.discovered() {
+		_, miBytes, err := torrentx.Metadata(ctx, torrentx.MetadataSpec{
+			DataDir:  s.dataDir(),
+			InfoHash: infoHash,
+			Peers:    s.Link.Peers,
+			Timeout:  s.Timeout,
+		})
+		return miBytes, err
+	}
+	peer, err := s.transferPeer()
+	if err != nil {
+		return nil, err
+	}
+	_, miBytes, err := peer.Metadata(ctx, torrentx.FetchSpec{
 		InfoHash: infoHash,
-		Peers:    s.Link.Peers,
+		Peers:    s.discoveryPeers(ctx, infoHash),
+		Discover: s.discover(infoHash),
 		Timeout:  s.Timeout,
 	})
 	return miBytes, err

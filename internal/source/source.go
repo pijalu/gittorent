@@ -56,18 +56,18 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 	case strings.HasPrefix(target, FollowPrefix):
 		return Follow(strings.TrimPrefix(target, FollowPrefix), cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, magnet.Scheme):
-		return magnet.NewSource(target, cacheRoot, timeout)
+		return MagnetFor(target, cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, packed.Prefix):
-		return packed.NewSource(target, cacheRoot, timeout)
+		return PackedFor(target, cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, "file:"):
-		return fileSource(strings.TrimPrefix(target, "file:"), cacheRoot, timeout)
+		return fileSource(strings.TrimPrefix(target, "file:"), cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, "http://"), strings.HasPrefix(target, "https://"):
 		// A pointer feed over HTTP would be a server in the path, which this
 		// protocol does not have; say so instead of dialling it.
 		return nil, fmt.Errorf("locator %q is a web URL: got has no pointer feed over HTTP, "+
 			"use a pointer file, a magnet link, a torrent file or a repository id", url)
 	case strings.HasSuffix(target, torrentfile.Suffix), NamesFile(target):
-		return fileSource(target, cacheRoot, timeout)
+		return fileSource(target, cacheRoot, timeout, warn)
 	case IsRepoID(target):
 		return DHT(target, cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, "got1"):
@@ -80,9 +80,9 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 // fileSource resolves a locator that names a path: a `.torrent` suffix names a
 // torrent document, anything else is read as a pointer file. The file: scheme is
 // stripped before this runs, so `file:out.torrent` resolves like `out.torrent`.
-func fileSource(path, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
+func fileSource(path, cacheRoot string, timeout time.Duration, warn func(string)) (fetch.Source, error) {
 	if strings.HasSuffix(path, torrentfile.Suffix) {
-		return torrentfile.NewSource(path, cacheRoot, timeout)
+		return TorrentFileFor(path, cacheRoot, timeout, warn)
 	}
 	return pointer.FileResolver{Path: path}, nil
 }

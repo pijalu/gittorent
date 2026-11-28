@@ -177,7 +177,9 @@ func resolverFor(loc locators, flags *dhtFlags, timeout time.Duration) (fetch.So
 // arrived as a flag, as a positional argument, or as a `got::` remote URL. Routing
 // mirrors source.For: the disk wins over prefix routing, so an existing file with a
 // `got1…` name is read as a pointer, and only a well-formed non-file ID reaches the
-// DHT.
+// DHT. The magnet-path forms go through source's constructors, so the peer-less
+// rule — discovery attached, or refused with the remedy — is decided in exactly
+// one place for the CLI and the remote helper alike.
 func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
 	switch {
 	case strings.HasPrefix(location, packed.Prefix):
@@ -185,13 +187,13 @@ func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration
 		if err != nil {
 			return nil, err
 		}
-		return packed.NewSource(location, cacheRoot, timeout)
+		return source.PackedFor(location, cacheRoot, timeout, warn)
 	case strings.HasPrefix(location, magnet.Scheme):
 		cacheRoot, err := fetch.DefaultCacheRoot()
 		if err != nil {
 			return nil, err
 		}
-		return magnet.NewSource(location, cacheRoot, timeout)
+		return source.MagnetFor(location, cacheRoot, timeout, warn)
 	case strings.HasSuffix(location, torrentfile.Suffix), source.NamesFile(location):
 		// A torrent suffix always names a document; any other existing file is a
 		// pointer, even one whose name starts with got1. A clone records the link a
@@ -203,7 +205,7 @@ func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration
 			return nil, err
 		}
 		if strings.HasSuffix(location, torrentfile.Suffix) {
-			return torrentfile.NewSource(location, cacheRoot, timeout)
+			return source.TorrentFileFor(location, cacheRoot, timeout, warn)
 		}
 		return pointer.FileResolver{Path: location}, nil
 	case strings.HasPrefix(location, "got1"):

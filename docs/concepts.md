@@ -65,7 +65,7 @@ remains: a fork seeds its upstream's chunks only when it publishes with the same
 | --- | --- | --- |
 | **packed link** | `gotp1:…`, ~90 characters: repository key, sequence, snapshot info-hash, peers | sharing in a chat message; it survives a paste unedited |
 | **pointer file** | a small JSON file naming the newest snapshot and the peers serving it | local convenience, CI, a hand-off that is not public |
-| **magnet link** | `magnet:?xt=urn:btih:…` — the info-hash of the signed snapshot torrent, plus `x.pe` peer hints | self-contained sharing; nothing mutable is transmitted |
+| **magnet link** | `magnet:?xt=urn:btih:…` — the info-hash of the signed snapshot torrent, with optional `x.pe` peer hints | self-contained sharing; nothing mutable is transmitted |
 | **torrent file** | `…torrent` — the standard BitTorrent document for the snapshot torrent, with the publisher's addresses under `nodes` | a file can travel where a message cannot: an attachment, a USB stick, a download directory, a script |
 | **repository name** | `got1…`, resolved through a signed BEP-44 DHT item | discovery with no link at all |
 
@@ -138,13 +138,27 @@ records the **magnet link** it names as the origin, not the path, because a path
 the next machine.
 
 Magnet v1 is strict on purpose: `xt` must be exactly one `urn:btih` hash (40 hex or 32 base32),
-`x.pe` must be at least one address another machine can dial, and tracker/webseed/discovery
-parameters (`tr`, `ws`, `as`, `xs`) are **rejected with a reason** instead of being ignored —
-nothing here would honour them:
+tracker/webseed/discovery parameters (`tr`, `ws`, `as`, `xs`) are **rejected with a reason**
+instead of being ignored — nothing here would honour them:
 
 ```console
 $ got resolve --magnet 'magnet:?xt=urn:btmh:1220deadbeef&x.pe=127.0.0.1:6881'
 got: invalid magnet link: xt "urn:btmh:1220deadbeef" is not a urn:btih: info-hash (v2/urn:btmh links are not supported)
+```
+
+`x.pe` peer hints are optional. A link that carries them dials exactly those
+addresses and needs nothing else — the hints are the whole network definition
+its publisher chose, so such a link never touches the DHT. A link that names its
+swarm by info-hash alone (`magnet:?xt=urn:btih:<hash>` with no `x.pe`) is
+usable wherever discovery is on: the same DHT announces that make a
+name-only `got1…` clone work also answer per info-hash, so the snapshot and
+every chunk are found without a single explicit address, and the client
+announces what it just verified like any other swarm member. With `GOT_DHT=off`
+(or `--offline`) the peer-less link is refused up front, naming the remedy:
+
+```console
+$ got resolve --magnet 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567'
+got: dht discovery is disabled: the locator names no peers and discovery is off: set GOT_DHT=on (and GOT_DHT_BOOTSTRAP for a private swarm), pass --peer, or ask the publisher for the link `got serve` prints, which carries its address
 ```
 
 Peer discovery has one owner: `internal/dhtx` resolves repository names and hands peer lists to

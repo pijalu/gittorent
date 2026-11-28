@@ -30,8 +30,12 @@ type MetadataSpec struct {
 	DataDir string
 	// InfoHash is the v1 info-hash in lowercase hex.
 	InfoHash string
-	// Peers are explicit "host:port" addresses; swarm discovery is disabled.
+	// Peers are explicit "host:port" addresses; swarm discovery is disabled
+	// unless Discover is also set.
 	Peers []string
+	// Discover is polled while the exchange runs, so a locator with no peer
+	// hints waits for discovery instead of failing outright (§9.6).
+	Discover func(ctx context.Context) ([]string, error)
 	// Timeout bounds the exchange when ctx has no deadline.
 	Timeout time.Duration
 }
@@ -44,7 +48,12 @@ func Metadata(ctx context.Context, spec MetadataSpec) (artifact.Info, []byte, er
 		return artifact.Info{}, nil, err
 	}
 	defer func() { _ = peer.Close() }()
-	return peer.Metadata(ctx, FetchSpec{InfoHash: spec.InfoHash, Peers: spec.Peers, Timeout: spec.Timeout})
+	return peer.Metadata(ctx, FetchSpec{
+		InfoHash: spec.InfoHash,
+		Peers:    spec.Peers,
+		Discover: spec.Discover,
+		Timeout:  spec.Timeout,
+	})
 }
 
 // ByInfoHashSpec asks for a whole single-file torrent by info-hash: metadata
@@ -56,6 +65,9 @@ type ByInfoHashSpec struct {
 	InfoHash string
 	// Peers are explicit "host:port" addresses.
 	Peers []string
+	// Discover is polled while the transfer runs, so a locator with no peer
+	// hints waits for discovery instead of failing outright (§9.6).
+	Discover func(ctx context.Context) ([]string, error)
 	// Timeout bounds the whole transfer when ctx has no deadline.
 	Timeout time.Duration
 }
@@ -74,6 +86,7 @@ func DownloadByInfoHash(ctx context.Context, spec ByInfoHashSpec) (artifact.Info
 	info, miBytes, path, err := peer.FetchByInfoHash(ctx, FetchSpec{
 		InfoHash: spec.InfoHash,
 		Peers:    spec.Peers,
+		Discover: spec.Discover,
 		Timeout:  spec.Timeout,
 	})
 	if err != nil {
