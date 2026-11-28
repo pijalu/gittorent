@@ -87,10 +87,11 @@ to let someone else clone this repository, send them the line above starting wit
 <span class="k">Cloning into</span> 'copy'...
 sequence 1
 checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
-<span class="k">remote origin</span> got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw</pre>
-      <p class="small muted">A pointer file, a magnet link and a repository name work the same
-      way when a file can travel. A link pins one publication; <code>got pull --id got1…</code>
-      follows the newest one.</p>
+<span class="k">remote origin</span> got::follow:gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw</pre>
+      <p class="small muted">A pointer file, a magnet link, a <code>.torrent</code> file and a
+      repository name work the same way when a file can travel. A link pins one publication, so
+      the clone is exactly what was shared; the <code>follow:</code> marker in <code>origin</code>
+      makes the next pull follow the newest one.</p>
     </li>
 
     <li>Move it forward. Publishing again bumps the <code>sequence</code>; consumers update:
@@ -99,8 +100,8 @@ got publish --pointer /tmp/got-share/pointer.json
 <span class="k">share</span> gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAr4htYW1xACRB8g--BTqv3Dk0J7dAQTAqACJ5OI
 <span class="k">sequence</span> 2
 
-<span class="c"># in the clone, following the newest publication by name</span>
-got pull --id got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
+<span class="c"># in the clone, following the newest publication of the repository</span>
+got pull
 from 0a18d19
 to f99c428
 ref refs/heads/main

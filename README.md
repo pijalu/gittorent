@@ -19,10 +19,10 @@ Project site: <https://pijalu.github.io/gittorent/>
 
 ## Thirty seconds, real output
 
-A screenshot of the same quick start on the [project page](https://pijalu.github.io/gittorent/#quickstart)
-(rendered from this repository's own demo run):
-
-![got quick start: init, publish, clone and pull with real output](docs/assets/quickstart.png)
+Every console block in this README is copied from a real run of the commands shown, not written by
+hand. (There used to be a screenshot of the quick start here; a picture of a terminal goes stale
+the moment the output changes and nothing can check it, so the transcripts are the only artifact of
+record.)
 
 A repository is published from the source machine (this is an actual run, trimmed to the lines
 that matter):
@@ -59,7 +59,7 @@ $ got clone gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1Wuu
 Cloning into 'copy'...
 sequence 1
 checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
-remote origin got::gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
+remote origin got::follow:gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
 ```
 
 A pointer file, a magnet link, a `.torrent` file and the bare repository name all work the same

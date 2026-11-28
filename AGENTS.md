@@ -236,10 +236,9 @@ text.
 Every code block on the site is a transcript of a real run — update the HTML when a command's
 output changes, and keep `docs/seeding.md` (the canonical publisher guide) in sync with it.
 `docs/concepts.md` is the deep dive: the site and the README stay high level and link to it rather
-than explaining chunks, snapshots and the verification order themselves. `docs/assets/quickstart.png`
-is a real screenshot of the site's quick-start section (re-capture it with headless Chrome after
-editing that section: `--headless --force-device-scale-factor=2 --window-size=1280,2380
---screenshot=docs/assets/quickstart.png file://$PWD/docs/index.html`).
+than explaining chunks, snapshots and the verification order themselves. Console blocks are the
+only artifact of record — there is no screenshot, because a picture of a terminal goes stale as
+soon as the output changes and no test can check it.
 
 ## Agent skill
 
