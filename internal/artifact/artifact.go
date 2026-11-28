@@ -9,6 +9,7 @@ package artifact
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"errors"
 	"fmt"
 	"os"
@@ -43,6 +44,9 @@ var (
 	ErrUnsafeMetainfo = errors.New("unsafe metainfo")
 	// ErrNotRegularFile reports a path that is not a plain file.
 	ErrNotRegularFile = errors.New("not a regular file")
+	// ErrPieceMismatch reports data that does not hash to the piece hashes its
+	// torrent declares.
+	ErrPieceMismatch = errors.New("data does not match the torrent's piece hashes")
 )
 
 // Descriptor is a staged artifact and the metainfo that publishes it.
@@ -256,6 +260,38 @@ func validateSingleFileInfo(info metainfo.Info) error {
 func validatePieceLength(info metainfo.Info) error {
 	if info.PieceLength < MinPieceLength || info.PieceLength > MaxPieceLength {
 		return fmt.Errorf("%w: piece length %d is outside %d..%d", ErrUnsafeMetainfo, info.PieceLength, MinPieceLength, MaxPieceLength)
+	}
+	return nil
+}
+
+// VerifyData proves a file is exactly the data its torrent describes: the same
+// strict shape checks as Parse, then every piece re-hashed and compared against
+// the metainfo's piece hashes. It is how a cache answers for bytes after the
+// download that produced them is over: the client that wrote them was bound by
+// these hashes, and this re-checks the binding without a peer.
+func VerifyData(data []byte, miBytes []byte) error {
+	mi, err := loadMetainfo(miBytes)
+	if err != nil {
+		return err
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return fmt.Errorf("%w: decode torrent info: %v", ErrUnsafeMetainfo, err)
+	}
+	if err := validateSingleFileInfo(info); err != nil {
+		return err
+	}
+	if int64(len(data)) != info.Length {
+		return fmt.Errorf("%w: data is %d bytes, torrent says %d", ErrPieceMismatch, len(data), info.Length)
+	}
+	span := int64(info.PieceLength)
+	for i := int64(0); i*span < info.Length; i++ {
+		start := i * span
+		end := min(start+span, info.Length)
+		sum := sha1.Sum(data[start:end])
+		if !bytes.Equal(sum[:], info.Pieces[i*sha1.Size:(i+1)*sha1.Size]) {
+			return fmt.Errorf("%w: piece %d of %s hashes elsewhere", ErrPieceMismatch, i, info.Name)
+		}
 	}
 	return nil
 }

@@ -96,6 +96,36 @@ func TestIngestIsDeterministic(t *testing.T) {
 	}
 }
 
+// TestVerifyDataProvesCachedBytes is the cache-side guarantee: the bytes a
+// download left behind re-hash to the metainfo's pieces, a flipped byte is
+// refused, and so is data of the wrong length.
+func TestVerifyDataProvesCachedBytes(t *testing.T) {
+	dir, src := stageFixture(t, artifact.PieceLength*2+1234)
+	desc, err := dir.Ingest(src, "got-1.bundle")
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	data, err := os.ReadFile(desc.Path)
+	if err != nil {
+		t.Fatalf("read staged data: %v", err)
+	}
+	if err := artifact.VerifyData(data, desc.Metainfo); err != nil {
+		t.Fatalf("VerifyData on the staged bytes: %v", err)
+	}
+
+	flipped := append([]byte(nil), data...)
+	flipped[0] ^= 0xff
+	if err := artifact.VerifyData(flipped, desc.Metainfo); !errors.Is(err, artifact.ErrPieceMismatch) {
+		t.Fatalf("VerifyData on corrupted data = %v, want ErrPieceMismatch", err)
+	}
+	if err := artifact.VerifyData(data[:len(data)-1], desc.Metainfo); !errors.Is(err, artifact.ErrPieceMismatch) {
+		t.Fatalf("VerifyData on truncated data = %v, want ErrPieceMismatch", err)
+	}
+	if err := artifact.VerifyData(data, []byte("not a torrent")); !errors.Is(err, artifact.ErrUnsafeMetainfo) {
+		t.Fatalf("VerifyData with junk metainfo = %v, want ErrUnsafeMetainfo", err)
+	}
+}
+
 func TestIngestRejectsSymlink(t *testing.T) {
 	root := t.TempDir()
 	target := writeFile(t, filepath.Join(root, "real.bundle"), 4096)

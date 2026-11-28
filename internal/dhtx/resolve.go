@@ -281,8 +281,11 @@ func crossCheckDocument(repoID string, item Item, data []byte) error {
 }
 
 // cachedSnapshot returns the highest-sequence snapshot already downloaded for
-// this repository. Its bytes came from a torrent, so they are bound by piece
-// hashes; the signature is verified by the caller either way.
+// this repository. A candidate that still has its metainfo beside it is
+// re-verified against that torrent's piece hashes before it may answer; one
+// without (a cache from an older build) is only bounded and named here, and the
+// signature plus the sequence guard the caller runs still refuse anything the
+// publisher did not sign.
 func (r *Resolver) cachedSnapshot() (pointer.Snapshot, error) {
 	entries, err := os.ReadDir(r.DataDir)
 	if err != nil {
@@ -294,13 +297,22 @@ func (r *Resolver) cachedSnapshot() (pointer.Snapshot, error) {
 		if entry.IsDir() {
 			continue
 		}
-		repository, sequence, err := magnet.SplitSnapshotName(entry.Name())
+		name := entry.Name()
+		repository, sequence, err := magnet.SplitSnapshotName(name)
 		if err != nil || repository != r.RepoID || sequence <= bestSeq {
 			continue
 		}
-		data, err := readCachedSnapshot(filepath.Join(r.DataDir, entry.Name()), 0)
+		data, err := readCachedSnapshot(filepath.Join(r.DataDir, name), 0)
 		if err != nil {
 			continue
+		}
+		if miBytes, err := os.ReadFile(filepath.Join(r.DataDir, name+".torrent")); err == nil {
+			// The metainfo is still here, so the binding a download had can be
+			// re-checked without a peer. An entry that fails it is skipped, not
+			// served.
+			if err := artifact.VerifyData(data, miBytes); err != nil {
+				continue
+			}
 		}
 		bestSeq = sequence
 		best = pointer.Snapshot{Bytes: data, Cached: true}

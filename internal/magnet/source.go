@@ -68,12 +68,18 @@ func (s *Source) dataDir() string {
 	return filepath.Join(s.CacheRoot, "magnets", s.Link.SnapshotInfoHash)
 }
 
-// Resolve returns the snapshot torrent's bytes for this link. A link pins one
-// publication, so a cached copy of that exact info-hash is the same bytes by
-// construction: the torrent's piece hashes bind the cache entry to the link. The
-// cache is therefore consulted first, which makes re-resolving a pinned link (an
-// origin kept by a clone, a link pasted twice) instant instead of a two-minute wait
-// for peers that owe nobody an answer.
+// Resolve returns the snapshot torrent's bytes for this link. The cache is
+// consulted first, which makes re-resolving a pinned link (an origin kept by a
+// clone, a link pasted twice) instant instead of a two-minute wait for peers
+// that owe nobody an answer.
+//
+// A cache entry written by a download keeps its metainfo beside it, so the
+// cached bytes are re-verified against that torrent's piece hashes and against
+// the info-hash the link names before they are returned - the same binding the
+// download itself was under. An entry without its metainfo (a cache from an
+// older build) is only name-checked here; the signature and the sequence guard
+// downstream still refuse anything that is not exactly what the publisher
+// signed.
 func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	dir := s.dataDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -213,9 +219,12 @@ func (s *Source) checkContent(info artifact.Info, data []byte) error {
 	return nil
 }
 
-// cachedSnapshot returns an already downloaded snapshot from this info-hash's
-// cache directory. Bytes are bound to the info-hash by the torrent piece hashes,
-// so a cached copy is exactly what the link names; verification still runs.
+// cachedSnapshot returns the cached bytes of the publication this link pins. A
+// candidate is trusted exactly as far as it can be proven here: when its
+// metainfo sits beside it, the bytes must hash to that torrent's pieces and the
+// torrent must be the one the link names; without the metainfo only the name
+// and the snapshot document's own cross-check remain, and the caller's
+// signature and sequence checks do the rest.
 func (s *Source) cachedSnapshot(dir string) (pointer.Snapshot, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -233,7 +242,23 @@ func (s *Source) cachedSnapshot(dir string) (pointer.Snapshot, error) {
 		if err != nil {
 			continue
 		}
+		miBytes, miErr := os.ReadFile(filepath.Join(dir, name+".torrent"))
 		info := artifact.Info{Name: name, Length: int64(len(data))}
+		if miErr == nil {
+			// The metainfo makes the strong check possible: the bytes must be the
+			// torrent's data and the torrent must be the one the link names.
+			parsed, err := artifact.Parse(miBytes)
+			if err != nil {
+				continue
+			}
+			if parsed.InfoHash != s.Link.SnapshotInfoHash || parsed.Name != name {
+				continue
+			}
+			if err := artifact.VerifyData(data, miBytes); err != nil {
+				continue
+			}
+			info = parsed
+		}
 		if err := s.checkTorrent(info); err != nil {
 			continue
 		}

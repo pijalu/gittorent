@@ -424,6 +424,59 @@ func TestResolveFallsBackToCacheWhenItemIsMissing(t *testing.T) {
 	}
 }
 
+// TestResolveRefusesACorruptedCacheEntry proves the cached fallback is not a
+// blind file read: an entry whose bytes no longer hash to the metainfo that was
+// stored beside them is skipped, and a cache that holds nothing it can prove
+// answers with the lookup's failure instead of tampered bytes.
+func TestResolveRefusesACorruptedCacheEntry(t *testing.T) {
+	fx := newResolveFixture(t)
+	warmer := fx.resolver(t, nil)
+	if _, err := warmer.Resolve(testContext(t)); err != nil {
+		t.Fatalf("warm the cache: %v", err)
+	}
+	// Release the peer before tampering: it keeps the data file open, and a
+	// Windows test run cannot rewrite an open file.
+	warmer.closePeer()
+	dir := DataDir(fx.cacheRoot, fx.repoID)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dht cache: %v", err)
+	}
+	tampered := false
+	for _, entry := range entries {
+		if entry.IsDir() || strings.HasSuffix(entry.Name(), ".torrent") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", entry.Name(), err)
+		}
+		if len(data) == 0 {
+			continue
+		}
+		// The torrent storage promotes completed files to read-only; undo that
+		// so the tamper can land.
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatalf("chmod %s: %v", entry.Name(), err)
+		}
+		data[len(data)-2] ^= 0x01
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatalf("tamper %s: %v", entry.Name(), err)
+		}
+		tampered = true
+	}
+	if !tampered {
+		t.Fatal("the cache held no snapshot document to tamper with, so the test proves nothing")
+	}
+	resolver := fx.resolver(t, func(string) {})
+	empty := newNode(t, Config{})
+	resolver.Node = empty
+	if got, err := resolver.Resolve(testContext(t)); err == nil && got.Cached {
+		t.Fatal("a corrupted cache entry was served as a verified cache hit")
+	}
+}
+
 // TestResolveDoesNotFallBackWhenCancelled proves a cancelled resolution stops: the
 // verified cache must not answer a ctrl-C, because "succeeding" from the cache would
 // silently ignore the caller's decision. This is the cancellation row of the §9.7
