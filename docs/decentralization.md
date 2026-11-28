@@ -72,6 +72,14 @@ The pieces, in plain language:
   convenience, never a prerequisite — two nodes can always talk without a third party.
 - **You may refuse to announce.** Serving without announcing is legal; you are simply not
   findable.
+- **Everyone who holds bytes announces them.** `got publish` and `got serve` announce the chunks
+  and the snapshot they seed; `got seed` announces everything a client cache holds. Announces are
+  refreshed every 30 minutes and dropped on shutdown, which is what "leaving the swarm" means in a
+  protocol with no unannounce message.
+- **"No peer yet" is a wait, not a failure.** A transfer with a discovery source keeps asking while
+  it runs, and the peer set for each chunk is merged from every source: the locator's hints, the
+  DHT, and what earlier transfers learned. Two seeders holding different halves of a publication
+  are therefore one usable source, not two useless ones.
 
 ## 5. Transport: peers are symmetric
 
@@ -83,6 +91,22 @@ The pieces, in plain language:
   mapped port (UPnP/NAT-PMP where available). Behind a symmetric NAT you can fetch and cannot be
   reached — a limitation of the network, not of the design. Relays are deliberately excluded,
   because a relay is just a server with extra steps.
+
+### Being a good peer
+
+A node that only downloads costs the swarm bandwidth and returns none. Three habits make the
+difference:
+
+- **Leave it running.** `got serve` (publisher) or `got seed` (after a clone) is the whole
+  contribution; both are boring foreground processes. `got seed` needs nothing but your cache.
+- **Share the disk cost, not the disk.** Chunks are content-addressed and stored once per cache
+  root, so seeding a fork and its upstream serves both from one copy — and a partial holder (the
+  chunks you have) is genuinely useful, because peers merge per-chunk peer sets.
+- **Expect uploads.** Serving spends upstream bandwidth: a full clone of a repository can mean
+  uploading about its size. The `upload <infohash> <bytes>` lines a serving command prints are the
+  honest measure. There is no privacy in a public swarm either: peers learn each other's
+  addresses by participating, so publish only what you would put on a public mirror, and treat
+  swarm membership as public metadata.
 
 ## 6. Sharing: from link to ID
 
@@ -216,8 +240,10 @@ than recoverable-but-slow.
 | Cache-only offline work, `cached true`, plain bare mirror | shipped | — |
 | Peers with real (non-loopback) addresses | blocked by a test restriction | M13 |
 | Resolving a repository ID to its newest snapshot | shipped (signed DHT record) | — |
-| Peer discovery for an info-hash | shipped (`get_peers`/`announce_peer`); PEX is M13 | M13 |
+| Peer discovery for an info-hash | shipped (`get_peers`/`announce_peer` per info-hash, so two seeders with disjoint chunk sets both serve); PEX is M13 | M13 |
 | `git clone got::<repoID>` | shipped (name resolution half) | — |
+| Announcing what a node holds | shipped (`got publish`, `got serve`, `got seed`; 30-minute cadence, deregistration on exit) | — |
+| Serving while downloading (client-seeder hybrid) | shipped (`internal/torrentx.Peer`, one hybrid peer per data directory) | — |
 | `GOT_DHT=off` air-gap switch | shipped (also `--offline`) | — |
 
 M7 has landed, so name resolution needs no server. M13 has not, so the *bytes* still travel

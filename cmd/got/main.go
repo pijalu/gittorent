@@ -37,6 +37,9 @@ Usage:
               [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
               [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
+  got seed    [--cache DIR]                       serve and announce everything
+              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
+                                                  the cache holds (you become a peer)
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
   got resolve --id got1…                          same, resolving a repository name only
@@ -67,6 +70,8 @@ func run(args []string) error {
 		return runSeedCommand(rest, publish.Publish)
 	case "serve":
 		return runSeedCommand(rest, publish.Resume)
+	case "seed":
+		return runSeedCache(rest)
 	case "resolve":
 		return runResolve(rest)
 	case "clone":
@@ -158,6 +163,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
 		result.Seeder.Addrs())
 	fmt.Println("serving; press ctrl-c to stop")
+	watchUploads(ctx, []uploads{result.Seeder})
 	<-ctx.Done()
 	return nil
 }

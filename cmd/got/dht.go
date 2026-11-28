@@ -18,14 +18,15 @@ import (
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/gittorent/internal/swarm"
 )
 
-// Republication intervals from plan.md §9.3: items expire after about two
-// hours, so a live publisher refreshes them well inside that window and
-// re-announces torrents more often than the item.
+// itemRepublishInterval is how often a live publisher refreshes its mutable item.
+// BEP-44 items expire after about two hours, so 45 minutes leaves room for one
+// missed round (plan.md §9.3). Torrent announces share swarm.AnnounceInterval so
+// one constant and one doc sentence define the cadence.
 const (
 	itemRepublishInterval = 45 * time.Minute
-	announceInterval      = 30 * time.Minute
 	publishTimeout        = 20 * time.Second
 )
 
@@ -109,87 +110,67 @@ func startDiscovery(ctx context.Context, result *publish.Result, repoPath string
 		_ = node.Close()
 		return nil, err
 	}
-	publisher := &discovery{
-		node:     node,
-		key:      key,
-		result:   result,
-		port:     port,
-		announce: flags.announce,
+	d := &discovery{
+		node:      node,
+		key:       key,
+		item:      dhtx.Item{Sequence: result.Sequence, InfoHash: result.SnapshotArtifact.InfoHash},
+		port:      port,
+		hashes:    publishedHashes(result),
+		announces: swarm.NewAnnounces(node, swarm.AnnounceInterval, warn),
 	}
-	publisher.publishItem(ctx)
-	publisher.announceAll()
-	go publisher.refreshLoop(ctx)
+	d.publishItem(ctx)
+	d.announces.Hold(d.hashes, d.port)
+	go d.republishLoop(ctx)
+	go d.announces.Run(ctx)
 	return func() {
-		publisher.stopAnnounces()
+		d.announces.Stop()
 		_ = node.Close()
 	}, nil
 }
 
-// discovery keeps one publication reachable: the item refreshed and the
-// torrents announced for as long as `got serve` runs.
+// discovery keeps one publication reachable: the item refreshed, and every
+// torrent it seeds announced on the shared cadence.
 type discovery struct {
-	node     *dhtx.Node
-	key      *identity.Key
-	result   *publish.Result
-	port     int
-	announce bool
-	stops    []func()
+	node      *dhtx.Node
+	key       *identity.Key
+	item      dhtx.Item
+	port      int
+	hashes    []string
+	announces *swarm.Announces
 }
 
 // publishItem puts the signed mutable item and reports, but does not fail on,
-// an unreachable DHT.
+// an unreachable DHT. A failure here costs freshness, never correctness.
 func (d *discovery) publishItem(ctx context.Context) {
-	item := dhtx.Item{Sequence: d.result.Sequence, InfoHash: d.result.SnapshotArtifact.InfoHash}
 	putCtx, cancel := context.WithTimeout(ctx, publishTimeout)
 	defer cancel()
-	if err := d.node.Put(putCtx, d.key, item); err != nil {
+	if err := d.node.Put(putCtx, d.key, d.item); err != nil {
 		warnf("dht item not published: %v", err)
 	}
 }
 
-// announceAll advertises every seeded info-hash, snapshot first.
-func (d *discovery) announceAll() {
-	if !d.announce {
-		return
-	}
-	hashes := append([]string{d.result.SnapshotArtifact.InfoHash}, chunkHashes(d.result)...)
-	for _, hash := range hashes {
-		stop, err := d.node.Announce(hash, d.port)
-		if err != nil {
-			warnf("dht announce %s: %v", hash, err)
-			continue
-		}
-		d.stops = append(d.stops, stop)
-	}
-}
-
-// refreshLoop keeps the item fresh and the announces alive until ctx ends.
-// Republication is idempotent: same sequence, same signature inputs, so a
-// restarted publisher converges instead of rewriting history (§9.3).
-func (d *discovery) refreshLoop(ctx context.Context) {
-	itemTick := time.NewTicker(itemRepublishInterval)
-	defer itemTick.Stop()
-	announceTick := time.NewTicker(announceInterval)
-	defer announceTick.Stop()
+// republishLoop keeps the item fresh until ctx ends. Republication is idempotent:
+// same sequence, same signature inputs, so a restarted publisher converges
+// instead of rewriting history (§9.3).
+func (d *discovery) republishLoop(ctx context.Context) {
+	ticker := time.NewTicker(itemRepublishInterval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			d.stopAnnounces()
 			return
-		case <-itemTick.C:
+		case <-ticker.C:
 			d.publishItem(ctx)
-		case <-announceTick.C:
-			d.stopAnnounces()
-			d.announceAll()
 		}
 	}
 }
 
-func (d *discovery) stopAnnounces() {
-	for _, stop := range d.stops {
-		stop()
-	}
-	d.stops = nil
+// publishedHashes lists every torrent a publication serves: its chunks, then the
+// snapshot document that names them.
+func publishedHashes(result *publish.Result) []string {
+	hashes := make([]string, 0, len(result.Chunks)+1)
+	hashes = append(hashes, result.SnapshotArtifact.InfoHash)
+	return append(hashes, chunkHashes(result)...)
 }
 
 // seederPort is the dialable torrent port the DHT announces carry.

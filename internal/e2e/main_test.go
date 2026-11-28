@@ -208,3 +208,33 @@ func (h *harness) waitForSequence(sequence int64, timeout time.Duration) error {
 	}
 	return fmt.Errorf("pointer did not reach sequence %d within %s", sequence, timeout)
 }
+
+// kill stops a background process (a seeder that has to go away mid-test) and
+// waits for it, so the test's ports and files are released before the next step.
+func (p *process) kill() {
+	p.t.Helper()
+	if p.waited {
+		return
+	}
+	if p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
+	select {
+	case <-p.done:
+		p.waited = true
+	case <-time.After(30 * time.Second):
+		p.t.Fatalf("process %s did not stop after kill", filepath.Base(p.cmd.Path))
+	}
+}
+
+// waitForOutput waits until the process output contains the given substring.
+func (p *process) waitForOutput(want string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if strings.Contains(p.output(), want) {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return fmt.Errorf("%s never printed %q", filepath.Base(p.cmd.Path), want)
+}

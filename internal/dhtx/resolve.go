@@ -19,6 +19,7 @@ import (
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/gittorent/internal/swarm"
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
@@ -54,6 +55,9 @@ type Resolver struct {
 
 	mu        sync.Mutex
 	lastPeers []string
+	hints     map[string]peerHint
+	peer      *torrentx.Peer
+	announce  *swarm.Announces
 	once      sync.Once
 }
 
@@ -91,14 +95,6 @@ func RepoDir(cacheRoot, repoID string) string {
 // DataDir is where snapshot torrents resolved through the DHT are kept.
 func DataDir(cacheRoot, repoID string) string {
 	return filepath.Join(cacheRoot, "dht", repoID)
-}
-
-// Close releases the DHT node.
-func (r *Resolver) Close() error {
-	if r.Node == nil {
-		return nil
-	}
-	return r.Node.Close()
 }
 
 // Resolve returns the snapshot the repository's mutable item names, downloading
@@ -184,14 +180,21 @@ func (r *Resolver) noPeers(item Item) (pointer.Snapshot, error) {
 }
 
 // download fetches the snapshot torrent and cross-checks it against the item.
+// The transfer runs on the resolver's own peer, which keeps the snapshot servable
+// afterwards: the node that resolved a name can answer the next one.
 func (r *Resolver) download(ctx context.Context, item Item, peers []string) (pointer.Snapshot, error) {
 	if err := os.MkdirAll(r.DataDir, 0o700); err != nil {
 		return pointer.Snapshot{}, fmt.Errorf("create dht cache %s: %w", r.DataDir, err)
 	}
-	info, _, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
-		DataDir:  r.DataDir,
+	peer, err := r.transferPeer()
+	if err != nil {
+		return pointer.Snapshot{}, err
+	}
+	info, miBytes, path, err := peer.FetchByInfoHash(ctx, torrentx.FetchSpec{
 		InfoHash: item.InfoHash,
 		Peers:    peers,
+		Discover: r.discover(item.InfoHash),
+		Warn:     r.Warn,
 		Timeout:  r.timeout(),
 	})
 	if err != nil {
@@ -208,6 +211,7 @@ func (r *Resolver) download(ctx context.Context, item Item, peers []string) (poi
 		return pointer.Snapshot{}, err
 	}
 	r.remember(peers)
+	r.serve(miBytes)
 	return pointer.Snapshot{Bytes: data, Peers: peers}, nil
 }
 
@@ -319,8 +323,22 @@ func (r *Resolver) verifiedSequence() int64 {
 
 // peers looks up the peers announced for one info-hash, retrying briefly: a
 // seeder announces asynchronously, so the first get_peers after a fresh announce
-// legitimately comes back empty.
+// legitimately comes back empty. An answer from the last couple of seconds is
+// reused, because a running transfer polls this while it downloads.
 func (r *Resolver) peers(ctx context.Context, infoHash string) ([]string, error) {
+	if cached, ok := r.hint(infoHash); ok {
+		return cached, nil
+	}
+	peers, err := r.lookupPeers(ctx, infoHash)
+	if err != nil {
+		return nil, err
+	}
+	r.storeHint(infoHash, peers)
+	return peers, nil
+}
+
+// lookupPeers runs the bounded announce traversal for one info-hash.
+func (r *Resolver) lookupPeers(ctx context.Context, infoHash string) ([]string, error) {
 	deadline := time.Now().Add(r.timeout())
 	var lastErr error
 	for attempt := 0; ; attempt++ {

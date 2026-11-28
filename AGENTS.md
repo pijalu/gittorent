@@ -12,6 +12,11 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 - **Verify before use, in this order:** signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size → `git index-pack` per chunk + `git fsck --strict` → applied refs equal the signed refs map.
 - **Public, read-only.** `git push` fails with a clear message. No access-control claims.
 - **A locator is a hint.** A pointer or a magnet link only says *where* bytes are; the signature and the signed digests say *what* they are. Magnet v1 (plan.md §3.2c) must never be allowed to weaken that: reject unknown/unsupported URI parameters loudly instead of ignoring them.
+- **Every holder announces.** A process that has verified bytes serves them and, when discovery is
+  on, announces them (`internal/swarm.Announces`: immediate, 30-minute cadence, deregistration on
+  exit). Peer sets are merged per artifact info-hash from every source and capped
+  (`internal/swarm.Normalize`); "no peers yet" is a bounded wait when discovery exists, never a
+  fatal error, and never an integrity failure.
 - **Discovery is never a trust anchor.** Anything that finds content — pointer, magnet, DHT item, PEX, peer hint — may only decide *what to request*. Nothing on a discovery path may construct a snapshot, mutate the mirror, or advance client state before the verification order above completes (plan.md §9.4), and no new verification step may be inserted before it. Availability failures are never reported as integrity failures, or the reverse.
 - **No servers in the path.** No tracker, webseed, HTTP pointer feed, relay, official seeder, account or central index, at any milestone (plan.md §7, §9.1, §9.9). If a change needs one to work, the change is wrong.
 - **Refuse unsupported inputs loudly:** SHA-256 repos, shallow/partial repositories, alternates, symlinks in artifacts, thin packs, LFS payload expectations, oversized metainfo.
@@ -19,14 +24,18 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 ## Layout
 
 ```
-cmd/got/                CLI (install, publish/serve, clone, resolve)
+cmd/got/                CLI (init, publish/serve/seed, clone, resolve)
 cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
 internal/gitx/          git exec wrappers (rev-parse, refs, pack-objects, index-pack, fsck, upload-pack)
 internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
 internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
 internal/chunk/         content-addressed chunk plan, pack bytes, publish-side verification
 internal/artifact/      staging, sha256, v1 torrent metainfo creation
-internal/torrentx/      anacrolix/torrent client config, seeding, downloading
+internal/torrentx/      anacrolix/torrent client config: hybrid peer (download + serve),
+                        seeder, BEP-9 metadata exchange
+internal/swarm/         swarm policy: peer-set merge/cap/validation, announce loop
+                        (cadence + deregistration); consumed by fetch/publish/seed
+internal/seed/          serve and announce everything a client cache holds (`got seed`)
 internal/pointer/       pointer Resolver interface: file, http, (dht)
 internal/magnet/        magnet v1 link parse/encode + BEP-9 resolver (fetch.Source)
 internal/state/         publisher state (<git-dir>/got) + client cache state
@@ -49,7 +58,8 @@ make lint        # staticcheck + gocognit/gocyclo + file-size budget
 make loc         # file-size budget: warn > 500 lines, fail > 1000
 make license     # GPLv3 LICENSE text + SPDX headers on tracked non-research Go files
 make check       # vet + lint + license + tests (must be green before commit)
-make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents)
+make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents),
+                 # including the ID-only multi-seeder clone over a private DHT
 ```
 
 Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`. Run `make tools` once per toolchain bump;

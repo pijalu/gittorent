@@ -26,6 +26,7 @@ import (
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/gittorent/internal/swarm"
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
@@ -56,6 +57,13 @@ type Options struct {
 	Repository string
 	// Source resolves the pointer.
 	Source Source
+	// Announce, when set, advertises every chunk this run verifies, so a clone
+	// is a contribution rather than a pure download (plan.md §9.6). A nil
+	// announcer still fetches and still seeds: it just cannot say where.
+	Announce swarm.Announcer
+	// Warn receives degraded-discovery and serving complaints. Git protocol
+	// traffic owns stdout, so a caller passes something that writes to stderr.
+	Warn func(string)
 	// Timeout bounds the whole run.
 	Timeout time.Duration
 }
@@ -73,6 +81,10 @@ type Result struct {
 	// Cached reports that the descriptor came from the resolver's offline cache
 	// because the publisher could not be reached.
 	Cached bool
+	// Serving is the peer that fetched the chunks. It keeps serving them after
+	// Fetch returns, so a caller that wants to stay useful holds it and closes it
+	// when it stops; nil when the run had nothing to transfer.
+	Serving *Serving
 }
 
 // RepoDir returns the cache directory for a repository ID.
@@ -125,12 +137,22 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 	defer unlock()
-	return apply(ctx, opts, dir, snap, digest, resolved.Peers, resolved.Cached)
+	serving, err := openServing(opts)
+	if err != nil {
+		return nil, err
+	}
+	result, err := apply(ctx, opts, serving, dir, snap, digest, resolved.Peers, resolved.Cached)
+	if err != nil {
+		serving.Close()
+		return nil, err
+	}
+	result.Serving = serving
+	return result, nil
 }
 
 // apply brings the cache up to the verified snapshot while holding the lock.
-func apply(ctx context.Context, opts Options, dir string, snap *snapshot.Snapshot, digest string,
-	peers []string, fromCache bool,
+func apply(ctx context.Context, opts Options, serving *Serving, dir string, snap *snapshot.Snapshot,
+	digest string, peers []string, fromCache bool,
 ) (*Result, error) {
 	cached, err := state.LoadClient(dir)
 	if err != nil {
@@ -150,10 +172,13 @@ func apply(ctx context.Context, opts Options, dir string, snap *snapshot.Snapsho
 	if cached.IsUpToDate(snap.Sequence, digest) {
 		if _, err := os.Stat(result.MirrorDir); err == nil {
 			result.UpToDate = true
+			// A cache that already holds the publication is exactly what the
+			// swarm needs: serve and announce it without transferring a byte.
+			serving.holdAll(ctx)
 			return result, nil
 		}
 	}
-	chunks, err := downloadArtifacts(ctx, opts, snap, peers)
+	chunks, err := downloadArtifacts(ctx, opts, serving, snap, peers)
 	if err != nil {
 		return nil, err
 	}
@@ -252,13 +277,12 @@ func ChunkDir(cacheRoot string) string { return filepath.Join(cacheRoot, "chunks
 
 // downloadArtifacts fetches and verifies every artifact the snapshot names,
 // returning the local path of each one keyed by info-hash.
-func downloadArtifacts(ctx context.Context, opts Options, snap *snapshot.Snapshot, peers []string) (map[string]string, error) {
-	if len(peers) == 0 {
-		return nil, fmt.Errorf("fetch: pointer advertises no peers")
-	}
+func downloadArtifacts(ctx context.Context, opts Options, serving *Serving, snap *snapshot.Snapshot,
+	peers []string,
+) (map[string]string, error) {
 	paths := make(map[string]string, len(snap.Artifacts))
 	for _, want := range snap.Artifacts {
-		path, err := downloadArtifact(ctx, opts, want, peers)
+		path, err := downloadArtifact(ctx, opts, serving, want, peers)
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +294,15 @@ func downloadArtifacts(ctx context.Context, opts Options, snap *snapshot.Snapsho
 // downloadArtifact fetches one signed chunk after checking its metainfo against
 // the signed descriptor, and skips the transfer when the shared cache already
 // holds those exact bytes.
-func downloadArtifact(ctx context.Context, opts Options, want snapshot.Artifact, peers []string) (string, error) {
+//
+// Where the bytes come from is decided per chunk, not once per publication: the
+// peer set is the locator's peers merged with discovery for this exact info-hash,
+// and discovery stays open for the duration of the transfer. That is what lets
+// two seeders with disjoint chunk sets both contribute, and what lets a peer that
+// disappears mid-transfer be replaced (§9.6, §9.7).
+func downloadArtifact(ctx context.Context, opts Options, serving *Serving, want snapshot.Artifact,
+	peers []string,
+) (string, error) {
 	if want.Role != snapshot.RoleBase {
 		return "", fmt.Errorf("%w: delta artifact %s is not supported by this build",
 			snapshot.ErrUnsupported, want.InfoHash)
@@ -287,16 +319,32 @@ func downloadArtifact(ctx context.Context, opts Options, want snapshot.Artifact,
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return "", fmt.Errorf("create chunk cache directory: %w", err)
 	}
-	cached := filepath.Join(dataDir, info.Name)
-	if matchesSigned(cached, want) {
-		return cached, nil
+	dest := filepath.Join(dataDir, info.Name)
+	if matchesSigned(dest, want) {
+		// The node already holds these bytes: serve and announce them instead of
+		// transferring them again.
+		serving.hold(ctx, miBytes)
+		return dest, nil
 	}
-	return torrentx.Download(ctx, torrentx.DownloadSpec{
-		DataDir:    dataDir,
+	path, err := serving.Peer().Fetch(ctx, torrentx.FetchSpec{
+		InfoHash:   want.InfoHash,
 		Metainfo:   miBytes,
-		Peers:      peers,
+		Peers:      artifactPeers(ctx, opts, want.InfoHash, peers),
+		Discover:   peerDiscovery(opts, want.InfoHash),
 		WantSHA256: want.SHA256,
+		OnDone:     func(artifact.Info) { serving.hold(ctx, miBytes) },
+		Warn:       opts.Warn,
+		Timeout:    opts.Timeout,
 	})
+	if err != nil {
+		return "", err
+	}
+	// Store the metainfo beside the chunk so a later run (or `got seed`) can serve
+	// this exact torrent without asking anybody for its info dict.
+	if err := writeChunkMetainfo(dataDir, miBytes, want.InfoHash); err != nil {
+		warnf(opts.Warn, "%v", err)
+	}
+	return path, nil
 }
 
 // matchesSigned reports whether a cached file is exactly the signed artifact.

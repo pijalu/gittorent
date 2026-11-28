@@ -294,6 +294,20 @@ Pin the identity with `got resolve --id`, inspect what a consumer would trust wi
 publisher stopped, a magnet that was resolved once still reports its cached snapshot
 (`cached true`), while a fresh pull fails until `got serve` runs again.
 
+## Be a peer, not just a leecher
+
+Every chunk you verified stays servable, so seeding costs you nothing but uptime and bandwidth:
+
+```sh
+got seed --cache ~/.cache/got          # serve and announce everything this cache holds
+```
+
+That is the consumer half of the swarm. A node that only downloads is a cost to the network;
+`got seed` is what makes the network work with nobody's server in it, and a partial holder — the
+chunks you happen to have — is useful, because peers merge their sources per chunk. `got publish`
+and `got serve` already announce what they seed, every 30 minutes, and stop announcing when they
+exit. See [`docs/seeding.md`](docs/seeding.md) §7a for what a cache node serves and what it costs.
+
 ## Security model
 
 Every consumer verifies, in order: Ed25519 signature → repository/format → sequence

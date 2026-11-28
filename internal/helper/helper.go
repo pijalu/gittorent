@@ -26,6 +26,7 @@ import (
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/swarm"
 )
 
 // ErrReadOnly reports an attempted push. got repositories are public and
@@ -102,6 +103,11 @@ func handleCommand(ctx context.Context, url, line string, in *bufio.Reader, out 
 
 // connect fetches and verifies the mirror, acknowledges, then hands the streams
 // to `git upload-pack`.
+//
+// The fetch run keeps serving the chunks it verified for as long as the clone
+// runs, and advertises them through the same DHT node that found them: a clone is
+// a contribution, not a pure download (§9.6). Discovery never becomes a
+// verification step, so this only affects who can ask this process for bytes.
 func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Writer, opts Options) error {
 	source, err := sourceFor(url, opts.CacheRoot, opts.Timeout)
 	if err != nil {
@@ -110,11 +116,14 @@ func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Write
 	result, err := fetch.Fetch(ctx, fetch.Options{
 		CacheDir: opts.CacheRoot,
 		Source:   source,
+		Announce: announcerFor(source),
+		Warn:     warnStderr,
 		Timeout:  opts.Timeout,
 	})
 	if err != nil {
 		return err
 	}
+	defer result.Serving.Close()
 	if err := writeFlush(out, "\n"); err != nil {
 		return err
 	}
@@ -126,6 +135,22 @@ func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Write
 	// stdin, so the descriptor alone would lose those bytes.
 	stdin := io.MultiReader(in, os.Stdin)
 	return runner.UploadPack(ctx, result.MirrorDir, stdin, os.Stdout, os.Stderr)
+}
+
+// announcerFor exposes a source's announce capability, when it has one. A pointer
+// or magnet has no DHT node of its own, so it simply does not announce.
+func announcerFor(source fetch.Source) swarm.Announcer {
+	announcer, ok := source.(swarm.Announcer)
+	if !ok {
+		return nil
+	}
+	return announcer
+}
+
+// warnStderr writes one degraded-discovery line to stderr; stdout belongs to the
+// Git protocol and must never carry a warning.
+func warnStderr(line string) {
+	fmt.Fprintf(os.Stderr, "got: %s\n", line)
 }
 
 // sourceFor maps a remote URL to a resolver. Four forms are accepted: a magnet

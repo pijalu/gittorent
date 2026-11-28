@@ -1,28 +1,26 @@
 // Copyright (C) 2026 Pierre Poissinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package torrentx seeds and downloads got artifacts with an anacrolix/torrent
-// client configured for deterministic loopback operation: no DHT, no trackers,
-// no PEX, no uTP, no IPv6, explicit peers only. Public-swarm differences are a
-// separate concern (DHT milestone); everything here is testable offline.
+// Package torrentx runs got's torrent clients: a hybrid peer that downloads and
+// serves at the same time (plan.md §9.6), a seeder built on it, and the
+// deterministic loopback configuration every test depends on.
+//
+// Every client here is deliberately offline by itself — no DHT, no trackers, no
+// PEX, no uTP, no IPv6, explicit peers only. Discovery is `internal/swarm`'s job
+// and hands validated addresses in, which keeps "who to talk to" and "how to
+// transfer" separable and testable in isolation.
 package torrentx
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net"
-	"path/filepath"
-	"sync"
+	"strconv"
 	"time"
 
 	"github.com/anacrolix/torrent"
-	"github.com/anacrolix/torrent/metainfo"
-
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fsx"
 )
 
 // DefaultTimeout bounds a single loopback transfer when the caller does not
@@ -57,101 +55,61 @@ func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	return cfg
 }
 
-// Seeder publishes staged artifacts to explicit peers until it is closed. One
-// client serves every torrent of a publication (bundle plus snapshot), so a
-// consumer that has a magnet can fetch both from the same peer address.
+// Seeder publishes staged artifacts to explicit peers until it is closed. It is a
+// Peer holding a fixed set of torrents, so one client serves every torrent of a
+// publication (chunks plus snapshot) from a single address.
 type Seeder struct {
-	client     *torrent.Client
-	names      []string
-	infoHashes []string
-	addrs      []string
-	closeOnce  sync.Once
+	peer  *Peer
+	names []string
 }
 
 // Seed starts seeding the files described by metainfos, which must already live
-// at dataDir/<torrent name>. Every metainfo is validated first, so a caller
-// cannot seed an unsafe descriptor.
+// at dataDir/<torrent name>. Every metainfo is validated and its data verified
+// before it is served, so a caller cannot seed an unsafe or corrupt descriptor.
 func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) (*Seeder, error) {
 	if len(metainfos) == 0 {
 		return nil, errors.New("seed: no metainfo supplied")
 	}
-	infos, err := validateSeedInputs(dataDir, metainfos)
+	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr})
 	if err != nil {
 		return nil, err
 	}
-	cfg := LoopbackConfig(dataDir, listenAddr)
-	cfg.Seed = true
-	client, err := torrent.NewClient(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("start seeding client: %w", err)
-	}
-	s := &Seeder{client: client}
-	for i, info := range infos {
-		if err := s.addAndVerify(ctx, metainfos[i], info); err != nil {
-			client.Close()
-			return nil, err
-		}
-	}
-	s.addrs = listenAddrs(client)
-	if len(s.addrs) == 0 {
-		client.Close()
-		return nil, errors.New("seeding client is not listening on any loopback address")
-	}
-	return s, nil
-}
-
-// validateSeedInputs parses and checks every metainfo before any client starts.
-func validateSeedInputs(dataDir string, metainfos [][]byte) ([]artifact.Info, error) {
-	infos := make([]artifact.Info, 0, len(metainfos))
+	seeder := &Seeder{peer: peer}
 	for _, miBytes := range metainfos {
-		info, err := artifact.Parse(miBytes)
+		info, err := peer.Hold(ctx, miBytes)
 		if err != nil {
+			_ = peer.Close()
 			return nil, err
 		}
-		if _, _, err := fsx.HashFile(filepath.Join(dataDir, info.Name)); err != nil {
-			return nil, fmt.Errorf("seed data for %s: %w", info.Name, err)
-		}
-		infos = append(infos, info)
+		seeder.names = append(seeder.names, info.Name)
 	}
-	return infos, nil
-}
-
-// addAndVerify registers one torrent and proves the staged bytes match it.
-func (s *Seeder) addAndVerify(ctx context.Context, metainfo []byte, info artifact.Info) error {
-	t, err := addMetainfo(s.client, metainfo)
-	if err != nil {
-		return fmt.Errorf("add torrent %s to seeding client: %w", info.Name, err)
-	}
-	if err := t.VerifyDataContext(ctx); err != nil {
-		return fmt.Errorf("verify seed data for %s: %w", info.Name, err)
-	}
-	s.names = append(s.names, info.Name)
-	s.infoHashes = append(s.infoHashes, info.InfoHash)
-	return nil
-}
-
-// listenAddrs collects the loopback addresses peers can dial.
-func listenAddrs(client *torrent.Client) []string {
-	var addrs []string
-	for _, addr := range client.ListenAddrs() {
-		addrs = append(addrs, addr.String())
-	}
-	return addrs
+	return seeder, nil
 }
 
 // Addrs returns the listening addresses peers can dial.
-func (s *Seeder) Addrs() []string { return append([]string(nil), s.addrs...) }
+func (s *Seeder) Addrs() []string { return s.peer.Addrs() }
+
+// Port returns the dialable port announcements must carry.
+func (s *Seeder) Port() (int, error) { return s.peer.Port() }
 
 // InfoHash returns the first seeded artifact's v1 info-hash in lowercase hex.
 func (s *Seeder) InfoHash() string {
-	if len(s.infoHashes) == 0 {
+	hashes := s.peer.Hashes()
+	if len(hashes) == 0 {
 		return ""
 	}
-	return s.infoHashes[0]
+	return hashes[0]
 }
 
 // SeededInfoHashes returns every seeded info-hash in publication order.
-func (s *Seeder) SeededInfoHashes() []string { return append([]string(nil), s.infoHashes...) }
+func (s *Seeder) SeededInfoHashes() []string { return s.peer.Hashes() }
+
+// Hashes is SeededInfoHashes under the name a reporting caller uses, so a seeder
+// and a cache server are interchangeable where counters are printed.
+func (s *Seeder) Hashes() []string { return s.peer.Hashes() }
+
+// Uploaded reports the payload bytes this seeder has sent for one info-hash.
+func (s *Seeder) Uploaded(infoHash string) int64 { return s.peer.Uploaded(infoHash) }
 
 // Name returns the first seeded artifact's file name.
 func (s *Seeder) Name() string {
@@ -161,18 +119,22 @@ func (s *Seeder) Name() string {
 	return s.names[0]
 }
 
-// Close stops seeding and releases the client's sockets and files. It is safe
-// to call more than once, so callers can stop serving early in a test or on a
+// Close stops seeding and releases the client's sockets and files. It is safe to
+// call more than once, so callers can stop serving early in a test or on a
 // signal and still defer it.
 func (s *Seeder) Close() {
-	s.closeOnce.Do(func() {
-		if errs := s.client.Close(); len(errs) > 0 {
-			log.Printf("torrentx: closing seeder: %v", errs)
-		}
-	})
+	if err := s.peer.Close(); err != nil {
+		reportClose(err)
+	}
 }
 
-// DownloadSpec describes one artifact transfer.
+// reportClose records a failed client close without failing a caller that is
+// already shutting down.
+func reportClose(err error) {
+	log.Printf("torrentx: %v", err)
+}
+
+// DownloadSpec describes one artifact transfer by exact metainfo.
 type DownloadSpec struct {
 	// DataDir receives the artifact file.
 	DataDir string
@@ -186,37 +148,24 @@ type DownloadSpec struct {
 	Timeout time.Duration
 }
 
-// Download fetches one artifact from explicit peers and verifies its digest
-// before returning the local path.
+// Download fetches one artifact with a throwaway client and verifies its digest
+// before returning the local path. It is the one-shot form; a client that should
+// keep serving what it fetched uses Peer directly.
 func Download(ctx context.Context, spec DownloadSpec) (string, error) {
-	info, peers, err := prepareDownload(spec)
+	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true})
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeoutOr(spec.Timeout))
-	defer cancel()
-	if err := transfer(ctx, spec, info, peers); err != nil {
-		return "", err
-	}
-	return verifyDownload(spec, info)
+	defer func() { _ = peer.Close() }()
+	return peer.Fetch(ctx, FetchSpec{
+		Metainfo:   spec.Metainfo,
+		Peers:      spec.Peers,
+		WantSHA256: spec.WantSHA256,
+		Timeout:    spec.Timeout,
+	})
 }
 
-// prepareDownload validates the metainfo and peer list before any network work.
-func prepareDownload(spec DownloadSpec) (artifact.Info, []torrent.PeerInfo, error) {
-	info, err := artifact.Parse(spec.Metainfo)
-	if err != nil {
-		return artifact.Info{}, nil, err
-	}
-	if len(spec.Peers) == 0 {
-		return artifact.Info{}, nil, fmt.Errorf("download %s: no peers supplied", info.Name)
-	}
-	peers, err := peerInfos(spec.Peers)
-	if err != nil {
-		return artifact.Info{}, nil, err
-	}
-	return info, peers, nil
-}
-
+// timeoutOr bounds a transfer when the caller supplied no deadline.
 func timeoutOr(d time.Duration) time.Duration {
 	if d > 0 {
 		return d
@@ -224,52 +173,8 @@ func timeoutOr(d time.Duration) time.Duration {
 	return DefaultTimeout
 }
 
-// transfer runs the client that fetches the artifact into spec.DataDir.
-func transfer(ctx context.Context, spec DownloadSpec, info artifact.Info, peers []torrent.PeerInfo) error {
-	client, err := torrent.NewClient(LoopbackConfig(spec.DataDir, ""))
-	if err != nil {
-		return fmt.Errorf("start download client: %w", err)
-	}
-	defer func() { _ = client.Close() }()
-
-	t, err := addMetainfo(client, spec.Metainfo)
-	if err != nil {
-		return fmt.Errorf("add torrent to download client: %w", err)
-	}
-	t.AddPeers(peers)
-	if err := waitForInfo(ctx, t, info.Name); err != nil {
-		return err
-	}
-	t.DownloadAll()
-	return waitForComplete(ctx, t, info.Name)
-}
-
-// verifyDownload checks the downloaded bytes against the signed size and digest.
-func verifyDownload(spec DownloadSpec, info artifact.Info) (string, error) {
-	path := filepath.Join(spec.DataDir, info.Name)
-	digest, size, err := fsx.HashFile(path)
-	if err != nil {
-		return "", fmt.Errorf("hash downloaded artifact %s: %w", info.Name, err)
-	}
-	if size != info.Length {
-		return "", fmt.Errorf("%w: %s is %d bytes, signed snapshot says %d", ErrArtifactMismatch, info.Name, size, info.Length)
-	}
-	if spec.WantSHA256 != "" && digest != spec.WantSHA256 {
-		return "", fmt.Errorf("%w: %s has sha256 %s, signed snapshot says %s",
-			ErrArtifactMismatch, info.Name, digest, spec.WantSHA256)
-	}
-	return path, nil
-}
-
-// addMetainfo hands already-validated metainfo bytes to the client.
-func addMetainfo(client *torrent.Client, miBytes []byte) (*torrent.Torrent, error) {
-	mi, err := metainfo.Load(bytes.NewReader(miBytes))
-	if err != nil {
-		return nil, fmt.Errorf("%w: decode metainfo: %v", artifact.ErrUnsafeMetainfo, err)
-	}
-	return client.AddTorrent(mi)
-}
-
+// waitForInfo waits for the info dict, which a magnet or info-hash transfer must
+// exchange before any bytes can be requested.
 func waitForInfo(ctx context.Context, t *torrent.Torrent, name string) error {
 	select {
 	case <-t.GotInfo():
@@ -279,6 +184,7 @@ func waitForInfo(ctx context.Context, t *torrent.Torrent, name string) error {
 	}
 }
 
+// waitForComplete waits for every piece the torrent describes.
 func waitForComplete(ctx context.Context, t *torrent.Torrent, name string) error {
 	select {
 	case <-t.Complete().On():
@@ -288,6 +194,16 @@ func waitForComplete(ctx context.Context, t *torrent.Torrent, name string) error
 	}
 }
 
+// listenAddrs collects the loopback addresses peers can dial.
+func listenAddrs(client *torrent.Client) []string {
+	var addrs []string
+	for _, addr := range client.ListenAddrs() {
+		addrs = append(addrs, addr.String())
+	}
+	return addrs
+}
+
+// peerInfos turns validated addresses into torrent peer infos.
 func peerInfos(addrs []string) ([]torrent.PeerInfo, error) {
 	infos := make([]torrent.PeerInfo, 0, len(addrs))
 	for _, addr := range addrs {
@@ -301,8 +217,8 @@ func peerInfos(addrs []string) ([]torrent.PeerInfo, error) {
 }
 
 // PeerAddr validates an explicit peer address. Only loopback addresses are
-// accepted: this build has no swarm discovery, so a non-loopback peer is a
-// configuration error rather than a leak.
+// accepted: this build's transport is loopback-only, so a non-loopback peer is a
+// configuration error rather than a silent leak (plan.md §9.3, M13 lifts it).
 func PeerAddr(addr string) (string, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -317,6 +233,10 @@ func PeerAddr(addr string) (string, error) {
 	}
 	if port == "" || port == "0" {
 		return "", fmt.Errorf("peer address %q has no dialable port", addr)
+	}
+	value, err := strconv.Atoi(port)
+	if err != nil || value < 1 || value > 65535 {
+		return "", fmt.Errorf("peer address %q has a malformed port %q", addr, port)
 	}
 	return net.JoinHostPort(host, port), nil
 }

@@ -72,7 +72,7 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return pointer.Snapshot{}, fmt.Errorf("create magnet cache %s: %w", dir, err)
 	}
-	info, _, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
+	info, miBytes, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
 		DataDir:  dir,
 		InfoHash: s.Link.SnapshotInfoHash,
 		Peers:    s.Link.Peers,
@@ -94,6 +94,11 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 		return pointer.Snapshot{}, err
 	}
 	if err := s.checkContent(info, bytes); err != nil {
+		return pointer.Snapshot{}, err
+	}
+	// Keep the metainfo beside the bytes: a magnet-cloned cache then holds
+	// everything `got seed` needs to serve this snapshot later (§9.6).
+	if err := storeMetainfo(dir, info, miBytes); err != nil {
 		return pointer.Snapshot{}, err
 	}
 	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
@@ -199,4 +204,17 @@ func readSnapshotFile(path string, length int64) ([]byte, error) {
 			artifact.ErrUnsafeMetainfo, len(data), length)
 	}
 	return data, nil
+}
+
+// storeMetainfo keeps a downloaded torrent's metainfo next to its bytes, so the
+// cache can serve that exact torrent later without a metadata exchange.
+func storeMetainfo(dir string, info artifact.Info, miBytes []byte) error {
+	if len(miBytes) == 0 {
+		return nil
+	}
+	path := filepath.Join(dir, info.Name+".torrent")
+	if err := os.WriteFile(path, miBytes, 0o600); err != nil {
+		return fmt.Errorf("store metainfo for %s: %w", info.Name, err)
+	}
+	return nil
 }

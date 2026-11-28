@@ -335,6 +335,75 @@ the freshly printed link if peers need the new address.
 
 ---
 
+## 7a. Seeding a cache you cloned (being a good peer)
+
+`got seed` serves everything a client cache holds: the chunks you downloaded and the snapshot
+documents you resolved. It is how a consumer becomes a peer, and it is the only thing that makes
+a serverless network self-sustaining — a node that only downloads costs the swarm bandwidth and
+returns none.
+
+```sh
+got seed --cache /tmp/got-g10/cache --listen 127.0.0.1:0
+```
+
+```
+cache /tmp/got-g10/cache
+torrents 1
+seeders [127.0.0.1:64426]
+torrent 532751d572ed8cdb48bce7b0461ce95d88e28918
+serving; press ctrl-c to stop
+```
+
+Reading it:
+
+- `torrents` — how many torrents this cache can serve. Chunks live once in `<cache>/chunks` and
+  are shared by every repository in the cache, so cloning a fork after its upstream serves both
+  from one copy (see §6a and [`plan.md`](plan.md) §3.2d).
+- `seeders` — the address this process is seeding on. Pass it to peers out of band (it is also
+  what `--peer`/`x.pe` expect) or let the DHT announce it.
+- `torrent <info-hash>` — one line per torrent held, so you can check that the chunk your fork
+  added is really the one being served.
+- `upload <info-hash> <bytes>` — printed as the counters grow, every two seconds. It is the
+  honest answer to "is this peer actually contributing?", and it is what the multi-seeder
+  end-to-end test asserts on.
+
+With `--bootstrap` (or `GOT_DHT_BOOTSTRAP`) every held torrent is also announced to the DHT, and
+re-announced every 30 minutes; on ctrl-c the announces are dropped and the process stops
+answering, which is as close to "leaving the swarm" as BEP-5 allows. With `--offline` or
+`GOT_DHT=off` the node serves without advertising: legal, just not findable.
+
+An announce that cannot reach a DHT node is reported and retried, never fatal — a publisher with
+no network still publishes:
+
+```
+got: dht item not published: no dht node reachable: no dht node answered a put for got1oshx3ryngnvvmxi6yaull7fcf7jjziq66pm3alqg7a6nzruj5xlq; configure GOT_DHT_BOOTSTRAP
+```
+
+That was a real publish with no bootstrap configured: the snapshot was signed, staged, seeded and
+the pointer written exactly as usual. Discovery is an addition to publishing, never a
+prerequisite for it.
+
+### What a cache node really serves
+
+Only verified bytes. A chunk enters `<cache>/chunks` after its info-hash, `sha256` and size were
+checked against the signed snapshot, and its `.torrent` is stored beside it so the node can serve
+that exact torrent after the downloading process is gone:
+
+```
+$ ls /tmp/got-g10/cache/chunks
+chunk-261408a2fb05bceb788d57a2169be949424def9e305d839ded7a40e72737d4c7.pack
+chunk-261408a2fb05bceb788d57a2169be949424def9e305d839ded7a40e72737d4c7.pack.torrent
+```
+
+The two files are one artifact: the name is the content address and the torrent is the descriptor
+whose info-hash other peers ask for. Deleting the `.torrent` keeps the bytes cached but makes them
+unservable, so leave the pair alone.
+
+Disk cost is paid once per content address, not once per repository: forks, mirrors and repeated
+clones of the same history share the same files.
+
+---
+
 ## 8. Sharing what you published
 
 Share the **magnet link** `got publish` / `got serve` prints. It is the whole protocol in one
