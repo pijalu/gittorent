@@ -43,6 +43,7 @@ Usage:
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
   got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
+  got clone   got1… DIRECTORY                     same, with the name as the first argument
   got version                                     print the build version
 `
 
@@ -202,13 +203,9 @@ func runClone(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	location, err := cloneLocation(*pointerPath, *magnetURI, *repoID)
+	location, target, err := cloneLocation(*pointerPath, *magnetURI, *repoID, fs.Args())
 	if err != nil {
 		return err
-	}
-	target := fs.Arg(0)
-	if target == "" {
-		return errors.New("clone requires a target directory")
 	}
 	cacheRoot, err := fetch.DefaultCacheRoot()
 	if err != nil {
@@ -244,31 +241,43 @@ func runClone(args []string) error {
 // cloneLocation turns the location flags into the single "got::" payload: an
 // absolute pointer path, a magnet URI that carries everything else, or a
 // repository ID that only the DHT can turn into bytes.
-func cloneLocation(pointerPath, magnetURI, repoID string) (string, error) {
+func cloneLocation(pointerPath, magnetURI, repoID string, rest []string) (location, target string, err error) {
+	// A bare repository ID may also be positional: `got clone got1… DIR` is the
+	// shortest form of "clone this name".
+	if pointerPath == "" && magnetURI == "" && repoID == "" && len(rest) > 0 && strings.HasPrefix(rest[0], "got1") {
+		repoID, rest = rest[0], rest[1:]
+	}
+	target = ""
+	if len(rest) > 0 {
+		target = rest[0]
+	}
+	if target == "" {
+		return "", "", errors.New("clone requires a target directory")
+	}
 	switch {
 	case repoID != "" && (pointerPath != "" || magnetURI != ""):
-		return "", errors.New("give either --id, --pointer or --magnet")
+		return "", "", errors.New("give either --id, --pointer or --magnet")
 	case repoID != "":
 		if _, err := identity.ParseRepoID(repoID); err != nil {
-			return "", err
+			return "", "", err
 		}
-		return repoID, nil
+		return repoID, target, nil
 	case pointerPath != "" && magnetURI != "":
-		return "", errors.New("give either --pointer or --magnet, not both")
+		return "", "", errors.New("give either --pointer or --magnet, not both")
 	case magnetURI != "":
 		uri := bareMagnet(magnetURI)
 		if _, err := magnet.Parse(uri); err != nil {
-			return "", err
+			return "", "", err
 		}
-		return uri, nil
+		return uri, target, nil
 	case pointerPath != "":
 		abs, err := filepath.Abs(pointerPath)
 		if err != nil {
-			return "", fmt.Errorf("resolve pointer path: %w", err)
+			return "", "", fmt.Errorf("resolve pointer path: %w", err)
 		}
-		return abs, nil
+		return abs, target, nil
 	default:
-		return "", errors.New("--pointer or --magnet is required")
+		return "", "", errors.New("--pointer, --magnet or --id is required")
 	}
 }
 

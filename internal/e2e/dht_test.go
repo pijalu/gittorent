@@ -74,6 +74,29 @@ func TestE2EDHTNameOnlyClone(t *testing.T) {
 	}
 }
 
+// TestE2EDHTNameOnlyCLIClone covers the shortest form of the same claim:
+// `got clone got1… DIR`, with discovery configured and nothing else given.
+func TestE2EDHTNameOnlyCLIClone(t *testing.T) {
+	h := newHarness(t)
+	relay := dhtRelay(t)
+	publisher := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
+	if err := h.waitForSequence(1, 90*time.Second); err != nil {
+		t.Fatalf("publish: %v\n%s", err, publisher.output())
+	}
+	wantHead := strings.TrimSpace(h.mustGit(h.repoDir, "rev-parse", "HEAD"))
+	cloneDir := filepath.Join(h.root, "positional-clone")
+	clone := startProcess(t, h.dhtEnv(relay.Addr()), filepath.Join(binaries, "got"),
+		"clone", h.pubKey, cloneDir, "--bootstrap", relay.Addr())
+	if err := clone.wait(); err != nil {
+		t.Fatalf("got clone %s: %v\n%s", h.pubKey, err, clone.output())
+	}
+	h.mustGit(cloneDir, "fsck", "--strict", "--no-dangling", "--no-progress")
+	if head := strings.TrimSpace(h.mustGit(cloneDir, "rev-parse", "HEAD")); head != wantHead {
+		t.Fatalf("name-only CLI clone HEAD = %s, want %s", head, wantHead)
+	}
+}
+
 // TestE2EDHTOfflineNamesTheRemedy covers §9.7 and §9.10 criterion 8: with
 // discovery switched off the failure is bounded, explicit, and names the way out.
 func TestE2EDHTOfflineNamesTheRemedy(t *testing.T) {
