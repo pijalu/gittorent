@@ -102,6 +102,9 @@ func validatePointer(p *Pointer) error {
 	if p.Snapshot == "" {
 		return fmt.Errorf("%w: snapshot location is empty", ErrBadPointer)
 	}
+	if err := validateSnapshotSHA256(p.SnapshotSHA256); err != nil {
+		return err
+	}
 	if len(p.Peers) > MaxPeers {
 		return fmt.Errorf("%w: %d peers exceeds limit %d", ErrBadPointer, len(p.Peers), MaxPeers)
 	}
@@ -112,6 +115,25 @@ func validatePointer(p *Pointer) error {
 		return fmt.Errorf("%w: %d artifacts exceeds limit %d", ErrBadPointer, len(p.Artifacts), MaxArtifacts)
 	}
 	return validateArtifactLinks(p.Artifacts)
+}
+
+// validateSnapshotSHA256 checks the digest field's shape when the pointer names
+// one. It is optional - magnet and DHT locators have no digest to carry - but a
+// present digest is a promise the consumer will hold the snapshot to, so a
+// malformed one is refused here rather than silently never compared.
+func validateSnapshotSHA256(digest string) error {
+	if digest == "" {
+		return nil
+	}
+	if len(digest) != 64 {
+		return fmt.Errorf("%w: snapshotSha256 is %d characters, want 64 hex", ErrBadPointer, len(digest))
+	}
+	for _, c := range digest {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return fmt.Errorf("%w: snapshotSha256 %q is not 64 lowercase hex", ErrBadPointer, digest)
+		}
+	}
+	return nil
 }
 
 func validateArtifactLinks(links []ArtifactLink) error {
@@ -134,6 +156,11 @@ type Snapshot struct {
 	// resolver could not reach the publisher. It is never a freshness claim:
 	// the signature and sequence checks still run.
 	Cached bool
+	// SnapshotSHA256 is the digest of Bytes that the locator promised, when the
+	// locator carries one (a pointer file does; a magnet or a DHT item binds its
+	// bytes by piece hashes instead). It is a locator claim, so it is checked
+	// after the signature verifies, never instead of it.
+	SnapshotSHA256 string
 }
 
 // Resolver resolves a repository pointer to raw snapshot bytes and peers.
@@ -167,7 +194,7 @@ func (r FileResolver) Resolve(_ context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{Bytes: snapshotBytes, Peers: p.Peers}, nil
+	return Snapshot{Bytes: snapshotBytes, Peers: p.Peers, SnapshotSHA256: p.SnapshotSHA256}, nil
 }
 
 // MetainfoFor returns the metainfo bytes this pointer links for infoHash. The

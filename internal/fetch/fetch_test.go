@@ -191,6 +191,33 @@ func TestFetchRejectsRollback(t *testing.T) {
 	}
 }
 
+// TestFetchRejectsAPointerThatNamesOtherBytes proves the pointer's snapshotSha256
+// promise is held: a pointer whose snapshot document was swapped for a different
+// correctly signed one - or truncated - fails at the digest cross-check instead of
+// after every artifact was transferred. The check runs after the signature
+// verifies, so it narrows what a locator may name, never what a signature proves.
+func TestFetchRejectsAPointerThatNamesOtherBytes(t *testing.T) {
+	f := newFixture(t)
+	digest := f.seeder.Digest
+	if digest == "" {
+		t.Fatal("publish result carries no snapshot digest")
+	}
+	data, err := os.ReadFile(f.pointerPath)
+	if err != nil {
+		t.Fatalf("read pointer: %v", err)
+	}
+	liar := strings.Replace(string(data), digest, strings.Repeat("7", 64), 1)
+	if liar == string(data) {
+		t.Fatal("the pointer does not carry the snapshot digest, so the test proves nothing")
+	}
+	if err := os.WriteFile(f.pointerPath, []byte(liar), 0o644); err != nil {
+		t.Fatalf("write pointer: %v", err)
+	}
+	if _, err := f.fetch(t); !errors.Is(err, fetch.ErrSnapshotDigest) {
+		t.Fatalf("fetch with a lying pointer = %v, want ErrSnapshotDigest", err)
+	}
+}
+
 // TestFetchLeavesTheMirrorIntactWhenAPeerDisappears is the §9.7 "partial
 // availability never corrupts local state" rule: a fetch whose artifacts cannot be
 // completed must leave no mirror, no client state and no verified snapshot behind,

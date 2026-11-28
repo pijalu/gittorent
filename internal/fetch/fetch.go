@@ -24,6 +24,7 @@ import (
 	"github.com/pijalu/gittorent/internal/gitengine"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/mirror"
+	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/state"
 	"github.com/pijalu/gittorent/internal/swarm"
@@ -38,6 +39,10 @@ var (
 	ErrRepositoryMismatch = errors.New("snapshot is for a different repository")
 	// ErrRefMismatch reports an applied ref set that differs from the signed one.
 	ErrRefMismatch = errors.New("applied refs do not match the signed snapshot")
+	// ErrSnapshotDigest reports snapshot bytes that differ from the digest the
+	// locator promised. It runs after the signature verified, so it reports a
+	// locator that names bytes its publisher did not sign, not an untrusted one.
+	ErrSnapshotDigest = errors.New("snapshot does not match the digest the locator promised")
 )
 
 // Options configures one fetch run.
@@ -168,6 +173,9 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkLocatorDigest(resolved, digest); err != nil {
+		return nil, err
+	}
 	dir := RepoDir(opts.CacheDir, snap.Repository)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create cache directory %s: %w", dir, err)
@@ -246,6 +254,21 @@ func verify(data []byte, wantRepository string) (*snapshot.Snapshot, string, err
 	return snap, digest, nil
 }
 
+// checkLocatorDigest cross-checks the verified snapshot against the digest its
+// locator promised, when the locator carries one. A locator is a hint, so this
+// is not a trust anchor and never runs before the signature; it only narrows
+// what may be applied afterwards. It is what stops a pointer file whose
+// snapshot was swapped, truncated or edited from reaching the artifact stage:
+// without it those documents fail only after every chunk was transferred, at the
+// ref comparison.
+func checkLocatorDigest(resolved pointer.Snapshot, digest string) error {
+	if resolved.SnapshotSHA256 == "" || resolved.SnapshotSHA256 == digest {
+		return nil
+	}
+	return fmt.Errorf("%w: locator promises %s, snapshot is %s",
+		ErrSnapshotDigest, resolved.SnapshotSHA256, digest)
+}
+
 func timeoutOr(d time.Duration) time.Duration {
 	if d <= 0 {
 		return DefaultTimeout
@@ -271,6 +294,8 @@ type Resolved struct {
 	Peers    []string
 	// Cached reports that the resolver served the descriptor from its own cache.
 	Cached bool
+	// SnapshotSHA256 is the digest the locator promised, empty when it names none.
+	SnapshotSHA256 string
 }
 
 // Resolve verifies a source's snapshot and reports it without downloading
@@ -288,7 +313,12 @@ func Resolve(ctx context.Context, src Source, wantRepository string) (*Resolved,
 	if err != nil {
 		return nil, err
 	}
-	return &Resolved{Snapshot: snap, Digest: digest, Peers: resolved.Peers, Cached: resolved.Cached}, nil
+	out := &Resolved{Snapshot: snap, Digest: digest, Peers: resolved.Peers, Cached: resolved.Cached,
+		SnapshotSHA256: resolved.SnapshotSHA256}
+	if err := checkLocatorDigest(resolved, digest); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // verifySnapshot decodes and verifies a snapshot against the key its own

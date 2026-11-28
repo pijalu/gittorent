@@ -50,6 +50,9 @@ func TestParseRejectsHostileDocuments(t *testing.T) {
 		"empty infohash": func(p *pointer.Pointer) { p.Artifacts[0].InfoHash = "" },
 		"empty torrent":  func(p *pointer.Pointer) { p.Artifacts[0].Torrent = "" },
 		"too many peers": func(p *pointer.Pointer) { p.Peers = make([]string, pointer.MaxPeers+1) },
+		"short digest":   func(p *pointer.Pointer) { p.SnapshotSHA256 = strings.Repeat("a", 63) },
+		"non-hex digest": func(p *pointer.Pointer) { p.SnapshotSHA256 = strings.Repeat("g", 64) },
+		"upper digest":   func(p *pointer.Pointer) { p.SnapshotSHA256 = strings.ToUpper(strings.Repeat("a", 64)) },
 	}
 	for name, mutate := range mutations {
 		p := validPointer()
@@ -116,6 +119,9 @@ func TestFileResolverReadsSnapshotAndPeers(t *testing.T) {
 	}
 	if string(resolved.Bytes) != "payload" {
 		t.Fatalf("Resolve bytes = %q", resolved.Bytes)
+	}
+	if resolved.SnapshotSHA256 != strings.Repeat("a", 64) {
+		t.Fatalf("Resolve digest = %q, want the pointer's promise", resolved.SnapshotSHA256)
 	}
 	if len(resolved.Peers) != 1 {
 		t.Fatalf("Resolve peers = %v", resolved.Peers)
