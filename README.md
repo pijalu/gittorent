@@ -169,6 +169,12 @@ $ got commit --help           # the same text — `-h` works too
 $ got help nosuch             # got: no help topic for "nosuch"; run `got help` for the list
 ```
 
+What the local client deliberately does not do, so nobody looks for it: no `push` (publication
+replaces it and it is read-only), no merge commits (`merge` fast-forwards or refuses), and no
+`rebase`, `reset`, `stash`, `cherry-pick`, submodules or hooks. History rewriting is limited to
+`commit --amend`. Everything else in the list above is genuinely implemented, and everything it
+writes is a repository canonical `git` opens without repair.
+
 Exit codes are the conventional ones: `0` when the command did what it was asked, `1` when it did
 not, with one line on stderr prefixed `got: ` saying why — a diverged `merge`, a missing
 repository, a flag it does not know. Nothing prints a usage dump you did not ask for; `got help`
