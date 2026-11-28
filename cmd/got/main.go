@@ -246,27 +246,24 @@ func cloneLocation(pointerPath, magnetURI, repoID string, rest []string) (locati
 	if len(rest) == 0 || rest[0] == "" {
 		return "", "", errors.New("clone requires a target directory")
 	}
-	target = rest[0]
-	location, err = oneLocator(pointerPath, magnetURI, repoID)
-	return location, target, err
+	location, err = locationFor(pointerPath, magnetURI, repoID)
+	return location, rest[0], err
 }
 
-// positionalRepoID accepts `got clone got1… DIR`: the name may be the first
-// argument instead of a flag.
+// positionalRepoID lifts a leading `got1…` argument into the id slot, which is
+// what makes `got clone got1… DIR` work.
 func positionalRepoID(pointerPath, magnetURI, repoID string, rest []string) (string, []string) {
-	if repoID != "" || pointerPath != "" || magnetURI != "" || len(rest) == 0 {
-		return repoID, rest
-	}
-	if !strings.HasPrefix(rest[0], "got1") {
+	flagsGiven := pointerPath != "" || magnetURI != "" || repoID != ""
+	if flagsGiven || len(rest) == 0 || !strings.HasPrefix(rest[0], "got1") {
 		return repoID, rest
 	}
 	return rest[0], rest[1:]
 }
 
-// oneLocator returns the single "got::" payload the flags name.
-func oneLocator(pointerPath, magnetURI, repoID string) (string, error) {
+// locationFor turns exactly one locator flag into the "got::" payload.
+func locationFor(pointerPath, magnetURI, repoID string) (string, error) {
 	switch {
-	case countLocators(pointerPath, magnetURI, repoID) > 1:
+	case countNonEmpty(repoID, pointerPath, magnetURI) != 1:
 		return "", errors.New("give exactly one of --id, --pointer or --magnet")
 	case repoID != "":
 		if _, err := identity.ParseRepoID(repoID); err != nil {
@@ -279,20 +276,19 @@ func oneLocator(pointerPath, magnetURI, repoID string) (string, error) {
 			return "", err
 		}
 		return uri, nil
-	case pointerPath != "":
+	default:
 		abs, err := filepath.Abs(pointerPath)
 		if err != nil {
 			return "", fmt.Errorf("resolve pointer path: %w", err)
 		}
 		return abs, nil
-	default:
-		return "", errors.New("--pointer, --magnet or --id is required")
 	}
 }
 
-func countLocators(pointerPath, magnetURI, repoID string) int {
+// countNonEmpty counts the locators a caller supplied.
+func countNonEmpty(values ...string) int {
 	count := 0
-	for _, value := range []string{pointerPath, magnetURI, repoID} {
+	for _, value := range values {
 		if value != "" {
 			count++
 		}
