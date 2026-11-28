@@ -234,40 +234,59 @@ func (s *Source) cachedSnapshot(dir string) (pointer.Snapshot, error) {
 		if entry.IsDir() {
 			continue
 		}
-		name := entry.Name()
-		if _, _, err := SplitSnapshotName(name); err != nil {
-			continue
+		snapshot, ok := s.cachedEntry(dir, entry.Name())
+		if ok {
+			return snapshot, nil
 		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			continue
-		}
-		miBytes, miErr := os.ReadFile(filepath.Join(dir, name+".torrent"))
-		info := artifact.Info{Name: name, Length: int64(len(data))}
-		if miErr == nil {
-			// The metainfo makes the strong check possible: the bytes must be the
-			// torrent's data and the torrent must be the one the link names.
-			parsed, err := artifact.Parse(miBytes)
-			if err != nil {
-				continue
-			}
-			if parsed.InfoHash != s.Link.SnapshotInfoHash || parsed.Name != name {
-				continue
-			}
-			if err := artifact.VerifyData(data, miBytes); err != nil {
-				continue
-			}
-			info = parsed
-		}
-		if err := s.checkTorrent(info); err != nil {
-			continue
-		}
-		if err := s.checkContent(info, data); err != nil {
-			continue
-		}
-		return pointer.Snapshot{Bytes: data, Peers: s.Link.Peers, Cached: true}, nil
 	}
 	return pointer.Snapshot{}, fmt.Errorf("no cached snapshot in %s", dir)
+}
+
+// cachedEntry proves one cache file and returns its snapshot. Every refusal is
+// silent: a cache holds several publications, so a file that fails a check for
+// this link is simply not the candidate this link pins. The metainfo beside the
+// bytes decides how far the proof goes — with it, the bytes must hash to the
+// torrent's pieces and the torrent must be the one the link names; without it,
+// the fabricated info still has to satisfy the link's own cross-checks.
+func (s *Source) cachedEntry(dir, name string) (pointer.Snapshot, bool) {
+	if _, _, err := SplitSnapshotName(name); err != nil {
+		return pointer.Snapshot{}, false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return pointer.Snapshot{}, false
+	}
+	info := artifact.Info{Name: name, Length: int64(len(data))}
+	if miBytes, err := os.ReadFile(filepath.Join(dir, name+".torrent")); err == nil {
+		parsed, ok := s.provenInfo(name, data, miBytes)
+		if !ok {
+			return pointer.Snapshot{}, false
+		}
+		info = parsed
+	}
+	if err := s.checkTorrent(info); err != nil {
+		return pointer.Snapshot{}, false
+	}
+	if err := s.checkContent(info, data); err != nil {
+		return pointer.Snapshot{}, false
+	}
+	return pointer.Snapshot{Bytes: data, Peers: s.Link.Peers, Cached: true}, true
+}
+
+// provenInfo accepts cached bytes only when the metainfo beside them names the
+// torrent the link pins and the bytes hash to that torrent's pieces.
+func (s *Source) provenInfo(name string, data, miBytes []byte) (artifact.Info, bool) {
+	parsed, err := artifact.Parse(miBytes)
+	if err != nil {
+		return artifact.Info{}, false
+	}
+	if parsed.InfoHash != s.Link.SnapshotInfoHash || parsed.Name != name {
+		return artifact.Info{}, false
+	}
+	if err := artifact.VerifyData(data, miBytes); err != nil {
+		return artifact.Info{}, false
+	}
+	return parsed, true
 }
 
 // readSnapshotFile reads the downloaded snapshot with a hard bound.

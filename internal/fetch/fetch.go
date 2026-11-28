@@ -152,10 +152,7 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeoutOr(opts.Timeout))
 	defer cancel()
-	if err := os.MkdirAll(opts.CacheDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create cache directory %s: %w", opts.CacheDir, err)
-	}
-	cacheUnlock, err := LockCache(opts.CacheDir, false)
+	resolved, cacheUnlock, err := resolveLocked(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -165,10 +162,6 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 			cacheUnlock()
 		}
 	}()
-	resolved, err := opts.Source.Resolve(ctx)
-	if err != nil {
-		return nil, err
-	}
 	snap, digest, err := verify(resolved.Bytes, opts.Repository)
 	if err != nil {
 		return nil, err
@@ -198,6 +191,26 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	result.releaseCache = cacheUnlock
 	cacheHeld = true
 	return result, nil
+}
+
+// resolveLocked creates the cache directory, takes the cache's shared lock and
+// resolves the locator under it, so a concurrent prune cannot delete the cached
+// bytes between the lookup and the read. The caller owns the returned release
+// function and must call it exactly once on every path.
+func resolveLocked(ctx context.Context, opts Options) (pointer.Snapshot, func(), error) {
+	if err := os.MkdirAll(opts.CacheDir, 0o700); err != nil {
+		return pointer.Snapshot{}, nil, fmt.Errorf("create cache directory %s: %w", opts.CacheDir, err)
+	}
+	unlock, err := LockCache(opts.CacheDir, false)
+	if err != nil {
+		return pointer.Snapshot{}, nil, err
+	}
+	resolved, err := opts.Source.Resolve(ctx)
+	if err != nil {
+		unlock()
+		return pointer.Snapshot{}, nil, err
+	}
+	return resolved, unlock, nil
 }
 
 // apply brings the cache up to the verified snapshot while holding the lock.

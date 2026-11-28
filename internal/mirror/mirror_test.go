@@ -117,19 +117,26 @@ func TestBuildLeavesNoStagingBehind(t *testing.T) {
 			if err == nil {
 				t.Fatal("Build succeeded on a poisoned runner")
 			}
-			entries, readErr := os.ReadDir(cache)
-			if readErr != nil {
-				t.Fatalf("read cache dir: %v", readErr)
-			}
-			for _, entry := range entries {
-				if strings.HasPrefix(entry.Name(), "mirror.git.new-") {
-					t.Fatalf("staging mirror %s left behind after %q", entry.Name(), tc.name)
-				}
-			}
-			if _, statErr := os.Stat(mirrorDir); !os.IsNotExist(statErr) {
-				t.Fatalf("mirror.git must not exist after a failed build, stat err: %v", statErr)
-			}
+			assertNoStagingMirror(t, cache, mirrorDir, tc.name)
 		})
+	}
+}
+
+// assertNoStagingMirror checks the cache a failed build ran in: no staging
+// directory may remain and the final mirror must not have been installed.
+func assertNoStagingMirror(t *testing.T, cache, mirrorDir, why string) {
+	t.Helper()
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		t.Fatalf("read cache dir: %v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "mirror.git.new-") {
+			t.Fatalf("staging mirror %s left behind after %q", entry.Name(), why)
+		}
+	}
+	if _, statErr := os.Stat(mirrorDir); !os.IsNotExist(statErr) {
+		t.Fatalf("mirror.git must not exist after a failed build (%s), stat err: %v", why, statErr)
 	}
 }
 
@@ -148,18 +155,7 @@ func TestBuildInstallsVerifiedMirror(t *testing.T) {
 	gittest.InitWorktree(t, work, "main")
 	gitDir := strings.TrimSpace(gittest.Git(t, work, "rev-parse", "--absolute-git-dir"))
 
-	ids, err := engine.ReachableObjects(ctx, gitDir, []string{"HEAD"})
-	if err != nil {
-		t.Fatalf("ReachableObjects: %v", err)
-	}
-	var pack bytes.Buffer
-	if err := engine.PackObjects(ctx, gitDir, &pack, ids); err != nil {
-		t.Fatalf("PackObjects: %v", err)
-	}
-	packPath := filepath.Join(root, "chunk.pack")
-	if err := os.WriteFile(packPath, pack.Bytes(), 0o600); err != nil {
-		t.Fatalf("write chunk: %v", err)
-	}
+	packPath := packHeadObjects(t, ctx, engine, gitDir, root)
 
 	// The artifact the snapshot names must describe the pack exactly: same
 	// SHA-256, same size, and an info-hash that keys the chunks map.
@@ -190,6 +186,32 @@ func TestBuildInstallsVerifiedMirror(t *testing.T) {
 		t.Fatalf("installed mirror does not match the snapshot: %v", err)
 	}
 	// The swap must not leave the staging directory or the .old backup behind.
+	assertNoSwapResidue(t, cache)
+}
+
+// packHeadObjects packs the worktree's HEAD-reachable objects into the cache and
+// returns the pack's path, which the test then hands to Build as its one chunk.
+func packHeadObjects(t *testing.T, ctx context.Context, engine gitops.Ops, gitDir, root string) string {
+	t.Helper()
+	ids, err := engine.ReachableObjects(ctx, gitDir, []string{"HEAD"})
+	if err != nil {
+		t.Fatalf("ReachableObjects: %v", err)
+	}
+	var pack bytes.Buffer
+	if err := engine.PackObjects(ctx, gitDir, &pack, ids); err != nil {
+		t.Fatalf("PackObjects: %v", err)
+	}
+	packPath := filepath.Join(root, "chunk.pack")
+	if err := os.WriteFile(packPath, pack.Bytes(), 0o600); err != nil {
+		t.Fatalf("write chunk: %v", err)
+	}
+	return packPath
+}
+
+// assertNoSwapResidue proves a completed build left neither the staging
+// directory nor the .old backup of the atomic swap behind.
+func assertNoSwapResidue(t *testing.T, cache string) {
+	t.Helper()
 	entries, err := os.ReadDir(cache)
 	if err != nil {
 		t.Fatalf("read cache dir: %v", err)

@@ -91,6 +91,37 @@ func TestLockCacheExclusiveWaitsForShared(t *testing.T) {
 		}()
 		return acquired
 	}
+	// refuseShared proves an acquisition does not land while its opposite kind is
+	// held: it waits 200ms (long enough for a lock that is not blocked), gives up,
+	// and releases whatever it did get so a later failure cannot wedge the next
+	// stage.
+	refuseShared := func(pending <-chan func(), why string) {
+		t.Helper()
+		select {
+		case release := <-pending:
+			if release != nil {
+				release()
+			}
+			t.Fatalf("%s was acquired while its opposite was held", why)
+		case <-time.After(200 * time.Millisecond):
+			// Still blocked: that is the contract.
+		}
+	}
+	// awaitRelease proves an acquisition lands once the holder leaves, and
+	// returns its release function.
+	awaitRelease := func(pending <-chan func(), why string) func() {
+		t.Helper()
+		select {
+		case release := <-pending:
+			if release == nil {
+				t.Fatalf("%s failed after the holder left", why)
+			}
+			return release
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s never acquired after the holder left", why)
+			return nil
+		}
+	}
 
 	shared, err := LockCache(root, false)
 	if err != nil {
@@ -98,42 +129,13 @@ func TestLockCacheExclusiveWaitsForShared(t *testing.T) {
 	}
 
 	exclusive := acquire(true)
-	select {
-	case release := <-exclusive:
-		if release != nil {
-			release()
-		}
-		t.Fatal("exclusive lock acquired while a shared holder ran")
-	case <-time.After(200 * time.Millisecond):
-		// Still blocked: that is the contract.
-	}
+	refuseShared(exclusive, "an exclusive lock while a shared holder ran")
 
 	shared()
-	var exclusiveRelease func()
-	select {
-	case exclusiveRelease = <-exclusive:
-	case <-time.After(5 * time.Second):
-		t.Fatal("exclusive lock never acquired after the shared holder left")
-	}
+	exclusiveRelease := awaitRelease(exclusive, "the exclusive lock")
 
-	blocked := acquire(false)
-	select {
-	case release := <-blocked:
-		if release != nil {
-			release()
-		}
-		t.Fatal("shared lock acquired while prune held the exclusive")
-	case <-time.After(200 * time.Millisecond):
-	}
+	refuseShared(acquire(false), "a shared lock while prune held the exclusive")
 
 	exclusiveRelease()
-	select {
-	case release := <-blocked:
-		if release == nil {
-			t.Fatal("shared lock failed after the exclusive was released")
-		}
-		release()
-	case <-time.After(5 * time.Second):
-		t.Fatal("shared lock never acquired after the exclusive was released")
-	}
+	awaitRelease(acquire(false), "a shared lock")()
 }

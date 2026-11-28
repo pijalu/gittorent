@@ -437,7 +437,22 @@ func TestResolveRefusesACorruptedCacheEntry(t *testing.T) {
 	// Release the peer before tampering: it keeps the data file open, and a
 	// Windows test run cannot rewrite an open file.
 	warmer.closePeer()
-	dir := DataDir(fx.cacheRoot, fx.repoID)
+	if !tamperSnapshotDocuments(t, DataDir(fx.cacheRoot, fx.repoID)) {
+		t.Fatal("the cache held no snapshot document to tamper with, so the test proves nothing")
+	}
+	resolver := fx.resolver(t, func(string) {})
+	empty := newNode(t, Config{})
+	resolver.Node = empty
+	if got, err := resolver.Resolve(testContext(t)); err == nil && got.Cached {
+		t.Fatal("a corrupted cache entry was served as a verified cache hit")
+	}
+}
+
+// tamperSnapshotDocuments flips one bit in every snapshot document of a DHT
+// cache directory. It returns whether anything was tampered with, so a cache
+// that held no document cannot pass the test silently.
+func tamperSnapshotDocuments(t *testing.T, dir string) bool {
+	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("read dht cache: %v", err)
@@ -466,15 +481,7 @@ func TestResolveRefusesACorruptedCacheEntry(t *testing.T) {
 		}
 		tampered = true
 	}
-	if !tampered {
-		t.Fatal("the cache held no snapshot document to tamper with, so the test proves nothing")
-	}
-	resolver := fx.resolver(t, func(string) {})
-	empty := newNode(t, Config{})
-	resolver.Node = empty
-	if got, err := resolver.Resolve(testContext(t)); err == nil && got.Cached {
-		t.Fatal("a corrupted cache entry was served as a verified cache hit")
-	}
+	return tampered
 }
 
 // TestResolveDoesNotFallBackWhenCancelled proves a cancelled resolution stops: the
