@@ -6,6 +6,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,7 +74,7 @@ func TestE2EDHTMultiSeederClone(t *testing.T) {
 	clientCache := filepath.Join(h.root, "client-cache")
 	cloneDir := filepath.Join(h.root, "id-only-clone")
 	client := startProcess(t, append(h.dhtEnv(relay.Addr()), "GOT_CACHE="+clientCache),
-		filepath.Join(binaries, "got"), "clone", fork.Repository, cloneDir, "--bootstrap", relay.Addr())
+		filepath.Join(binaries, "got"), "clone", "--bootstrap", relay.Addr(), fork.Repository, cloneDir)
 	if err := client.wait(); err != nil {
 		t.Fatalf("got clone %s: %v\n%s\nseeder A:\n%s\nseeder B:\n%s",
 			fork.Repository, err, client.output(), seederA.output(), seederB.output())
@@ -321,3 +322,50 @@ func readPointer(t *testing.T, path string) *pointer.Pointer {
 	return doc
 }
 
+
+// TestE2EExplicitPeerNeedsNoDiscovery covers plan.md §9.6's "a known peer always
+// works": one address, discovery switched off, and a clone still completes. If
+// this ever needs a DHT node, `--peer` has stopped meaning anything.
+func TestE2EExplicitPeerAlwaysWorks(t *testing.T) {
+	h := newHarness(t)
+	commitRange(t, h.repoDir, "pinned", 0, 3, 180*1024)
+	publisher := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
+		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--offline")
+	if err := h.waitForSequence(1, 90*time.Second); err != nil {
+		t.Fatalf("offline publish: %v\n%s", err, publisher.output())
+	}
+	doc := readPointer(t, h.pointer)
+	if len(doc.Peers) != 1 {
+		t.Fatalf("pointer advertises %d peers, want exactly one", len(doc.Peers))
+	}
+	wantHead := strings.TrimSpace(h.mustGit(h.repoDir, "rev-parse", "HEAD"))
+
+	// A pointer copy with its peer list emptied: everything must come from --peer.
+	pinned := filepath.Join(h.root, "pinned-pointer.json")
+	writePointerWithoutPeers(t, h.pointer, pinned)
+
+	cloneDir := filepath.Join(h.root, "pinned-clone")
+	clone := startProcess(t, append(h.gitEnv(), "GOT_DHT=off", "GOT_CACHE="+filepath.Join(h.root, "pinned-cache")),
+		filepath.Join(binaries, "got"), "clone", "--pointer", pinned, "--peer", doc.Peers[0], cloneDir)
+	if err := clone.wait(); err != nil {
+		t.Fatalf("clone with only --peer: %v\n%s", err, clone.output())
+	}
+	h.mustGit(cloneDir, "fsck", "--strict", "--no-dangling", "--no-progress")
+	if head := strings.TrimSpace(h.mustGit(cloneDir, "rev-parse", "HEAD")); head != wantHead {
+		t.Fatalf("clone HEAD = %s, want %s", head, wantHead)
+	}
+}
+
+// writePointerWithoutPeers copies a pointer with an empty peer list.
+func writePointerWithoutPeers(t *testing.T, from, to string) {
+	t.Helper()
+	doc := readPointer(t, from)
+	doc.Peers = nil
+	encoded, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("encode pointer: %v", err)
+	}
+	if err := os.WriteFile(to, append(encoded, '\n'), 0o600); err != nil {
+		t.Fatalf("write pointer: %v", err)
+	}
+}

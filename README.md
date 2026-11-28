@@ -300,6 +300,7 @@ Every chunk you verified stays servable, so seeding costs you nothing but uptime
 
 ```sh
 got seed --cache ~/.cache/got          # serve and announce everything this cache holds
+got clone --peer 127.0.0.1:6881 got1… work   # dial one address, no discovery needed
 ```
 
 That is the consumer half of the swarm. A node that only downloads is a cost to the network;

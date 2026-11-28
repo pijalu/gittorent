@@ -12,6 +12,7 @@
 package swarm
 
 import (
+	"os"
 	"sort"
 	"strings"
 
@@ -58,4 +59,28 @@ func Normalize(lists ...[]string) (peers, rejected []string) {
 		peers = peers[:DefaultMaxPeers]
 	}
 	return peers, rejected
+}
+
+// EnvPeers names the environment variable that carries explicit peer hints.
+// The remote helper is a child process of `git`, so flags for it travel in the
+// environment exactly like GOT_DHT_BOOTSTRAP does.
+const EnvPeers = "GOT_PEERS"
+
+// FromEnv reads the explicit peer hints an environment requests.
+func FromEnv() []string {
+	return SplitList(os.Getenv(EnvPeers))
+}
+
+// SplitList parses a comma or space separated address list, ignoring blanks.
+func SplitList(value string) []string {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n'
+	})
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if trimmed := strings.TrimSpace(field); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

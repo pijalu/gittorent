@@ -68,8 +68,10 @@ The pieces, in plain language:
   serves about every 30 minutes. Republication is idempotent: same sequence, same bytes.
 - **Peer lookup is ordinary BitTorrent.** `get_peers` for the snapshot info-hash, then for each
   chunk info-hash; `announce_peer` while seeding; PEX to learn about peers already in the swarm.
-- **Hints always work on their own.** If you have an address, `got` dials it. Discovery is a
-  convenience, never a prerequisite — two nodes can always talk without a third party.
+- **Hints always work on their own.** If you have an address, `got` dials it: `--peer ADDR` (or
+  `GOT_PEERS`) with a pointer or magnet needs no DHT at all, and `TestE2EExplicitPeerAlwaysWorks`
+  clones with discovery switched off. Discovery is a convenience, never a prerequisite — two
+  nodes can always talk without a third party.
 - **You may refuse to announce.** Serving without announcing is legal; you are simply not
   findable.
 - **Everyone who holds bytes announces them.** `got publish` and `got serve` announce the chunks

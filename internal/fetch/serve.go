@@ -168,7 +168,8 @@ type PeerSource interface {
 // peer that served the snapshot need not hold chunk 7, and the peer that holds
 // chunk 7 need not hold the snapshot.
 func artifactPeers(ctx context.Context, opts Options, infoHash string, base []string) []string {
-	peers, rejected := swarm.Normalize(base, discoveredPeers(ctx, opts, infoHash))
+	hinted := append(append([]string(nil), base...), opts.Peers...)
+	peers, rejected := swarm.Normalize(hinted, discoveredPeers(ctx, opts, infoHash))
 	if len(rejected) > 0 && opts.Warn != nil {
 		opts.Warn(fmt.Sprintf("ignoring %d undialable peer address(es) for %s", len(rejected), infoHash))
 	}

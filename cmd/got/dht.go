@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pijalu/gittorent/internal/dhtx"
@@ -33,6 +32,7 @@ const (
 // dhtFlags are the discovery settings every command shares.
 type dhtFlags struct {
 	bootstrap string
+	peers     string
 	offline   bool
 	announce  bool
 }
@@ -41,6 +41,7 @@ type dhtFlags struct {
 // seeded, so callers that cannot announce leave it out.
 func (f *dhtFlags) register(fs *flag.FlagSet, withAnnounce bool) {
 	fs.StringVar(&f.bootstrap, "bootstrap", "", "comma-separated DHT nodes to start from (default: the public routers)")
+	fs.StringVar(&f.peers, "peer", "", "comma-separated peer addresses to dial directly (no discovery needed)")
 	fs.BoolVar(&f.offline, "offline", false, "forbid network discovery; use only hints and the cache")
 	if withAnnounce {
 		fs.BoolVar(&f.announce, "announce", true, "announce the seeded torrents to the DHT")
@@ -49,14 +50,11 @@ func (f *dhtFlags) register(fs *flag.FlagSet, withAnnounce bool) {
 
 // options turns the flags into discovery settings.
 func (f *dhtFlags) options() dhtx.Options {
-	var bootstrap []string
-	for _, addr := range strings.Split(f.bootstrap, ",") {
-		if addr = strings.TrimSpace(addr); addr != "" {
-			bootstrap = append(bootstrap, addr)
-		}
-	}
-	return dhtx.Options{Bootstrap: bootstrap, Offline: f.offline}
+	return dhtx.Options{Bootstrap: swarm.SplitList(f.bootstrap), Offline: f.offline}
 }
+
+// peerHints are the explicit addresses the flags ask for, comma separated.
+func (f *dhtFlags) peerHints() []string { return swarm.SplitList(f.peers) }
 
 // dhtSource builds a resolver from an explicit repository ID.
 func dhtSource(repoID string, flags *dhtFlags, timeout time.Duration) (*dhtx.Resolver, error) {
@@ -78,6 +76,7 @@ func dhtSource(repoID string, flags *dhtFlags, timeout time.Duration) (*dhtx.Res
 	if err != nil {
 		return nil, err
 	}
+	resolver.Peers = flags.peerHints()
 	resolver.Warn = warn
 	return resolver, nil
 }

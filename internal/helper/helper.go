@@ -116,6 +116,7 @@ func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Write
 	result, err := fetch.Fetch(ctx, fetch.Options{
 		CacheDir: opts.CacheRoot,
 		Source:   source,
+		Peers:    swarm.FromEnv(),
 		Announce: announcerFor(source),
 		Warn:     warnStderr,
 		Timeout:  opts.Timeout,
@@ -178,9 +179,12 @@ func sourceFor(url, cacheRoot string, timeout time.Duration) (fetch.Source, erro
 func dhtSource(repoID, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
 	resolver, err := dhtx.NewResolver(cacheRoot, repoID, timeout)
 	if err != nil {
+		// A name still needs the signed item, which only the DHT holds: explicit
+		// peers supplement discovery for the bytes, they cannot supply the record.
 		return nil, fmt.Errorf("resolve %s: %w (use got::magnet:?xt=urn:btih:… or a pointer file instead)", repoID, err)
 	}
-	resolver.Warn = func(line string) { fmt.Fprintf(os.Stderr, "got: %s\n", line) }
+	resolver.Peers = swarm.FromEnv()
+	resolver.Warn = warnStderr
 	return resolver, nil
 }
 

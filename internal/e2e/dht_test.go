@@ -87,7 +87,7 @@ func TestE2EDHTNameOnlyCLIClone(t *testing.T) {
 	wantHead := strings.TrimSpace(h.mustGit(h.repoDir, "rev-parse", "HEAD"))
 	cloneDir := filepath.Join(h.root, "positional-clone")
 	clone := startProcess(t, h.dhtEnv(relay.Addr()), filepath.Join(binaries, "got"),
-		"clone", h.pubKey, cloneDir, "--bootstrap", relay.Addr())
+		"clone", "--bootstrap", relay.Addr(), h.pubKey, cloneDir)
 	if err := clone.wait(); err != nil {
 		t.Fatalf("got clone %s: %v\n%s", h.pubKey, err, clone.output())
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/gittorent/internal/swarm"
 	"github.com/pijalu/gittorent/internal/version"
 )
 
@@ -43,6 +44,7 @@ Usage:
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
   got resolve --id got1…                          same, resolving a repository name only
+  got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
   got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
@@ -206,7 +208,7 @@ func runClone(args []string) error {
 	repoID := fs.String("id", "", "repository id to resolve through the DHT")
 	var flags dhtFlags
 	flags.register(fs, false)
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
 		return err
 	}
 	location, target, err := cloneLocation(*pointerPath, *magnetURI, *repoID, fs.Args())
@@ -237,6 +239,9 @@ func runClone(args []string) error {
 		cmd.Env = append(cmd.Env, "GOT_DHT=off")
 	} else if flags.bootstrap != "" {
 		cmd.Env = append(cmd.Env, "GOT_DHT_BOOTSTRAP="+flags.bootstrap)
+	}
+	if hints := flags.peerHints(); len(hints) > 0 {
+		cmd.Env = append(cmd.Env, swarm.EnvPeers+"="+strings.Join(hints, ","))
 	}
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git clone got::%s: %w", location, err)
@@ -365,4 +370,49 @@ func sortedRefNames(refs map[string]string) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// flagsBeforeArgs reorders a command line so the flag package sees every flag.
+//
+// The flag package stops at the first positional argument, so the natural
+// `got clone <repoID> DIR --peer ADDR` would silently ignore --peer — "silently"
+// being the problem, because the user asked for something and got a different
+// transfer. this moves flag tokens (and their values, when the flag takes one)
+// ahead of the positionals, leaving the order of positionals untouched.
+func flagsBeforeArgs(fs *flag.FlagSet, args []string) []string {
+	flags := make([]string, 0, len(args))
+	positional := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !isFlagToken(arg) {
+			positional = append(positional, arg)
+			continue
+		}
+		flags = append(flags, arg)
+		if takesValue(fs, arg) && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	return append(flags, positional...)
+}
+
+// isFlagToken reports whether an argument is a flag rather than a value.
+func isFlagToken(arg string) bool {
+	return len(arg) > 1 && arg[0] == '-' && arg != "--"
+}
+
+// takesValue reports whether a flag token needs the following argument, which is
+// exactly the non-boolean flags without an inline "=value".
+func takesValue(fs *flag.FlagSet, token string) bool {
+	if strings.Contains(token, "=") {
+		return false
+	}
+	name := strings.TrimLeft(token, "-")
+	defined := fs.Lookup(name)
+	if defined == nil {
+		return false
+	}
+	boolean, ok := defined.Value.(interface{ IsBoolFlag() bool })
+	return !ok || !boolean.IsBoolFlag()
 }

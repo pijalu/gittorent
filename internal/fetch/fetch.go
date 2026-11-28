@@ -57,6 +57,10 @@ type Options struct {
 	Repository string
 	// Source resolves the pointer.
 	Source Source
+	// Peers are explicit peer hints (--peer, GOT_PEERS). They are merged into the
+	// set every artifact dials, so a node that knows one address never needs
+	// discovery at all (plan.md §9.6).
+	Peers []string
 	// Announce, when set, advertises every chunk this run verifies, so a clone
 	// is a contribution rather than a pure download (plan.md §9.6). A nil
 	// announcer still fetches and still seeds: it just cannot say where.

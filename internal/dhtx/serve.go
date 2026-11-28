@@ -64,11 +64,15 @@ func (r *Resolver) Announce(infoHash string, port int) (func(), error) {
 // asks per chunk, which is what lets two seeders holding disjoint chunk sets both
 // contribute: neither has to hold the whole publication.
 func (r *Resolver) PeersFor(ctx context.Context, infoHash string) ([]string, error) {
-	peers, err := r.peers(ctx, infoHash)
-	if err != nil {
+	discovered, err := r.peers(ctx, infoHash)
+	if err != nil && len(r.Peers) == 0 {
 		return nil, fmt.Errorf("discover peers for %s: %w", infoHash, err)
 	}
-	return mergePeers(peers, r.rememberedPeers()), nil
+	peers, rejected := swarm.Normalize(r.Peers, discovered, r.rememberedPeers())
+	if len(rejected) > 0 {
+		r.warnf("ignoring %d undialable peer hint(s) for %s", len(rejected), infoHash)
+	}
+	return peers, nil
 }
 
 // transferPeer returns the resolver's single torrent peer, opening it on first

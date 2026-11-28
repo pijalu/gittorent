@@ -50,6 +50,10 @@ type Resolver struct {
 	Node *Node
 	// Timeout bounds one transfer when the caller's context has no deadline.
 	Timeout time.Duration
+	// Peers are explicit peer hints (--peer, GOT_PEERS). They are merged with what
+	// discovery answers for the snapshot and for every chunk, so a known address
+	// is always enough on its own (§9.6).
+	Peers []string
 	// Warn receives one line per degraded result (rollback, cache fallback).
 	Warn func(string)
 
@@ -107,9 +111,9 @@ func (r *Resolver) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	if verified := r.verifiedSequence(); item.Sequence < verified {
 		return r.staleItem(item, verified)
 	}
-	peers, err := r.peers(ctx, item.InfoHash)
+	peers, err := r.PeersFor(ctx, item.InfoHash)
 	if err != nil {
-		return pointer.Snapshot{}, fmt.Errorf("discover peers for %s: %w", item.InfoHash, err)
+		return pointer.Snapshot{}, err
 	}
 	if len(peers) == 0 {
 		return r.noPeers(item)
