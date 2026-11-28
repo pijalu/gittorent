@@ -30,7 +30,7 @@ guess about intent; each finding states the command, the output, and the consequ
 | 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators had no update path | [#8](https://github.com/pijalu/gittorent/issues/8) | **fixed** |
 | 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | **fixed** |
 | 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | **fixed** |
-| 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | open |
+| 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | **fixed** |
 | 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | open |
 | 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | open |
 
@@ -109,6 +109,14 @@ which is where real failures appear.
 
 ## 4. No resource limits on a seeder
 
+**Fixed.** `--max-upload`, `--max-download` and `--max-peers` exist on `publish`, `serve` and
+`seed`, and the same caps can be set once for a service through `GOT_MAX_UPLOAD`,
+`GOT_MAX_DOWNLOAD` and `GOT_MAX_PEERS`. Absent means unlimited, so nothing about a laptop seeder
+changed. `torrentx.Limits` installs a `rate.Limiter` per direction and the per-torrent connection
+cap; the header prints `limits upload 500k/s, peers 20/torrent` so an operator can see what took
+effect. Measured on a real loopback transfer: 512 KB at a 128k/s cap took 3.94 s, the same transfer
+uncapped took 6 ms.
+
 `got publish --help` has `--repo`, `--pointer`, `--listen`, `--torrent`, `--bootstrap`, `--peer`,
 `--no-announce`, `--offline`. Nothing bounds upload, download, or connections
 (`internal/torrentx.PublicConfig` never sets `UploadRateLimiter`, `DownloadRateLimiter`, or a peer
@@ -165,8 +173,7 @@ Worth stating so the list above is not mistaken for "nothing works":
 1. ~~[#8](https://github.com/pijalu/gittorent/issues/8) pointer follow~~ — done.
 2. ~~[#13](https://github.com/pijalu/gittorent/issues/13) log hygiene~~ — done.
 3. ~~[#9](https://github.com/pijalu/gittorent/issues/9) cache pruning~~ — done.
-4. [#10](https://github.com/pijalu/gittorent/issues/10) resource limits — required before anyone leaves
-   a seeder running.
+4. ~~[#10](https://github.com/pijalu/gittorent/issues/10) resource limits~~ — done.
 5. [#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing — bandwidth per update.
 6. [#12](https://github.com/pijalu/gittorent/issues/12) self-dial — tidiness with a measurable cost only
    at scale.

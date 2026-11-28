@@ -99,6 +99,9 @@ down.
 | `GOT_DHT_LISTEN` | UDP address the DHT node binds (empty ⇒ every interface) | all interfaces |
 | `GOT_PEERS` | comma-separated peer addresses to dial, merged with whatever discovery answers | none |
 | `GOT_DEBUG` | `1` restores the torrent libraries' own logging, which is silent by default | unset |
+| `GOT_MAX_UPLOAD` | cap on what this node sends, e.g. `500k`, `2M` (plain bytes/s also accepted) | unlimited |
+| `GOT_MAX_DOWNLOAD` | cap on what this node receives | unlimited |
+| `GOT_MAX_PEERS` | established connections per torrent | the library's default |
 
 `GOT_PEERS` is the escape hatch for a network where discovery lands on an address the machine
 cannot dial:

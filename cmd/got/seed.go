@@ -38,9 +38,15 @@ func runSeedCache(args []string) error {
 	fs := newFlagSet("seed")
 	cache := fs.String("cache", "", "cache root to serve (default GOT_CACHE or the XDG cache)")
 	listen := fs.String("listen", ":0", "torrent listen address (empty host accepts every interface)")
+	var limits limitFlags
+	limits.register(fs)
 	var flags dhtFlags
 	flags.register(fs, true)
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	caps, err := limits.resolve()
+	if err != nil {
 		return err
 	}
 	cacheRoot, err := cacheOr(*cache)
@@ -60,6 +66,7 @@ func runSeedCache(args []string) error {
 		CacheRoot:  cacheRoot,
 		ListenAddr: *listen,
 		Announce:   announceTarget(node, flags.announcing()),
+		Limits:     caps,
 		Warn:       warn,
 	})
 	if err != nil {
@@ -72,6 +79,9 @@ func runSeedCache(args []string) error {
 	}
 	fmt.Printf("cache %s\ntorrents %d\n", cacheRoot, len(server.Hashes()))
 	fmt.Printf("seeders %v\n", server.Addrs())
+	if !caps.Unlimited() {
+		fmt.Printf("limits %s\n", caps)
+	}
 	for _, hash := range sortedHashes(server.Hashes()) {
 		fmt.Printf("torrent %s\n", hash)
 	}

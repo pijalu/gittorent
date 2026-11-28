@@ -48,6 +48,10 @@ type PeerConfig struct {
 	// offline runs need: a transfer must never depend on the network around the
 	// machine.
 	Public bool
+	// Limits bounds what this peer may consume. Zero fields mean the library's
+	// defaults, which are unlimited: a laptop seeding a small repository should not
+	// have to think about it, and a service sets them once.
+	Limits Limits
 }
 
 // Peer is one torrent client on one data directory. Unlike a throwaway download
@@ -77,6 +81,7 @@ func OpenPeer(cfg PeerConfig) (*Peer, error) {
 		clientCfg = PublicConfig(cfg.DataDir, cfg.ListenAddr)
 	}
 	clientCfg.Seed = !cfg.NoSeed
+	cfg.Limits.Apply(clientCfg)
 	client, err := torrent.NewClient(clientCfg)
 	if err != nil {
 		return nil, fmt.Errorf("start torrent peer: %w", err)

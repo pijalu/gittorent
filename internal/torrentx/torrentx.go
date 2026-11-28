@@ -131,10 +131,18 @@ func listenHostOf(listenAddr string) string {
 // at dataDir/<torrent name>. Every metainfo is validated and its data verified
 // before it is served, so a caller cannot seed an unsafe or corrupt descriptor.
 func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) (*Seeder, error) {
+	return SeedWithLimits(ctx, dataDir, listenAddr, Limits{}, metainfos...)
+}
+
+// SeedWithLimits is Seed under explicit resource bounds. A seeder someone leaves running
+// needs to be able to say how much of the host it may use, so the limits travel with the
+// call rather than through package state.
+func SeedWithLimits(ctx context.Context, dataDir, listenAddr string, limits Limits,
+	metainfos ...[]byte) (*Seeder, error) {
 	if len(metainfos) == 0 {
 		return nil, errors.New("seed: no metainfo supplied")
 	}
-	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr, Public: true})
+	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr, Public: true, Limits: limits})
 	if err != nil {
 		return nil, err
 	}

@@ -149,6 +149,7 @@ type seedFlags struct {
 	pointer string
 	listen  string
 	torrent string
+	limits  limitFlags
 	dht     dhtFlags
 }
 
@@ -158,6 +159,7 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 	fs.StringVar(&f.pointer, "pointer", "", "pointer file location (default <git-dir>/got/pointer.json)")
 	fs.StringVar(&f.listen, "listen", ":0", "torrent listen address (empty host accepts every interface)")
 	fs.StringVar(&f.torrent, "torrent", "", "also write the publication as a .torrent file at this path")
+	f.limits.register(fs)
 	f.dht.register(fs, true)
 	if err := fs.Parse(args); err != nil {
 		return f, err
@@ -225,6 +227,10 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 	if err != nil {
 		return err
 	}
+	limits, err := flags.limits.resolve()
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -233,6 +239,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		PointerPath: flags.pointer,
 		ListenAddr:  flags.listen,
 		TorrentPath: flags.torrent,
+		Limits:      limits,
 	})
 	if err != nil {
 		return err
@@ -252,6 +259,9 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		result.Seeder.Addrs())
 	if result.TorrentPath != "" {
 		fmt.Printf("torrent %s\n", result.TorrentPath)
+	}
+	if !limits.Unlimited() {
+		fmt.Printf("limits %s\n", limits)
 	}
 	fmt.Println("serving; press ctrl-c to stop")
 	fmt.Println("to let someone else clone this repository, send them the line above starting with \"share\"")

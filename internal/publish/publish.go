@@ -56,6 +56,9 @@ type Options struct {
 	// `.torrent` file: the snapshot torrent with the publisher's addresses added, so
 	// the publication can be handed over as a document instead of a link.
 	TorrentPath string
+	// Limits bounds what the seeder may consume. Zero fields mean unlimited, which is
+	// the right answer for a laptop; a service sets them once.
+	Limits torrentx.Limits
 	// Now supplies the publication timestamp; tests pin it.
 	Now func() time.Time
 }
@@ -103,7 +106,7 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.Seed(ctx, DataDir(stateDir), opts.ListenAddr, metainfos(previous)...)
+	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, metainfos(previous)...)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +272,7 @@ func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSe
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.Seed(ctx, DataDir(stateDir), opts.ListenAddr,
+	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits,
 		chunkMetainfos(staged.Chunks, snapDesc)...)
 	if err != nil {
 		return nil, err

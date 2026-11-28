@@ -54,6 +54,9 @@ type Options struct {
 	Announce swarm.Announcer
 	// Interval is the re-announce cadence; zero means swarm.AnnounceInterval.
 	Interval time.Duration
+	// Limits bounds what the server may consume. Zero fields mean unlimited, so a small
+	// cache served from a laptop behaves as before.
+	Limits torrentx.Limits
 	// Warn receives one line per degraded result.
 	Warn func(string)
 }
@@ -171,7 +174,7 @@ func Serve(ctx context.Context, opts Options) (*Server, error) {
 
 // holdGroup starts one peer for a group and registers its verified torrents.
 func holdGroup(ctx context.Context, group Group, opts Options) (*torrentx.Peer, error) {
-	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: group.DataDir, ListenAddr: opts.ListenAddr, Public: true})
+	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: group.DataDir, ListenAddr: opts.ListenAddr, Public: true, Limits: opts.Limits})
 	if err != nil {
 		return nil, err
 	}
