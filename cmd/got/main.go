@@ -391,7 +391,7 @@ func recordFollowOrigin(target, location string) error {
 // (a pointer file), because there is nothing to follow by name.
 func followOrigin(location string) string {
 	target := strings.TrimPrefix(location, source.Prefix)
-	if strings.HasPrefix(target, source.FollowPrefix) || strings.HasPrefix(target, "got1") {
+	if strings.HasPrefix(target, source.FollowPrefix) || source.IsRepoID(target) {
 		return location
 	}
 	if source.RepositoryOf(target) == "" {

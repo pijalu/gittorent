@@ -22,6 +22,7 @@ import (
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/packed"
 	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/gittorent/internal/source"
 	"github.com/pijalu/gittorent/internal/torrentfile"
 )
 
@@ -58,9 +59,11 @@ func (l locators) count() int {
 }
 
 // lifted moves a leading positional locator into its slot, which is what makes
-// `got clone <paste> DIR` work: a pasted magnet link, packed link, torrent file or
-// repository ID all mean the same thing whether they arrive as a flag or as the
-// first argument. An explicit flag wins, because that is what the user typed last.
+// `got clone <paste> DIR` work: a pasted magnet link, packed link, torrent file,
+// pointer path or repository ID all mean the same thing whether they arrive as a
+// flag or as the first argument. An explicit flag wins, because that is what the
+// user typed last. Routing follows source's order: the disk wins, so an existing
+// file is read as a pointer or torrent even when its name starts with `got1`.
 func (l locators) lifted(rest []string) (locators, []string) {
 	if l.count() > 0 || len(rest) == 0 {
 		return l, rest
@@ -71,10 +74,14 @@ func (l locators) lifted(rest []string) (locators, []string) {
 		l.packed = first
 	case strings.HasPrefix(first, magnet.Scheme):
 		l.magnet = first
-	case strings.HasPrefix(first, "got1"):
-		l.repoID = first
 	case strings.HasSuffix(first, torrentfile.Suffix):
 		l.torrent = first
+	case source.NamesFile(first):
+		l.pointer = first
+	case source.IsRepoID(first), strings.HasPrefix(first, "got1"):
+		// A well-formed ID resolves through the DHT; a malformed `got1…` keeps
+		// the same slot so location() reports exactly what is wrong with it.
+		l.repoID = first
 	default:
 		return l, rest
 	}
@@ -167,7 +174,10 @@ func resolverFor(loc locators, flags *dhtFlags, timeout time.Duration) (fetch.So
 
 // resolverForLocation builds the source for one `got::` payload. Every command that
 // fetches goes through this mapping, so a locator means the same thing whether it
-// arrived as a flag, as a positional argument, or as a `got::` remote URL.
+// arrived as a flag, as a positional argument, or as a `got::` remote URL. Routing
+// mirrors source.For: the disk wins over prefix routing, so an existing file with a
+// `got1…` name is read as a pointer, and only a well-formed non-file ID reaches the
+// DHT.
 func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
 	switch {
 	case strings.HasPrefix(location, packed.Prefix):
@@ -182,17 +192,26 @@ func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration
 			return nil, err
 		}
 		return magnet.NewSource(location, cacheRoot, timeout)
-	case strings.HasSuffix(location, torrentfile.Suffix):
-		// A clone records the link a torrent file names, but a caller may still hand
-		// the file itself to a command or to an origin URL, so the file path resolves
-		// too — with the file's own metainfo, and therefore no metadata exchange.
+	case strings.HasSuffix(location, torrentfile.Suffix), source.NamesFile(location):
+		// A torrent suffix always names a document; any other existing file is a
+		// pointer, even one whose name starts with got1. A clone records the link a
+		// torrent file names, but a caller may still hand the file itself to a
+		// command or to an origin URL, so the file path resolves too — with the
+		// file's own metainfo, and therefore no metadata exchange.
 		cacheRoot, err := fetch.DefaultCacheRoot()
 		if err != nil {
 			return nil, err
 		}
-		return torrentfile.NewSource(location, cacheRoot, timeout)
+		if strings.HasSuffix(location, torrentfile.Suffix) {
+			return torrentfile.NewSource(location, cacheRoot, timeout)
+		}
+		return pointer.FileResolver{Path: location}, nil
 	case strings.HasPrefix(location, "got1"):
 		// The node lives as long as the command; the process owns the socket.
+		// A malformed ID is refused here, not searched for.
+		if !source.IsRepoID(location) {
+			return nil, source.RepoIDError(location)
+		}
 		return dhtSource(location, flags, timeout)
 	case location == "":
 		return nil, errors.New("give exactly one of --pointer, --magnet, --packed, --torrent or --id")

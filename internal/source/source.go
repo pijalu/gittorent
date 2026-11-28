@@ -38,6 +38,12 @@ const Prefix = "got::"
 // For maps one locator to a resolver. The url may carry the `got::` prefix or not,
 // so the same value works as a remote URL and as a command-line argument.
 //
+// Routing is decided once, in classify.go's order: an explicit scheme first, then
+// the disk — an existing regular file is read as a file even when its name starts
+// with `got1` — and only a non-file, well-formed repository ID goes to the DHT.
+// A `got1…` string that is neither is refused with the expected shape, instead of
+// starting a search for a key that cannot exist.
+//
 // Discovery settings that the locator does not carry — explicit peers, a private
 // bootstrap list — are read from the environment, which is how flags reach both
 // this process and the helper child process.
@@ -53,20 +59,32 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 		return magnet.NewSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, packed.Prefix):
 		return packed.NewSource(target, cacheRoot, timeout)
-	case strings.HasSuffix(target, torrentfile.Suffix):
-		return torrentfile.NewSource(target, cacheRoot, timeout)
-	case strings.HasPrefix(target, "got1"):
-		return DHT(target, cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, "file:"):
-		return pointer.FileResolver{Path: strings.TrimPrefix(target, "file:")}, nil
+		return fileSource(strings.TrimPrefix(target, "file:"), cacheRoot, timeout)
 	case strings.HasPrefix(target, "http://"), strings.HasPrefix(target, "https://"):
 		// A pointer feed over HTTP would be a server in the path, which this
 		// protocol does not have; say so instead of dialling it.
 		return nil, fmt.Errorf("locator %q is a web URL: got has no pointer feed over HTTP, "+
 			"use a pointer file, a magnet link, a torrent file or a repository id", url)
+	case strings.HasSuffix(target, torrentfile.Suffix), NamesFile(target):
+		return fileSource(target, cacheRoot, timeout)
+	case IsRepoID(target):
+		return DHT(target, cacheRoot, timeout, warn)
+	case strings.HasPrefix(target, "got1"):
+		return nil, RepoIDError(target)
 	default:
 		return pointer.FileResolver{Path: target}, nil
 	}
+}
+
+// fileSource resolves a locator that names a path: a `.torrent` suffix names a
+// torrent document, anything else is read as a pointer file. The file: scheme is
+// stripped before this runs, so `file:out.torrent` resolves like `out.torrent`.
+func fileSource(path, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
+	if strings.HasSuffix(path, torrentfile.Suffix) {
+		return torrentfile.NewSource(path, cacheRoot, timeout)
+	}
+	return pointer.FileResolver{Path: path}, nil
 }
 
 // DHT resolves a bare repository ID through the signed BEP-44 item that names it.

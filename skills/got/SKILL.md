@@ -51,7 +51,7 @@ Keep the cache explicit in anything you script: `export GOT_CACHE=/tmp/got-cache
 | publish + seed | `got publish --repo PATH --pointer P.json` (`--torrent OUT.torrent` also writes the publication as a torrent file) |
 | re-seed the last publication | `got serve --repo PATH --pointer P.json` |
 | serve everything in a cache | `got seed --cache DIR` |
-| clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --torrent REPO.torrent DIR` · `got clone --id got1… DIR` |
+| clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --torrent REPO.torrent DIR` · `got clone --id got1… DIR` · `got clone P.json DIR` (an existing file is always read as a file, even one named `got1…`) |
 | hand a repository over as a file | `got publish --torrent repo.torrent` then send `repo.torrent`; a clone records the magnet link inside it as the origin |
 | hand a repository to a human | print the `share gotp1:…` line (`got publish`/`got serve` print it); it is ~90 characters and pastes into a chat unedited |
 | inspect what a consumer would trust | `got resolve --pointer P.json` · `got resolve --packed gotp1:…` · `got resolve --torrent REPO.torrent` · `got resolve --id got1…` |

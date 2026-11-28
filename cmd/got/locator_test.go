@@ -223,6 +223,49 @@ func TestPackedSourceKeepsTheShortOrigin(t *testing.T) {
 	}
 }
 
+// TestPositionalPointerFileWithAGot1NameLiftsToThePointerSlot proves the disk wins
+// in the CLI too: a pointer document saved as `got1pub.json` and pasted as the
+// first argument is lifted into the pointer slot, not into the repository-ID slot
+// its prefix used to claim. location() absolutises the path, so the clone records
+// where the file is.
+func TestPositionalPointerFileWithAGot1NameLiftsToThePointerSlot(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile(filepath.Join(dir, "got1pub.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatalf("write pointer: %v", err)
+	}
+	lifted, rest := locators{}.lifted([]string{"got1pub.json", "DIR"})
+	if lifted.pointer != "got1pub.json" {
+		t.Fatalf("pointer slot %q, want the file that exists", lifted.pointer)
+	}
+	if lifted.repoID != "" {
+		t.Fatalf("repository id slot %q, want it empty", lifted.repoID)
+	}
+	if strings.Join(rest, ",") != "DIR" {
+		t.Fatalf("rest %v, want the target directory kept", rest)
+	}
+	location, err := lifted.location()
+	if err != nil {
+		t.Fatalf("location: %v", err)
+	}
+	if want := filepath.Join(dir, "got1pub.json"); location != want {
+		t.Fatalf("location %q, want the absolute path %q", location, want)
+	}
+}
+
+// TestResolverForLocationRefusesAGot1StringThatIsNeither proves the CLI refuses a
+// malformed `got1…` payload with the shape it should have had, instead of starting
+// a DHT node to search for a key that cannot exist.
+func TestResolverForLocationRefusesAGot1StringThatIsNeither(t *testing.T) {
+	for _, bad := range []string{"got1oops.json", "got1"} {
+		if _, err := resolverForLocation(bad, &dhtFlags{}, 0); err == nil {
+			t.Fatalf("resolverForLocation(%q) was accepted", bad)
+		} else if !strings.Contains(err.Error(), "52 base32") {
+			t.Fatalf("error %q does not state the expected shape", err)
+		}
+	}
+}
+
 // TestFollowOriginMarksPinsOnly proves the origin a clone records follows the newest
 // publication exactly when there is something to follow by name: a pin gains the
 // marker, a bare repository ID already follows, and a pointer file names no repository

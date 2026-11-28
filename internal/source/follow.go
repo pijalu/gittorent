@@ -25,7 +25,6 @@ import (
 
 	"github.com/pijalu/gittorent/internal/dhtx"
 	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/packed"
 	"github.com/pijalu/gittorent/internal/pointer"
@@ -161,8 +160,10 @@ func RepositoryOf(locator string) string {
 			return ""
 		}
 		return repositoryOfName(file.Info.Name)
-	case strings.HasPrefix(target, "got1"):
-		if _, err := identity.ParseRepoID(target); err != nil {
+	case strings.HasPrefix(target, "got1") && !NamesFile(target):
+		// A repository ID resolves by name. An existing file with a `got1`-prefixed
+		// name is not one: the disk wins, so it falls through and is read as a pointer.
+		if !IsRepoID(target) {
 			return ""
 		}
 		return target

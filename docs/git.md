@@ -44,6 +44,11 @@ command that takes a remote:
 | `got::got1…` | the repository name, resolved through the DHT | discovery (see below) |
 | `got::follow:gotp1:…` | follow the newest publication, falling back to the pinned one | discovery, optionally |
 
+The disk wins over name matching: a locator that names an existing file is always read as that file,
+even when the name starts with `got1`. A `got1…` string that is neither a file nor a well-formed
+repository ID is refused with the expected shape (`got1` plus 52 base32 characters) instead of being
+searched for on the DHT.
+
 `got::follow:` is what `got clone` writes into `origin` when you clone from a link: the mirror is
 exactly the publication that was shared, and later fetches ask for the repository's newest one.
 
