@@ -268,10 +268,8 @@ func TestValidateRejects(t *testing.T) {
 		{"bad sha256", func(s *Snapshot) { s.Artifacts[0].SHA256 = "abc" }},
 		{"zero size", func(s *Snapshot) { s.Artifacts[0].Size = 0 }},
 		{"negative token", func(s *Snapshot) { s.Artifacts[0].CreationToken = -1 }},
-		{"bad prerequisite", func(s *Snapshot) { s.Artifacts[0].Prerequisites = []string{"nope"} }},
 		{"duplicate info hash", func(s *Snapshot) {
 			dup := s.Artifacts[0]
-			dup.Role = RoleDelta
 			s.Artifacts = append(s.Artifacts, dup)
 		}},
 		{"too many artifacts", func(s *Snapshot) {
@@ -296,6 +294,58 @@ func TestValidateRejects(t *testing.T) {
 				t.Fatalf("Validate accepted invalid snapshot (%s)", tt.name)
 			}
 		})
+	}
+}
+
+func TestDeltaArtifactsAreRejected(t *testing.T) {
+	// Decision (plan.md §1.2 item 3): snapshot v1 carries full chunks only.
+	// The delta role was declared but never implemented; it is refused loudly
+	// instead of being half-honoured, so a delta-emitting publisher fails at
+	// verification with the reason rather than at download with a generic one.
+	key := newKey(t)
+	s := newSnapshot(t, key)
+	s.Artifacts[0].Role = "delta"
+	err := s.Validate()
+	if err == nil {
+		t.Fatal("Validate accepted a delta artifact")
+	}
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("delta refusal is not ErrUnsupported:\n%v", err)
+	}
+	if !strings.Contains(err.Error(), "full chunks only") {
+		t.Fatalf("delta refusal does not state the decision:\n%v", err)
+	}
+}
+
+func TestSnapshotCarryingPrerequisitesIsRefused(t *testing.T) {
+	// The prerequisite list belonged to the dropped delta design and was
+	// removed from the schema with it: a snapshot that still carries the key
+	// must be refused, never silently ignored.
+	key := newKey(t)
+	s := newSnapshot(t, key)
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	artifacts, ok := m["artifacts"].([]any)
+	if !ok || len(artifacts) == 0 {
+		t.Fatalf("snapshot has no artifacts: %s", data)
+	}
+	first, ok := artifacts[0].(map[string]any)
+	if !ok {
+		t.Fatalf("artifact is not an object: %v", artifacts[0])
+	}
+	first["prerequisites"] = []any{}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatalf("re-marshal: %v", err)
+	}
+	if _, err := Decode(raw); err == nil {
+		t.Fatal("Decode accepted a snapshot carrying the removed prerequisites field")
 	}
 }
 

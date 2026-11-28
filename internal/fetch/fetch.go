@@ -388,10 +388,6 @@ func downloadArtifacts(ctx context.Context, opts Options, serving *Serving, snap
 func downloadArtifact(ctx context.Context, opts Options, serving *Serving, want snapshot.Artifact,
 	peers []string,
 ) (string, error) {
-	if want.Role != snapshot.RoleBase {
-		return "", fmt.Errorf("%w: delta artifact %s is not supported by this build",
-			snapshot.ErrUnsupported, want.InfoHash)
-	}
 	miBytes, err := opts.Source.MetainfoFor(ctx, want.InfoHash)
 	if err != nil {
 		return "", err

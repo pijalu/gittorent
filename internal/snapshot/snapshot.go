@@ -26,13 +26,16 @@ const Format = 1
 // ObjectFormatSHA1 is the only Git object format supported by the MVP.
 const ObjectFormatSHA1 = "sha1"
 
-// Artifact kinds and roles.
+// Artifact kinds and roles. Snapshot v1 carries full chunks only: the delta
+// role and the prerequisite list it needed were removed from the schema,
+// because content-addressed chunks already make updates incremental and a
+// delta could never be a self-contained, fork-seedable artifact (plan.md
+// §1.2 decision 3).
 const (
 	// KindGitPack is a self-contained Git pack holding a content-addressed
 	// chunk of a publication's objects (plan.md §3.2d).
 	KindGitPack = "git-pack"
-	RoleBase   = "base"
-	RoleDelta  = "delta"
+	RoleBase    = "base"
 )
 
 // Limits bound attacker-controlled input before allocation. MaxArtifacts is
@@ -40,7 +43,6 @@ const (
 // is a long list of small packs, not a single bundle.
 const (
 	MaxArtifacts     = 4096
-	MaxPrerequisites = 128
 	MaxSnapshotBytes = 1 << 20
 )
 
@@ -64,13 +66,12 @@ type Head struct {
 
 // Artifact describes one immutable torrent artifact.
 type Artifact struct {
-	Kind          string   `json:"kind"`
-	Role          string   `json:"role"`
-	InfoHash      string   `json:"infoHash"`
-	SHA256        string   `json:"sha256"`
-	Size          int64    `json:"size"`
-	CreationToken int64    `json:"creationToken"`
-	Prerequisites []string `json:"prerequisites,omitempty"`
+	Kind          string `json:"kind"`
+	Role          string `json:"role"`
+	InfoHash      string `json:"infoHash"`
+	SHA256        string `json:"sha256"`
+	Size          int64  `json:"size"`
+	CreationToken int64  `json:"creationToken"`
 }
 
 // Snapshot is the signed publication record.
@@ -265,7 +266,7 @@ func validateArtifacts(artifacts []Artifact) error {
 	seen := make(map[string]struct{}, len(artifacts))
 	for i, a := range artifacts {
 		if err := validateArtifact(a); err != nil {
-			return fmt.Errorf("%w: artifact %d: %v", ErrInvalidSnapshot, i, err)
+			return fmt.Errorf("%w: artifact %d: %w", ErrInvalidSnapshot, i, err)
 		}
 		if _, dup := seen[a.InfoHash]; dup {
 			return fmt.Errorf("%w: duplicate info-hash %s", ErrInvalidSnapshot, a.InfoHash)
@@ -279,8 +280,8 @@ func validateArtifact(a Artifact) error {
 	if a.Kind != KindGitPack {
 		return fmt.Errorf("%w: kind %q", ErrUnsupported, a.Kind)
 	}
-	if a.Role != RoleBase && a.Role != RoleDelta {
-		return fmt.Errorf("role %q", a.Role)
+	if a.Role != RoleBase {
+		return fmt.Errorf("%w: role %q: snapshot v1 carries full chunks only, not deltas", ErrUnsupported, a.Role)
 	}
 	if !refs.ValidOID(a.InfoHash) {
 		return fmt.Errorf("infoHash %q is not a 20-byte hex info-hash", a.InfoHash)
@@ -293,14 +294,6 @@ func validateArtifact(a Artifact) error {
 	}
 	if a.CreationToken < 0 {
 		return fmt.Errorf("creationToken %d must not be negative", a.CreationToken)
-	}
-	if len(a.Prerequisites) > MaxPrerequisites {
-		return fmt.Errorf("%d prerequisites exceeds limit %d", len(a.Prerequisites), MaxPrerequisites)
-	}
-	for _, p := range a.Prerequisites {
-		if !refs.ValidOID(p) {
-			return fmt.Errorf("prerequisite %q is not an object id", p)
-		}
 	}
 	return nil
 }

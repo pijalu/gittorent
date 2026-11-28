@@ -184,7 +184,7 @@ artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95c
       <tr><td>Peers</td><td>Any address another machine can dial — LAN, WAN, or a DNS name. The socket listens on every interface and asks the router to map its port over UPnP/NAT-PMP; discovery is DHT, PEX, uTP and IPv6. Reaching a peer across a hostile NAT is still <em>unproven</em>.</td></tr>
       <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
       <tr><td>Interop</td><td>Public-swarm, NAT and third-party-client behaviour is <em>unproven</em>.</td></tr>
-      <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, thin packs, LFS payloads, oversized metainfo. Chunks are whole packs; delta emission between sequences is not shipped.</td></tr>
+      <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, thin packs, LFS payloads, oversized metainfo, snapshots naming delta artifacts. Chunks are whole packs: updates are incremental at chunk granularity, with no delta layer.</td></tr>
       <tr><td>Platforms</td><td>macOS, Linux and Windows on amd64/arm64 — <a href="https://github.com/pijalu/gittorent/blob/main/docs/platforms.md">per-target test status</a>.</td></tr>
     </tbody>
   </table>
