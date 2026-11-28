@@ -178,6 +178,35 @@ var helpTopics = map[string]helpEntry{
 			`--offline            forbid network discovery; use only hints and the cache`,
 		},
 	},
+	"cache": {
+		summary: "inspect the cache, and drop what no retained snapshot references",
+		usage: []string{
+			"got cache info [--cache DIR]",
+			"got cache prune [--keep N] [--dry-run] [--cache DIR]",
+		},
+		notes: []string{
+			"A cache only grows by design: every verified snapshot stays so the clone keeps working",
+			"offline and so the rollback guard keeps its evidence. That is the right default and the wrong",
+			"end state for a subscriber to an active repository, which ends up holding every publication",
+			"it ever saw.",
+			"",
+			"`info` prints the root, how many repositories and chunk packs it holds, and per repository the",
+			"highest verified sequence, the snapshots on disk and the bytes they occupy. `prune` keeps the",
+			"newest N snapshots per repository and deletes the chunk packs that no retained snapshot",
+			"references, plus their torrent documents.",
+			"",
+			"Three things are never removed, because losing them would cost the user something real: the",
+			"state record that enforces sequence monotonicity, the mirror of the newest verified snapshot",
+			"(offline work), and the torrent database. `--dry-run` reports what would go and changes",
+			"nothing.",
+		},
+		flags: []string{
+			`--cache DIR          cache root to work on (default: GOT_CACHE, else the user cache)`,
+			`--keep N             snapshots to keep per repository, newest first (default 2)`,
+			`--dry-run            report what would be removed and change nothing`,
+		},
+	},
+
 	"pull": {
 		summary: "update a clone to the newest published snapshot, without git",
 		usage: []string{

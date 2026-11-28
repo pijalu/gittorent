@@ -188,6 +188,34 @@ failures, or the reverse.
 `state.json` is the rollback guard: a snapshot whose sequence is lower than the recorded one, or
 equal with a different digest, is refused before any artifact is touched.
 
+That layout only grows, by design: a verified snapshot stays so the clone keeps working offline and
+so the guard keeps its evidence. A subscriber to an active repository therefore ends up holding every
+publication it ever saw, one cumulative chunk pack each. Two commands bound it:
+
+The numbers and paths below come from that measurement (edited for length):
+
+```console
+$ got cache info
+cache /home/you/.cache/got
+chunks 5 packs 3030055 bytes
+repositories 1 total 4270167 bytes
+repository got17c5n22kilztd6yutbsybkc7n3x3fgul3dx4nkyxcepfpjtqhunaq
+  sequence 5
+  snapshots 5 1,2,3,4,5
+  bytes 1240112
+
+$ got cache prune --keep 2 --dry-run
+would remove /home/you/.cache/got/chunks/chunk-40cb6927….pack (305728 bytes): chunk pack no retained snapshot references
+…
+would remove 9 files 920225 bytes
+kept got17c5n22…. sequences [4 5]
+```
+
+`prune` deletes snapshots beyond the newest `--keep` and every pack no retained snapshot references,
+with its torrent document. It never touches `state.json`, the mirror of the newest verified snapshot,
+or the torrent database, so the guard still refuses an older sequence and offline work still answers
+afterwards.
+
 ## Git is optional
 
 `got` is an all-in-one Git client, not a wrapper: `init`, `add`, `commit`, `log`, `diff`, `show`,

@@ -56,6 +56,7 @@ Usage:
   got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
   got pull    --follow                            follow the newest publication of the origin
+  got cache   info | prune [--keep N] [--dry-run] inspect the cache, drop unreferenced packs
   got version                                     print the build version
 
 Local Git commands (in-process through go-git, no git binary needed):
@@ -124,6 +125,8 @@ func dispatch(command string, rest []string) error {
 		return runClone(rest)
 	case "pull":
 		return runPull(rest)
+	case "cache":
+		return runCache(rest)
 	case "version", "--version":
 		return runVersion(os.Stdout)
 	case "help", "-h", "--help":

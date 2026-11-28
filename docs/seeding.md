@@ -811,6 +811,7 @@ Consequences for you as a publisher:
 | `invalid magnet link: no x.pe peer hint; ask the publisher ...` | The link was truncated or hand-written without peers: copy the whole link `got publish`/`got serve` printed. |
 | `magnet could not be resolved and nothing is cached` | The publisher is gone and this cache never verified that info-hash: restart it (`got serve`) and use the link it prints. |
 | `got resolve --magnet` prints `cached true` | The publisher was unreachable; the descriptor came from the local cache. It is a cache hit, not proof the publication is still being served. |
+| The cache keeps growing | It does, by design: every verified snapshot stays. Bound it with `got cache prune --keep 2` (see [`concepts.md`](concepts.md#the-consumer-cache)); `got cache info` shows what is there first, `--dry-run` shows what would go. |
 | Output is noisier than expected, or you want the libraries' own detail in a bug report | Run the same command with `GOT_DEBUG=1`. The torrent libraries are silent by default, so anything they print then is theirs, not `got`'s. |
 | `parameter "tr" is not supported in magnet v1` | This build has no tracker, webseed or discovery support; remove the parameter rather than expecting it to be ignored. |
 | `git-remote-got not found next to got in ...; run make build first` | `got clone` needs `git-remote-got` on `PATH` or beside `got`. Use `make build`/`make install`, not a bare `go build ./cmd/got`. |

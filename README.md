@@ -160,6 +160,7 @@ got v0.1.2
 | clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |
 | update a clone | `got pull` (in the clone) or `git pull` when git is installed |
 | check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` · `got resolve --torrent repo.torrent` |
+| see what the cache holds, and bound it | `got cache info` · `got cache prune --keep 2` (add `--dry-run` first) |
 | read the manual | `got help`, `got help commit` |
 
 Notes that save an afternoon: flags are Go-style, so it is `got commit -a -m "msg"`, never

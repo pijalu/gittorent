@@ -28,7 +28,7 @@ guess about intent; each finding states the command, the output, and the consequ
 | # | Finding | Blast radius | Issue | Status |
 | --- | --- | --- | --- | --- |
 | 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators had no update path | [#8](https://github.com/pijalu/gittorent/issues/8) | **fixed** |
-| 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | open |
+| 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | **fixed** |
 | 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | **fixed** |
 | 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | open |
 | 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | open |
@@ -63,6 +63,15 @@ the pointer as the fallback when discovery is unavailable — the same shape mag
 already use.
 
 ## 2. The cache only grows
+
+**Fixed.** `got cache info` reports the root, the repositories, their highest verified sequence and
+the bytes by category; `got cache prune [--keep N] [--dry-run]` drops snapshots beyond the newest N
+and every chunk pack (plus its torrent document) that no retained snapshot references. Three things
+are never touched: the state record that enforces sequence monotonicity, the mirror of the newest
+verified snapshot, and the torrent database. On the cache measured below, `--keep 2` removed 6 files
+and 1.2 MB while the clone still pulled offline and the guard still refused the older sequence.
+`TestE2ECachePruneBoundsARealCache` covers the command end to end, and
+`internal/cache.TestPruneKeepsTheRollbackGuard` covers the safety property directly.
 
 Measured, consumer cache, five publications of a five-commit fixture:
 
@@ -155,8 +164,7 @@ Worth stating so the list above is not mistaken for "nothing works":
 
 1. ~~[#8](https://github.com/pijalu/gittorent/issues/8) pointer follow~~ — done.
 2. ~~[#13](https://github.com/pijalu/gittorent/issues/13) log hygiene~~ — done.
-3. [#9](https://github.com/pijalu/gittorent/issues/9) cache pruning — the first thing that will
-   actually run a user out of disk.
+3. ~~[#9](https://github.com/pijalu/gittorent/issues/9) cache pruning~~ — done.
 4. [#10](https://github.com/pijalu/gittorent/issues/10) resource limits — required before anyone leaves
    a seeder running.
 5. [#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing — bandwidth per update.
