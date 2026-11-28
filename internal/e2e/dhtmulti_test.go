@@ -88,6 +88,8 @@ func TestE2EDHTMultiSeederClone(t *testing.T) {
 	// chunks it holds. Success alone cannot show that: these are the bytes moved.
 	waitForContribution(t, "seeder A", seederA, shared)
 	waitForContribution(t, "seeder B", seederB, added)
+	t.Logf("seeder A counters:\n%s", formatCounters(uploadCounters(seederA.output())))
+	t.Logf("seeder B counters:\n%s", formatCounters(uploadCounters(seederB.output())))
 	assertUploaded(t, "seeder A", seederA.output(), shared, added)
 	assertUploaded(t, "seeder B", seederB.output(), added, shared)
 }
