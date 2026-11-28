@@ -178,6 +178,7 @@ The README stops at "it works, here is how to drive it". Everything else has its
 | use the protocol with plain `git` | [`docs/git.md`](docs/git.md) — `git-remote-got`, `got::` URLs, `git clone/fetch/pull`, push refusal, env vars |
 | know why there is no server and what that costs | [`docs/decentralization.md`](docs/decentralization.md) — identity, discovery, threat model, offline behaviour |
 | run it on macOS, Linux or Windows | [`docs/platforms.md`](docs/platforms.md) — per-target test status and platform-specific code |
+| judge whether it is ready for work you depend on | [`docs/production-readiness.md`](docs/production-readiness.md) — the observed gaps, ranked, each with an issue |
 | drive `got` from an AI agent | [`skills/got/SKILL.md`](skills/got/SKILL.md) — a ready-made agent skill |
 | change the code | [`AGENTS.md`](AGENTS.md) + [`docs/plan.md`](docs/plan.md) — ground rules and normative decisions |
 | check the dependency licenses | [`docs/licensing.md`](docs/licensing.md) — audit of every compiled module |
@@ -198,6 +199,10 @@ against real `git`. These limits are deliberate scope, not bugs:
 - **Nothing is private.** Publishing exposes peer addresses; there is no access control.
 - **Refused loudly, never half-published:** shallow or partial repositories, alternates, symlinks
   inside artifacts, LFS payloads, oversized metainfo.
+
+[`docs/production-readiness.md`](docs/production-readiness.md) lists the gaps that stand between this
+and software you rely on for work — cache growth, resource limits, and one locator that cannot follow
+updates — each ranked and tracked as an issue.
 
 ## Platform support
 

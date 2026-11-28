@@ -820,4 +820,5 @@ Consequences for you as a publisher:
 - [`git.md`](git.md) — using a publication from plain `git` through `git-remote-got`.
 - [`plan.md`](plan.md) — normative protocol decisions and the milestone history behind them.
 - [`feasibility.md`](feasibility.md) — evidence-backed spec (research output).
+- [`production-readiness.md`](production-readiness.md) — the observed gaps that stand between this and daily use, ranked, each with an issue.
 - [`licensing.md`](licensing.md) — dependency-license audit.

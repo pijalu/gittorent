@@ -1,0 +1,162 @@
+# Production readiness: what is missing, and why
+
+`got` does what it claims in the small: publish, verify, clone, update, over a real network. This page
+is the other half — the list of things that would bite a user who relies on it for work, each one
+observed rather than imagined, each one tracked as an issue and ranked by what breaks first.
+
+Read it as an audit, not a roadmap. An item leaves this page when its acceptance test exists and the
+issue is closed.
+
+## How this was reviewed
+
+Two days of driving the tool the way a user would, on this repository, with the publisher and the
+consumer on separate network stacks:
+
+- `make e2e-network` — publish here, clone from a Linux container over the LAN (see
+  [`platforms.md`](platforms.md));
+- five sequential publications of a fixture repository, measuring the consumer cache after each
+  (`GOT_CACHE` fresh), to see what an update really costs;
+- one-line publication against this repository, to see incremental chunking at realistic size;
+- `lsof` on a running seeder, to see which sockets it opens and keeps;
+- a clone from a pointer file followed by pulls, to see whether a pointer clone can move forward.
+
+Where a claim needed code instead of a run, the file and function are named. Nothing here is a
+guess about intent; each finding states the command, the output, and the consequence.
+
+## Findings, worst first
+
+| # | Finding | Blast radius | Issue | Status |
+| --- | --- | --- | --- | --- |
+| 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators has no update path | [#8](https://github.com/pijalu/gittorent/issues/8) | open |
+| 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | open |
+| 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | open |
+| 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | open |
+| 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | open |
+| 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | open |
+
+## 1. A pointer clone cannot move forward
+
+```
+$ got clone --pointer /tmp/g/p1.json /tmp/g/clone
+$ git -C /tmp/g/clone remote -v
+origin	got::/tmp/g/p1.json (fetch)
+$ got pull --repo /tmp/g/clone          # the publisher is at sequence 5
+Already up to date.
+```
+
+Magnet and packed clones record `got::follow:<pin>` and resolve the newest publication by repository
+ID. A pointer carries the same ID, but `source.RepositoryOf` returns "" for a path, so
+`followOrigin` leaves the origin alone and `got pull` re-reads the same stale file.
+
+**What a user experiences:** "I shared a pointer, someone cloned it, and they never receive my
+updates." The fix is small: read the pointer once at clone time and record `got::follow:<path>`, with
+the pointer as the fallback when discovery is unavailable — the same shape magnet and packed links
+already use.
+
+## 2. The cache only grows
+
+Measured, consumer cache, five publications of a five-commit fixture:
+
+| step | cache | files |
+| --- | --- | --- |
+| after clone (sequence 1) | 132 KB | 28 |
+| after pull to sequence 2 | 732 KB | 31 |
+| after pull to sequence 3 | 1624 KB | 34 |
+| after pull to sequence 4 | 2816 KB | 37 |
+| after pull to sequence 5 | 4296 KB | 40 |
+
+`cache/chunks/` holds one pack per sequence (305 KB, 606 KB, 906 KB, 1206 KB — cumulative), plus
+`cache/repos/<id>/snapshots/{1…5}.json`. The only deletions in the codebase are scratch directories in
+`internal/fetch/fetch.go` and pack build temp files in `internal/chunk/artifact.go`. Nothing removes a
+superseded pack, and nothing offers to.
+
+The rollback guard needs *the highest sequence* to survive, not every snapshot: `--keep N` can drop
+older snapshots and the packs only they reference without weakening it.
+
+## 3. Successful commands print library noise
+
+Seven `WRN … msg="error closing storage: setting piece completion batch: database not open"` lines,
+one per torrent, on a clone that exits 0. `internal/torrentx` quiets the logger only for UPnP
+discovery; `internal/dhtx` only for its own server. Everything else inherits the library default.
+
+The consequence is not cosmetic: a user who sees warnings on every clone learns to ignore stderr,
+which is where real failures appear.
+
+## 4. No resource limits on a seeder
+
+`got publish --help` has `--repo`, `--pointer`, `--listen`, `--torrent`, `--bootstrap`, `--peer`,
+`--no-announce`, `--offline`. Nothing bounds upload, download, or connections
+(`internal/torrentx.PublicConfig` never sets `UploadRateLimiter`, `DownloadRateLimiter`, or a peer
+cap). Publishing this repository made the client seed at line rate for as long as it ran.
+
+## 5. Small repositories pay full price per publication
+
+```
+sequence 1  chunks 1 (new 1, already staged 0)
+sequence 2  chunks 1 (new 1, already staged 0)
+… same for sequences 3, 4, 5
+```
+
+This repository does better — `chunks 6 (new 1, already staged 5)` after a one-line change — because
+it is big enough to be split. `internal/publish/stage.go` passes `chunk.Options{}`, so the policy is
+`MinBytes` 1 MB, `MaxBytes` 64 MB, `BoundaryRange` 4, and a small history hits no boundary: one chunk
+holds everything, so any commit rewrites it and every consumer downloads it again.
+
+Chunk-level dedupe is sound. What is missing is a way to bound the size of a chunk, and defaults
+chosen with the cost of *updates* in mind rather than only the overhead of torrents.
+
+## 6. A seeder dials itself
+
+```
+got 23118 TCP 192.168.0.137:59764->81.164.148.85:59470 (SYN_SENT)
+… seven sockets, all to this host's own boundary address and its own past listen ports …
+```
+
+`81.164.148.85` is the UPnP-reported external address of this host, and `59434/59541/59761` are the
+ports of its own earlier publications. The peer list contains this node, so the client tries to dial
+itself, and home routers do not hairpin.
+
+## What is already production-shaped
+
+Worth stating so the list above is not mistaken for "nothing works":
+
+- **Verification is ordered and tested**: signature, then repo/format, then sequence, then chunk
+  digest, then `index-pack` + `fsck`, then refs against the signed map
+  (`internal/fetch/fetch.go`), with rollback and equal-sequence conflicts fatal.
+- **Crash safety on the publish path**: staging happens in scratch directories with atomic writes
+  (`internal/publish/stage.go`, `internal/fsx`), and a failed publication does not advance state
+  (`internal/publish/publish_test.go`).
+- **Interruption is handled**: every command that touches the network runs under
+  `signal.NotifyContext` and exits with a status.
+- **Concurrency on the cache is guarded**: `internal/fetch/lock_{unix,windows}.go` takes an exclusive
+  lock per cache.
+- **The result is plain Git**: a verified bare mirror the user can read with `git` alone, which is the
+  strongest durability property the project has.
+- **A real network path exists and is proven**: `make e2e-network` clones over the LAN from a different
+  kernel, with the announcement and listen behaviour asserted, not assumed.
+
+## Order of work
+
+1. [#8](https://github.com/pijalu/gittorent/issues/8) pointer follow — a dead-end locator breaks the
+   main promise ("share, then keep receiving updates").
+2. [#13](https://github.com/pijalu/gittorent/issues/13) log hygiene — cheap, and it protects every other
+   signal the tool emits.
+3. [#9](https://github.com/pijalu/gittorent/issues/9) cache pruning — the first thing that will
+   actually run a user out of disk.
+4. [#10](https://github.com/pijalu/gittorent/issues/10) resource limits — required before anyone leaves
+   a seeder running.
+5. [#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing — bandwidth per update.
+6. [#12](https://github.com/pijalu/gittorent/issues/12) self-dial — tidiness with a measurable cost only
+   at scale.
+
+Two things deliberately **not** on this list, because they are scope and not defects: a write path
+(`got` is read-only by design) and private repositories (BitTorrent has no access control; publishing
+is public, which `docs/seeding.md` §11 states). Trackers and webseeds are also out: the whole point is
+that nobody has to run one.
+
+## Related documents
+
+- [`platforms.md`](platforms.md) — what runs where, and the cross-machine clone proof.
+- [`seeding.md`](seeding.md) — the publisher guide: commands, sharing, troubleshooting, security.
+- [`concepts.md`](concepts.md) — snapshots, chunks, cache layout, verification order.
+- [`decentralization.md`](decentralization.md) — the no-server model and its threat model.
