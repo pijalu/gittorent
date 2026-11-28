@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/pijalu/gittorent/internal/helper"
+	"github.com/pijalu/gittorent/internal/identity"
 )
 
 func serve(t *testing.T, url, input string) (string, error) {
@@ -50,13 +51,36 @@ func TestUnsupportedCommandIsRejected(t *testing.T) {
 	}
 }
 
-func TestRepositoryIDRemoteNeedsDHT(t *testing.T) {
+// TestRepositoryIDRemoteRejectsBadID proves a repository-id remote now reaches a
+// real DHT resolver instead of the "needs a later milestone" placeholder, and
+// that a malformed ID fails before any discovery work.
+func TestRepositoryIDRemoteRejectsBadID(t *testing.T) {
 	_, err := serve(t, "got::got1abcdef", "capabilities\nconnect git-upload-pack\n")
 	if err == nil {
-		t.Fatal("Serve accepted a repository-id remote")
+		t.Fatal("Serve accepted a malformed repository id")
 	}
-	if !strings.Contains(err.Error(), "repository id") || !strings.Contains(err.Error(), "pointer") {
-		t.Fatalf("error does not explain the missing resolver: %v", err)
+	if !strings.Contains(err.Error(), "invalid repository id") {
+		t.Fatalf("error does not explain the malformed id: %v", err)
+	}
+	if strings.Contains(err.Error(), "later milestone") {
+		t.Fatalf("the placeholder error is still in place: %v", err)
+	}
+}
+
+// TestRepositoryIDRemoteObeysOffSwitch proves discovery is refused loudly with a
+// remedy when the user turned it off (plan.md §9.3, §9.7).
+func TestRepositoryIDRemoteObeysOffSwitch(t *testing.T) {
+	t.Setenv("GOT_DHT", "off")
+	key, err := identity.Generate()
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	_, err = serve(t, "got::"+key.ID(), "capabilities\nconnect git-upload-pack\n")
+	if err == nil {
+		t.Fatal("Serve resolved a repository id with GOT_DHT=off")
+	}
+	if !strings.Contains(err.Error(), "GOT_DHT") || !strings.Contains(err.Error(), "magnet") {
+		t.Fatalf("error does not name the remedy: %v", err)
 	}
 }
 

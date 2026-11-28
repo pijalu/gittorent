@@ -45,11 +45,16 @@ take your history away from you. That is the concrete meaning of "user freedom" 
 
 ## 4. Discovery: three questions, no server
 
-| Question | Today | Target |
+| Question | Answer | Status |
 |---|---|---|
-| How do I find the newest snapshot for an ID? | someone hands you a pointer file or a magnet link | a signed record in the DHT, keyed by the repository key |
-| Who has the bytes? | `x.pe` peer addresses inside the link | DHT peer lookup per info-hash, PEX, plus the link hints |
-| How do I reach any node at all? | a peer address you were given | any DHT node as a bootstrap point |
+| How do I find the newest snapshot for an ID? | a signed BEP-44 record in the DHT, keyed by the repository key | shipped (M7) |
+| Who has the bytes? | DHT peer lookup per info-hash, plus `x.pe`/`--peer` hints | shipped for DHT + hints; PEX is M13 |
+| How do I reach any node at all? | any reachable DHT node as a bootstrap point (`--bootstrap`, `GOT_DHT_BOOTSTRAP`) | shipped (M7) |
+
+`got clone got1…` and `got resolve --id got1…` use all three: look up the record, verify it against
+the repository key the ID encodes, ask `get_peers` for the snapshot's info-hash, fetch the snapshot
+as its own torrent, then verify it exactly like a pointer. The record never becomes a verification
+step; it only names bytes.
 
 The pieces, in plain language:
 
@@ -116,7 +121,7 @@ form of a missing mechanism, not a silent one.
   hint, or when you enable DHT discovery.
 - **Escape hatch forever.** `git clone ~/.cache/got/repos/<repoID>/mirror.git` gives you the last
   verified state as a normal bare repository, readable by canonical `git` alone.
-- **Air gap.** `GOT_DHT=off` (target) turns discovery off. Everything answerable from hints or the
+- **Air gap.** `GOT_DHT=off` (or `--offline`) turns discovery off. Everything answerable from hints or the
   cache keeps working; everything else fails inside a bounded timeout with a remedy.
 
 ## 8. What you verify, and what discovery cannot do
@@ -210,13 +215,14 @@ than recoverable-but-slow.
 | Magnet link (snapshot-as-torrent) and pointer file | shipped | — |
 | Cache-only offline work, `cached true`, plain bare mirror | shipped | — |
 | Peers with real (non-loopback) addresses | blocked by a test restriction | M13 |
-| Resolving a repository ID to its newest snapshot | not implemented | M7 (signed DHT record) |
-| Peer discovery for an info-hash | not implemented | M13 (DHT `get_peers` + PEX) |
-| `git clone got::<repoID>` | explicit "use a pointer or a magnet" error | M13 |
-| `GOT_DHT=off` air-gap switch | not implemented | M13 |
+| Resolving a repository ID to its newest snapshot | shipped (signed DHT record) | — |
+| Peer discovery for an info-hash | shipped (`get_peers`/`announce_peer`); PEX is M13 | M13 |
+| `git clone got::<repoID>` | shipped (name resolution half) | — |
+| `GOT_DHT=off` air-gap switch | shipped (also `--offline`) | — |
 
-Until M7 and M13 land, describe `got` as **local distribution with the full verification chain**,
-not as a serverless network. That sentence is a requirement of `plan.md` §9.10, and it is the
+M7 has landed, so name resolution needs no server. M13 has not, so the *bytes* still travel
+between loopback peers: describe `got` as **local distribution with the full verification chain
+plus serverless name resolution**, not yet as a full serverless network. That sentence is a requirement of `plan.md` §9.10, and it is the
 difference between a spec and a claim.
 
 ## 11. Common questions

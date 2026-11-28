@@ -15,7 +15,7 @@
 | Canonical Git owns Git semantics; `got` shells out to `git` | `internal/gitx` wraps `os/exec` with argument arrays, no shell, documented minimum version. |
 | Bundles are the primary artifact (bare export has empty-`refs/` edge cases) | MVP publishes single-file Git bundles only. Bare export/dumb-HTTP gateway deferred (§8 "Later"). |
 | Stable repository identity = Ed25519 public key; snapshots are immutable and signed | `internal/identity` (key gen/load), `internal/snapshot` (canonical JSON + Ed25519 signature). |
-| Torrent info-hashes are immutable; mutable pointer is BEP-44/46 | `internal/pointer` exposes a `Resolver` interface. Shipped: `file`. Not shipped: `http` (deferred with M7 — nothing serves pointers yet) and `dht` (M7). Both land behind the same interface so all tests stay deterministic. |
+| Torrent info-hashes are immutable; mutable pointer is BEP-44/46 | `internal/pointer` exposes a `Resolver` interface. Shipped: `file` and `dht` (`internal/dhtx`, M7: signed BEP-44 mutable item → snapshot info-hash → `get_peers`). Not shipped: `http`, which would be a server in the discovery path and is no longer planned. Every resolver sits behind the same interface so the deterministic suites stay loopback-only. |
 | Never torrent the live `.git` directory | Export stage builds bundles from an explicit ref allowlist into a staging dir; safety test proves secrets/hooks/reflogs/unreachable objects/unreachable refs are absent. |
 | Remote helper bridges to local `git upload-pack` on a verified mirror | `cmd/git-remote-got` implements `capabilities`/`option`/`connect git-upload-pack`; `git push` fails with an explicit read-only error. |
 | Rollback / equal-sequence conflicts are High severity | State file stores highest verified sequence + snapshot digest; equal sequence with different digest and lower sequence are fatal. |
@@ -39,7 +39,7 @@
 
 ### 1.3 Residual risks carried into implementation
 
-- Public DHT / NAT / third-party-client interoperability remains unproven (spec §1 confidence boundary). MVP tests are loopback-deterministic; DHT tests are milestone M7 and must be gated as such.
+- Public DHT / NAT / third-party-client interoperability remains unproven (spec §1 confidence boundary). MVP tests are loopback-deterministic; the DHT tests (M7) run over loopback UDP nodes and never dial the public routers.
 - Public torrents leak peer IPs and provide no access control (spec §7 High). Documented in README; no mitigation in MVP.
 - `got` name collides with Game of Trees (spec §7 Medium). `git-remote-got` is the unique helper name; install path never overwrites an existing `got`.
 
@@ -57,7 +57,8 @@ internal/snapshot/       schema v1, canonical marshal, sign/verify, ref/artifact
 internal/chunk/          content-addressed chunk plan, pack building, publish-side verify
 internal/artifact/       staging dir, artifact hashing, torrent metainfo creation
 internal/torrentx/       anacrolix client config (seed/download), info-hash, peer add
-internal/pointer/        Resolver interface + file implementation (http, dht in M7)
+internal/pointer/        Resolver interface + file implementation
+internal/dhtx/           BEP-44 item publishing/resolution, peer discovery (M7)
 internal/state/          publisher state + client cache state (sequence, digests, artifacts)
 internal/publish/        plan → chunk → verify → metainfo → sign → seed → pointer
 internal/fetch/          resolve → verify → download chunks → index-pack → fsck → mirror
@@ -228,7 +229,7 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M4 | publish | `got serve/publish`: plan→chunk→verify→metainfo→sign→seed→pointer file | two consecutive publishes: distinct info-hashes, sequence increments, monotonic refs |
 | M5 | helper + clone | `git-remote-got`, `got clone`, fetch service | e2e: `git clone got::<id>`, `ls-remote`, `fetch`, `pull --ff-only` against real `git`; `fsck --strict` |
 | M6 | updates + hardening | snapshot updates, replay conflict rejection, read-only push error, interrupted-publication safety | e2e update test; rollback/conflict tests; hostile-input tests (traversal, corrupt pack, oversized metainfo) |
-| M7 | DHT pointer | BEP-44/46 publish/resolve via `anacrolix/dht`, hourly republication, offline cache | two-node local DHT resolve; fallback to cached descriptor when DHT empty |
+| M7 | DHT pointer | Done: `internal/dhtx` publishes a repository-signed BEP-44 item (salt `got/v1`) and resolves `got1…` through `anacrolix/dht`, with `get_peers` discovery, republication loops and offline cache fallback | done — `internal/dhtx` loopback tests (put/get, forged + unsigned rejection, rollback, equivocation, cache fallback) and `TestE2EDHTNameOnlyClone` |
 | M8 | Deltas (release) | prerequisite-based delta bundles, checkpoints | delta catch-up + missing-prerequisite backfill |
 | M9 | Docs/release | README, security notes, unsupported-feature errors, `got install` | manual smoke + `make check` |
 | M10 | Magnet v1 | snapshot-as-torrent publication, `magnet:` encode/parse, BEP-9 resolve | unit: round-trip + hostile URIs; e2e: `got publish` → magnet → clone over loopback with `git fsck --strict`, forged snapshot behind a magnet rejected, offline re-resolve marked cached |
@@ -236,7 +237,7 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M12 | Full-path e2e (G7) | no new production code: the whole seeding/download path driven end to end on a realistic repository (multiple branches, a nested branch name, annotated tags, multi-chunk binary payload) | `make e2e` publishes repository A, an independent client (separate process, private `GOT_CACHE`) clones it and `git fsck --strict` is clean with every branch, tag object and binary byte reproduced; an update is published and the client `fetch` + `pull --ff-only` lands on the signed head; the same repository clones from nothing but its magnet link; and a re-resolve with the publisher gone still produces an intact copy from the client's cache |
 | M13 | Decentralised operation (G8) | serverless discovery per §9: a BEP-44 mutable item mapping `<repoID>` to the newest snapshot, BEP-5 peer discovery plus PEX, uTP, non-loopback peers, `got::<repoID>` as a remote URL, a `GOT_DHT` switch, honest offline and no-peer degradation | §9.10 criteria 1–9 green in the `dht`-tagged suite; the existing loopback e2e unchanged |
 
-MVP = M0–M6. DHT (M7) is required for the product claim but is not on the deterministic test path; it is implemented behind `pointer.Resolver` so M0–M6 never depend on it. §9 is normative for the product claim and is reached through M7 and M13; nothing in §3.1 changes when it lands.
+MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` and stays off the deterministic `make e2e` path: its tests use a private loopback DHT mesh. §9 is normative for the product claim and is reached through M7 (done) and M13; nothing in §3.1 changed when it landed.
 
 ## 5. Test strategy
 
@@ -249,7 +250,7 @@ MVP = M0–M6. DHT (M7) is required for the product claim but is not on the dete
 
 ## 6. Out of scope (MVP)
 
-`git push` (explicit error), private repositories, shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents (`urn:btmh` magnets included), bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release"), tracker/webseed/discovery magnet parameters (no such service ships), discovery of a repository from its ID alone (that is M7's DHT problem, not magnet v1's).
+`git push` (explicit error), private repositories, shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents (`urn:btmh` magnets included), bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release"), tracker/webseed/discovery magnet parameters (no such service ships), discovery of a repository from its ID alone by a third-party client (got does it through the DHT, M7; magnet v1 has no such field).
 
 ---
 
@@ -284,7 +285,7 @@ Rules that keep the topology flat:
 
 The product requirement this section specifies: `got` must support fully decentralised Git usage — no server, peer-to-peer, no dependency on an operator for the user to keep, move or share their own history.
 
-**Status tags.** `[shipped]` = implemented and covered by `make check` / `make e2e`. `[M7]` = DHT-pointer milestone (§4). `[M13]` = decentralised-operation milestone (§4). A clause tagged `M7`/`M13` is a requirement, not a description: it must be reached before the decentralised claim is made publicly.
+**Status tags.** `[shipped]` = implemented and covered by `make check` / `make e2e`. `[M13]` = decentralised-operation milestone (§4) — still open. (M7, the DHT pointer, shipped; clauses that named it are now tagged `[shipped]`.) A clause tagged `M7`/`M13` is a requirement, not a description: it must be reached before the decentralised claim is made publicly.
 
 ### 9.1 The claim, and what it forbids
 
@@ -295,8 +296,8 @@ This is already true of verification and must stay true (see §3.1): the trust a
 ### 9.2 Identity: self-certifying, one key
 
 - `<repoID> = "got1" + base32(ed25519 public key)` (§1.2 item 2) `[shipped]`. The ID *is* the key, so a client that knows the ID already holds everything needed to authenticate any byte claiming to belong to it.
-- **One key, three jobs** `[shipped, M7]`: it signs snapshots (§3.2), it signs the DHT mutable item that maps the ID to the newest snapshot (§9.3), and it is the repository's only name. No second key, no certificate, no DNS name, no registry entry — so nothing exists to impersonate in between and nothing exists to revoke.
-- **Rendezvous target** `[M7]`: `sha1(pubkey ‖ "got/v1")` (20 bytes). A fixed salt makes the mapping a pure function of the ID and keeps rotatable state out of it.
+- **One key, three jobs** `[shipped]`: it signs snapshots (§3.2), it signs the DHT mutable item that maps the ID to the newest snapshot (§9.3), and it is the repository's only name. No second key, no certificate, no DNS name, no registry entry — so nothing exists to impersonate in between and nothing exists to revoke.
+- **Rendezvous target** `[shipped]`: `sha1(pubkey ‖ "got/v1")` (20 bytes). A fixed salt makes the mapping a pure function of the ID and keeps rotatable state out of it.
 - **Key loss and rotation:** identity cannot be recovered (nothing can reissue it) and cannot be silently taken over (a successor record needs the old key, §9.4). Both halves are deliberate.
 
 ### 9.3 Discovery
@@ -305,18 +306,19 @@ Three questions, three answers, no server:
 
 | Question | Mechanism | Status |
 |---|---|---|
-| What is the newest snapshot for `<repoID>`? | BEP-44 mutable DHT item signed by the repository key | M7 |
-| Who has the bytes for info-hash X? | BEP-5 `get_peers`/`announce_peer` per info-hash, BEP-11 PEX, explicit peer hints | M13 |
+| What is the newest snapshot for `<repoID>`? | BEP-44 mutable DHT item signed by the repository key (`internal/dhtx.Node.Put`/`Item`) | shipped |
+| Who has the bytes for info-hash X? | BEP-5 `get_peers`/`announce_peer` per info-hash, BEP-11 PEX, explicit peer hints | shipped (DHT + hints); PEX M13 |
 | How do I reach any node at all? | Any reachable DHT node as bootstrap, configurable | M13 |
 
-- **Mutable item** `[M7]`: key = repository public key, salt `got/v1`, target per §9.2, `seq` = snapshot sequence, value = `v1|<40 hex snapshot info-hash>` (ASCII, ≤ 100 bytes). The value is a pointer to bytes and never the bytes themselves: the snapshot is fetched as its own torrent and verified by §3.1, so the item cannot smuggle content.
-- **Republication** `[M7]`: `got serve` re-`put`s the item at most every 45 min ± 10 min jitter (BEP-44 items expire after ~2 h) and re-announces each needed info-hash at most every 30 min. Republication is idempotent — same sequence, same signature inputs — so a restarted process converges instead of rewriting history.
-- **Cross-check is mandatory** `[M7]`: the item's `seq` and info-hash must equal the fetched snapshot's `sequence` and the snapshot torrent's name `<repoID>.<sequence>.snapshot.json`. A mismatch is fatal: an item may not promise a future it cannot deliver.
-- **Peer discovery** `[M13]`: `announce_peer` while serving and `get_peers` while fetching, for the snapshot info-hash and then for each chunk info-hash; PEX supplements DHT after the first successful handshake. Explicit hints (`x.pe`, `--peer`) are always honoured and always sufficient on their own — discovery is optional, hints are not.
+- **Mutable item** `[shipped]`: key = repository public key, salt `got/v1`, target per §9.2, `seq` = snapshot sequence, value = `v1|<40 hex snapshot info-hash>` (ASCII, ≤ 100 bytes). The value is a pointer to bytes and never the bytes themselves: the snapshot is fetched as its own torrent and verified by §3.1, so the item cannot smuggle content.
+- **Republication** `[shipped]`: `got serve` re-`put`s the item at most every 45 min ± 10 min jitter (BEP-44 items expire after ~2 h) and re-announces each needed info-hash at most every 30 min. Republication is idempotent — same sequence, same signature inputs — so a restarted process converges instead of rewriting history.
+- **Cross-check is mandatory** `[shipped]`: the item's `seq` and info-hash must equal the fetched snapshot's `sequence` and the snapshot torrent's name `<repoID>.<sequence>.snapshot.json`. A mismatch is fatal: an item may not promise a future it cannot deliver.
+- **Implementation notes** `[shipped]`: the item is signed over the BEP-44 signing buffer (salt, `seq`, *bencoded* value) with the repository key, so a foreign key cannot re-target a valid signature and an unsigned item is never accepted — `errors.Is(err, dhtx.ErrUnsigned)`. Because the library's `get` replies echo a salt-less envelope, verification recomputes the target from the repository key and checks the signature against it; a wrong salt fails the signature, not a separate field. Two DHT settings are mandatory for correctness and easy to miss: `PeerStore` (nil silently drops `announce_peer`) and `DefaultWant` (empty silently filters every peer value out of `get_peers`), plus a non-zero item expiry (the zero value expires items immediately). The in-memory `Store`/`PeerStore` are provided by `internal/dhtx` for the peer store because the upstream in-memory implementation returns addresses that were never announced. Rollback is decided against the client's verified sequence (`state.Client`), not against the item envelope alone.
+- **Peer discovery** `[shipped for DHT, M13 for PEX]`: `announce_peer` while serving and `get_peers` while fetching, for the snapshot info-hash and then for each chunk info-hash (`internal/dhtx.Node.Announce`/`Peers`, feeding the unchanged explicit-peer download path); PEX supplements DHT after the first successful handshake. Explicit hints (`x.pe`, `--peer`) are always honoured and always sufficient on their own — discovery is optional, hints are not.
 - **Not announcing is legal** `[M13]`: a peer may answer requests without announcing. It is then simply not discoverable, which is a legitimate choice for a mirror that does not want to advertise.
-- **Off switch** `[M13]`: `GOT_DHT=off` disables discovery entirely. Everything answerable from a hint or the cache keeps working; nothing silently degrades to a server, because there is none to degrade to.
+- **Off switch** `[shipped]`: `GOT_DHT=off` (or `--offline`) disables discovery entirely. Everything answerable from a hint or the cache keeps working; nothing silently degrades to a server, because there is none to degrade to.
 - **Peer addresses are not policy** `[M13]`: the current loopback-only rule is a deterministic-test restriction (§5), not part of the model. It is lifted when §9.10 criteria 1–6 are green — a peer is trusted by what it proves, not by where it lives.
-- **`got::<repoID>`** `[M13]` becomes a valid remote URL through Q1 → Q2 → §3.1. Today it fails with an explicit "use a pointer or magnet" error (`internal/helper`), which is the honest form of the gap.
+- **`got::<repoID>`** `[shipped, M13]` is a valid remote URL: the helper asks Q1 (the signed item) → Q2 (`get_peers`) → §3.1. Shipped in M7 as the name-resolution half; what stays M13 is peer *transport* at scale (NAT, uTP, PEX, non-loopback dialing).
 
 ### 9.4 Trust: hints are not anchors
 
@@ -383,8 +385,8 @@ seeder serves nothing; and no takedown or revocation mechanism exists, by constr
 |---|---|---|---|
 | No DHT node reachable, cache empty | discovery timeout (default 15 s) | non-zero, names `GOT_DHT` and the magnet/`--peer` remedy; never a silent success | M13 |
 | DHT reachable, nobody has the info-hash | `get_peers` returns nothing before timeout | non-zero: "no peers for <infohash>"; suggest the magnet or `--peer` | M13 |
-| Item expired, or missing while cache holds a snapshot | item `seq` older than cached sequence / item absent | serve the cached highest verified sequence, label `cached true`, warn once | M7 |
-| Item promises an info-hash whose snapshot has another sequence | mandatory cross-check (§9.3) | fatal | M7 |
+| Item expired, or missing while cache holds a snapshot | item `seq` older than cached sequence / item absent | serve the cached highest verified sequence, label `cached true`, warn once | shipped |
+| Item promises an info-hash whose snapshot has another sequence | mandatory cross-check (§9.3) | fatal | shipped |
 | Publisher offline, cache intact | resolve fails, cache hit | succeed offline, report `cached true`, make no freshness claim | shipped |
 | Publisher offline, cache empty | resolve fails, nothing cached | non-zero with remedy text | shipped |
 | Peer disconnects mid-chunk | connection closed / piece timeout | re-fetch remaining pieces from other peers; drop a peer only after 3 distinct corrupt chunks | M13 |
@@ -406,7 +408,7 @@ Two rules bind every row: **fail closed** (cache, client state and mirror unchan
 - **Offline is a first-class mode, not an error path** `[shipped]`: `got clone --pointer/--magnet` served from cache, `got resolve … cached true`, and `git clone <cache>/repos/<id>/mirror.git` all work with no network at all. The mirror is a plain bare repository, so the last verified state stays usable by canonical `git` even if `got` is removed.
 - **No phone-home** `[shipped]`: no telemetry, no update check, no version ping, no counter, no licence server. `got` performs network I/O only when publishing/seeding, when explicitly fetching from a hint, or (`M13`) when resolving through DHT that the user enabled.
 - **Air-gapped behaviour is quiet and bounded** `[M13]`: with `GOT_DHT=off` and no hints, commands answerable from cache are answered with `cached true`; the rest are refused with a remedy inside the discovery timeout — never an indefinite hang.
-- **Restart-safe** `[M7]`: publisher state persists the item's sequence and signing inputs, so `got serve` after a reboot republishes the same item instead of inventing a new one.
+- **Restart-safe** `[shipped]`: publisher state persists the item's sequence and signing inputs, so `got serve` after a reboot republishes the same item instead of inventing a new one.
 - **Nothing to expire means nothing to revoke** `[shipped]`: offline copies stay valid forever, superseding a snapshot is advisory, and the only real revocation is a new key under a new `<repoID>`.
 
 ### 9.9 Non-goals, and why each is rejected

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pijalu/gittorent/internal/dhtx"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/magnet"
@@ -127,9 +128,9 @@ func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Write
 	return runner.UploadPack(ctx, result.MirrorDir, stdin, os.Stdout, os.Stderr)
 }
 
-// sourceFor maps a remote URL to a resolver. Three forms are accepted: a magnet
-// link, a pointer file path, and a file: URL. A bare repository ID needs a DHT
-// pointer, which lands in M7.
+// sourceFor maps a remote URL to a resolver. Four forms are accepted: a magnet
+// link, a pointer file path, a file: URL, and a bare repository ID, which is
+// resolved through the DHT (plan.md §9.3).
 func sourceFor(url, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
 	target := strings.TrimPrefix(url, "got::")
 	switch {
@@ -138,13 +139,24 @@ func sourceFor(url, cacheRoot string, timeout time.Duration) (fetch.Source, erro
 	case strings.HasPrefix(target, magnet.Scheme):
 		return magnet.NewSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, "got1"):
-		return nil, fmt.Errorf("remote URL %q names a repository id; this build resolves magnet links and file pointers only "+
-			"(use got::<path-to-pointer.json> or got::magnet:?xt=urn:btih:..., DHT resolution lands in a later milestone)", target)
+		return dhtSource(target, cacheRoot, timeout)
 	case strings.HasPrefix(target, "file:"):
 		return pointer.FileResolver{Path: strings.TrimPrefix(target, "file:")}, nil
 	default:
 		return pointer.FileResolver{Path: target}, nil
 	}
+}
+
+// dhtSource resolves a repository ID through the DHT. Discovery decisions never
+// become verification steps: the resolver only names bytes, and fetch verifies
+// them exactly as it does for a pointer or a magnet (§9.4).
+func dhtSource(repoID, cacheRoot string, timeout time.Duration) (fetch.Source, error) {
+	resolver, err := dhtx.NewResolver(cacheRoot, repoID, timeout)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w (use got::magnet:?xt=urn:btih:… or a pointer file instead)", repoID, err)
+	}
+	resolver.Warn = func(line string) { fmt.Fprintf(os.Stderr, "got: %s\n", line) }
+	return resolver, nil
 }
 
 func writeFlush(out *bufio.Writer, s string) error {

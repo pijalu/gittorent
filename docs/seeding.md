@@ -85,8 +85,8 @@ got: git clone got::/tmp/got-demo/p3.json: exit status 128
 So today a publication is consumable **on the publishing machine only** (or anywhere the same
 files are visible at the same paths). A magnet link carries the same limit: its `x.pe` hints are
 validated by the same rule, so sharing the link off-host fails until the build can dial more than
-loopback. Cross-machine swarms need milestone M7 (BEP-44/46 DHT pointer + non-loopback dialing);
-see [`plan.md`](plan.md) §milestones. Do not announce a public swarm that this build cannot
+loopback. Cross-machine swarms still need non-loopback dialing (M13); name resolution itself is
+shipped through the BEP-44 DHT pointer (M7) — see [`plan.md`](plan.md) §milestones. Do not announce a public swarm that this build cannot
 serve.
 
 ---
@@ -408,8 +408,8 @@ hand over. The magnet path removes the side channel, not the pointer.
 - A consumer on another host cannot dial you back (loopback-only peers, §2), so a magnet shared
   off-host will fail with `x.pe ... is not loopback` or an unreachable peer. The link format is
   ready for real addresses; the build is not.
-- Nothing discovers a publication from a bare repository ID: there is no tracker, DHT or
-  webseed. A magnet shares a torrent with someone who already has the link (M7 adds DHT).
+- A bare repository ID is resolvable through the DHT (`got clone --id got1…`, `--bootstrap NODE`
+  for a private swarm); a magnet still shares a torrent with someone who already has the link.
 - A snapshot resolved once is cached by info-hash and re-reported as `cached true` when the
   publisher is gone — that is a cache hit, never a freshness claim.
 

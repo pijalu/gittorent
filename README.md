@@ -31,12 +31,14 @@ limits before you plan a deployment — they are deliberate, load-bearing scope,
 - **Read-only.** `git push` fails with an explicit error. There is no write path, no PR flow.
 - **SHA-1 repositories only.** SHA-256 repositories are refused at init and at publish.
 - **Loopback peers only in this build.** Peer addresses are validated and non-loopback peers are
-  rejected, and the torrent client runs with NoDHT, no trackers, no PEX/uTP. A publication is
-  therefore consumable on the publishing machine (or where the same files are visible) until
-  milestone M7 adds the BEP-44/46 DHT pointer. Public-swarm/NAT/third-party-client
+  rejected, and the torrent client runs with NoDHT, no trackers, no PEX/uTP. Name resolution does
+  go through the DHT (milestone M7), but the *bytes* still travel between loopback peers, so a
+  publication is consumable on the publishing machine. Public-swarm/NAT/third-party-client
   interoperability is **not proven**.
-- **Pointer resolution is local-filesystem.** The `pointer.Resolver` interface exists so HTTP and
-  DHT resolvers can land behind it; only the `file` resolver ships today.
+- **Discovery is by name now.** A remote may be a pointer file, a magnet link, or a bare
+  repository id (`got1…`), which `got` resolves through a signed BEP-44 DHT item — no server, no
+  registry. `GOT_DHT=off` (or `--offline`) switches discovery off; `--bootstrap NODE` points a
+  client at a private DHT instead of the public routers.
 - **Public swarms leak peer IPs.** Torrents carry no access control: every peer can see other
   peers' addresses. Publish public repositories only; there is no private mode.
 - **Refused loudly, never partially published:** shallow/partial repositories, alternates,
@@ -253,10 +255,10 @@ got: invalid magnet link: xt "urn:btmh:1220deadbeef" is not a urn:btih: info-has
 Magnet v1 is deliberately strict: `xt` must be one `urn:btih` hash (40 hex or 32 base32),
 `x.pe` must be at least one loopback address in this build, and tracker/webseed/discovery
 parameters (`tr`, `ws`, `as`, `xs`) are rejected with that reason instead of being ignored —
-nothing here would honour them. There is still no discovery: a magnet shares a torrent with
-someone who already has the link, and the DHT milestone (M7) is what will turn a bare repository
-ID into one. The pointer path keeps working unchanged; the magnet path adds a way to share, not a
-way to find.
+nothing here would honour them. A magnet shares a torrent with someone who already has the link;
+turning a bare repository ID into one is the DHT path (`got clone --id got1…`, milestone M7). The
+pointer path keeps working unchanged; the magnet path adds a way to share, the DHT path a way to
+find by name.
 
 ## Clone and update
 

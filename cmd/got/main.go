@@ -22,6 +22,7 @@ import (
 
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/publish"
@@ -33,13 +34,15 @@ const usage = `got - Git Over Torrent
 Usage:
   got init    [--repo PATH]                       create the repository signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
-              [--listen ADDR]
+              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
-              [--listen ADDR]
+              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
+  got resolve --id got1…                          same, resolving a repository name only
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
+  got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
   got version                                     print the build version
 `
 
@@ -89,6 +92,7 @@ type seedFlags struct {
 	repo    string
 	pointer string
 	listen  string
+	dht     dhtFlags
 }
 
 func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
@@ -96,6 +100,7 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 	fs.StringVar(&f.repo, "repo", ".", "path inside the repository to publish")
 	fs.StringVar(&f.pointer, "pointer", "", "pointer file location (default <git-dir>/got/pointer.json)")
 	fs.StringVar(&f.listen, "listen", "127.0.0.1:0", "torrent listen address")
+	f.dht.register(fs, true)
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
@@ -142,6 +147,11 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	defer result.Seeder.Close()
+	stopDiscovery, err := startDiscovery(ctx, result, flags.repo, &flags.dht)
+	if err != nil {
+		return err
+	}
+	defer stopDiscovery()
 	fmt.Printf("repository %s\nsequence %d\nchunks %d (new %d, already staged %d)\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
 		result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(), result.ReusedChunks,
 		result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
@@ -157,10 +167,12 @@ func runResolve(args []string) error {
 	magnetURI := fs.String("magnet", "", "magnet link to resolve")
 	repository := fs.String("id", "", "expected repository id")
 	timeout := fs.Duration("timeout", 0, "bound on a magnet resolution (default 2m)")
+	var flags dhtFlags
+	flags.register(fs, false)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	source, err := resolverFor(*pointerPath, *magnetURI, *timeout)
+	source, err := resolverFor(*pointerPath, *magnetURI, *repository, &flags, *timeout)
 	if err != nil {
 		return err
 	}
@@ -184,10 +196,13 @@ func runClone(args []string) error {
 	fs := flag.NewFlagSet("clone", flag.ContinueOnError)
 	pointerPath := fs.String("pointer", "", "pointer file to clone from")
 	magnetURI := fs.String("magnet", "", "magnet link to clone from")
+	repoID := fs.String("id", "", "repository id to resolve through the DHT")
+	var flags dhtFlags
+	flags.register(fs, false)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	location, err := cloneLocation(*pointerPath, *magnetURI)
+	location, err := cloneLocation(*pointerPath, *magnetURI, *repoID)
 	if err != nil {
 		return err
 	}
@@ -212,6 +227,14 @@ func runClone(args []string) error {
 		"GOT_CACHE="+cacheRoot,
 		"GIT_TERMINAL_PROMPT=0",
 	)
+	// The helper is a child process, so discovery settings travel in its
+	// environment: whatever the user passed on the command line wins over
+	// whatever the shell exported.
+	if flags.offline {
+		cmd.Env = append(cmd.Env, "GOT_DHT=off")
+	} else if flags.bootstrap != "" {
+		cmd.Env = append(cmd.Env, "GOT_DHT_BOOTSTRAP="+flags.bootstrap)
+	}
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git clone got::%s: %w", location, err)
 	}
@@ -219,9 +242,17 @@ func runClone(args []string) error {
 }
 
 // cloneLocation turns the location flags into the single "got::" payload: an
-// absolute pointer path or a magnet URI that carries everything else.
-func cloneLocation(pointerPath, magnetURI string) (string, error) {
+// absolute pointer path, a magnet URI that carries everything else, or a
+// repository ID that only the DHT can turn into bytes.
+func cloneLocation(pointerPath, magnetURI, repoID string) (string, error) {
 	switch {
+	case repoID != "" && (pointerPath != "" || magnetURI != ""):
+		return "", errors.New("give either --id, --pointer or --magnet")
+	case repoID != "":
+		if _, err := identity.ParseRepoID(repoID); err != nil {
+			return "", err
+		}
+		return repoID, nil
 	case pointerPath != "" && magnetURI != "":
 		return "", errors.New("give either --pointer or --magnet, not both")
 	case magnetURI != "":
@@ -248,9 +279,18 @@ func bareMagnet(uri string) string {
 }
 
 // resolverFor builds the resolver the location flags name, so `got resolve`
-// accepts the same two forms as `got clone`.
-func resolverFor(pointerPath, magnetURI string, timeout time.Duration) (fetch.Source, error) {
+// accepts the same three forms as `got clone`.
+func resolverFor(pointerPath, magnetURI, repoID string, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
 	switch {
+	case repoID != "" && (pointerPath != "" || magnetURI != ""):
+		return nil, errors.New("give either --id, --pointer or --magnet")
+	case repoID != "":
+		resolver, err := dhtSource(repoID, flags, timeout)
+		if err != nil {
+			return nil, err
+		}
+		// The node lives as long as the command; the process owns the socket.
+		return resolver, nil
 	case pointerPath != "" && magnetURI != "":
 		return nil, errors.New("give either --pointer or --magnet, not both")
 	case magnetURI != "":

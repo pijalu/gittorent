@@ -1,0 +1,463 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dhtx
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/anacrolix/dht/v2"
+	"github.com/anacrolix/dht/v2/bep44"
+	"github.com/anacrolix/dht/v2/exts/getput"
+	"github.com/anacrolix/dht/v2/krpc"
+	"github.com/anacrolix/dht/v2/peer-store"
+	"github.com/anacrolix/dht/v2/traversal"
+	"github.com/anacrolix/torrent/bencode"
+
+	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/torrentx"
+)
+
+// DefaultTimeout bounds one discovery round when the caller supplies none.
+const DefaultTimeout = 15 * time.Second
+
+// DefaultListenAddr keeps every node on the host: this build's transport is
+// loopback-only (plan.md §9.3, "peer addresses are not policy" is M13).
+const DefaultListenAddr = "127.0.0.1:0"
+
+// peerQuiet is how long a peer lookup waits for more peers once it has some.
+const peerQuiet = 750 * time.Millisecond
+
+// Config describes one DHT node.
+type Config struct {
+	// ListenAddr is the UDP listen address; empty means DefaultListenAddr.
+	ListenAddr string
+	// Bootstrap lists DHT node addresses ("host:port") to seed the routing
+	// table. It is the whole configuration a private or offline network needs.
+	Bootstrap []string
+	// GlobalBootstrap falls back to the public DHT routers when Bootstrap is
+	// empty. Without it an empty Bootstrap means a node that talks to nobody,
+	// which is what the offline tests want.
+	GlobalBootstrap bool
+	// Store overrides where the node keeps BEP-44 items. Tests use it to plant
+	// a hostile item; production leaves it nil for the in-memory default.
+	Store bep44.Store
+	// Exp is how long a stored item survives without republication. Zero means
+	// ItemExpiry, matching the BEP-44 "about two hours" guidance (§9.3).
+	Exp time.Duration
+	// PeerStore keeps announced peers. It defaults to an in-memory store,
+	// because a nil store makes the node silently accept and drop announces.
+	PeerStore peer_store.Interface
+	// OnQuery observes or overrides incoming queries. Returning false suppresses
+	// the default handler, which is how the tests stand in a hostile node.
+	OnQuery func(query *krpc.Msg, source net.Addr) bool
+	// Passive stops the node answering queries.
+	Passive bool
+	// Timeout bounds one discovery round when the caller's context has none.
+	Timeout time.Duration
+}
+
+// Node is a DHT participant: it publishes mutable items and can announce and
+// look up torrent peers. It never holds a copy of anything it did not verify.
+type Node struct {
+	srv     *dht.Server
+	conn    net.PacketConn
+	timeout time.Duration
+}
+
+// New starts a DHT node. The socket is created before the server so a caller
+// that wants a deterministic address can name one.
+func New(cfg Config) (*Node, error) {
+	addr := cfg.ListenAddr
+	if addr == "" {
+		addr = DefaultListenAddr
+	}
+	udpAddr, err := net.ResolveUDPAddr("udp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("resolve dht listen address %q: %w", addr, err)
+	}
+	conn, err := net.ListenUDP("udp", udpAddr)
+	if err != nil {
+		return nil, fmt.Errorf("listen on dht address %q: %w", addr, err)
+	}
+	starting, err := startingNodes(cfg)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	srv, err := dht.NewServer(&dht.ServerConfig{
+		Conn:          conn,
+		StartingNodes: starting,
+		Store:         cfg.Store,
+		Exp:           expOrZero(cfg.Exp),
+		PeerStore:     peerStore(cfg.PeerStore),
+		OnQuery:       cfg.OnQuery,
+		// Without an explicit DefaultWant a node filters every peer value out
+		// of get_peers replies, which looks like an empty swarm.
+		DefaultWant: []krpc.Want{krpc.WantNodes, krpc.WantNodes6},
+		Passive:     cfg.Passive,
+	})
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("start dht server: %w", err)
+	}
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	return &Node{srv: srv, conn: conn, timeout: timeout}, nil
+}
+
+// peerStore keeps announces; an explicit store is used as-is.
+func peerStore(store peer_store.Interface) peer_store.Interface {
+	if store != nil {
+		return store
+	}
+	return newPeerStore()
+}
+
+// ItemExpiry is how long an item stays retrievable without republication.
+const ItemExpiry = 2 * time.Hour
+
+// expOrZero defaults the store expiry: an unset duration would expire every item
+// immediately, which reads as "the DHT lost the item".
+func expOrZero(exp time.Duration) time.Duration {
+	if exp <= 0 {
+		return ItemExpiry
+	}
+	return exp
+}
+
+// startingNodes turns the configured bootstrap addresses into a getter the DHT
+// server calls when its routing table is empty.
+func startingNodes(cfg Config) (dht.StartingNodesGetter, error) {
+	addrs, err := parseBootstrap(cfg.Bootstrap)
+	if err != nil {
+		return nil, err
+	}
+	global := cfg.GlobalBootstrap
+	if len(addrs) > 0 {
+		global = false
+	}
+	return func() ([]dht.Addr, error) {
+		if !global {
+			return addrs, nil
+		}
+		return dht.GlobalBootstrapAddrs("udp")
+	}, nil
+}
+
+func parseBootstrap(hostPorts []string) ([]dht.Addr, error) {
+	addrs := make([]dht.Addr, 0, len(hostPorts))
+	for _, hostPort := range hostPorts {
+		udpAddr, err := net.ResolveUDPAddr("udp", hostPort)
+		if err != nil {
+			return nil, fmt.Errorf("resolve dht bootstrap node %q: %w", hostPort, err)
+		}
+		addrs = append(addrs, dht.NewAddr(udpAddr))
+	}
+	return addrs, nil
+}
+
+// Addr is the node's UDP address, which is what a peer configures as bootstrap.
+func (n *Node) Addr() string { return n.conn.LocalAddr().String() }
+
+// Close stops the server and releases the socket.
+func (n *Node) Close() error {
+	n.srv.Close()
+	return n.conn.Close()
+}
+
+// Server exposes the underlying DHT server for callers that need raw queries.
+func (n *Node) Server() *dht.Server { return n.srv }
+
+// Put publishes it at the repository's rendezvous target. Republication is
+// idempotent: the same sequence with the same value is accepted, a lower
+// sequence is refused, and the sequence in the item is the sequence on the wire.
+func (n *Node) Put(ctx context.Context, key *identity.Key, it Item) error {
+	value, err := EncodeItem(it)
+	if err != nil {
+		return err
+	}
+	pub := key.Public()
+	var key32 [32]byte
+	copy(key32[:], pub)
+	signature := SignItem(key, it.Sequence, value)
+	var putErr error
+	stats, err := getput.Put(ctx, krpc.ID(Target(pub)), n.srv, []byte(Salt), func(autoSeq int64) bep44.Put {
+		if autoSeq > it.Sequence {
+			putErr = fmt.Errorf("%w: the dht already holds sequence %d, refusing to publish %d",
+				ErrRollback, autoSeq, it.Sequence)
+			return bep44.Put{}
+		}
+		put := bep44.Put{
+			V:    value,
+			K:    &key32,
+			Salt: []byte(Salt),
+			Seq:  it.Sequence,
+			Cas:  autoSeq,
+		}
+		copy(put.Sig[:], signature)
+		return put
+	})
+	if putErr != nil {
+		return putErr
+	}
+	if err != nil {
+		return fmt.Errorf("publish dht item for %s: %w", key.ID(), err)
+	}
+	if stats == nil || stats.NumResponses == 0 {
+		return fmt.Errorf("%w: no dht node answered a put for %s; configure GOT_DHT_BOOTSTRAP",
+			ErrNoNode, key.ID())
+	}
+	return nil
+}
+
+// reply is one item observed at the target, before any validation.
+type reply struct {
+	seq   int64
+	value []byte
+	key   [32]byte
+	sig   [64]byte
+	from  string
+}
+
+// Item resolves the newest valid item for a repository ID. Invalid items (wrong
+// key, wrong salt, bad signature, bad value) are never returned: they only
+// contribute to the error text when nothing valid was found.
+func (n *Node) Item(ctx context.Context, repoID string) (Item, error) {
+	target, pub, err := TargetForRepoID(repoID)
+	if err != nil {
+		return Item{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, n.timeout)
+	defer cancel()
+	replies, err := n.replies(ctx, target)
+	if err != nil && len(replies) == 0 {
+		return Item{}, fmt.Errorf("%w: %w", ErrNoItem, err)
+	}
+	return selectItem(pub, replies)
+}
+
+// replies traverses the DHT toward target and collects every item it is shown.
+// Collecting rather than taking the first answer is what makes equivocation and
+// rollback detectable locally.
+func (n *Node) replies(ctx context.Context, target bep44.Target) ([]reply, error) {
+	observed := make(chan reply, 32)
+	op := traversal.Start(traversal.OperationInput{
+		Alpha:  15,
+		Target: krpc.ID(target),
+		DoQuery: func(ctx context.Context, addr krpc.NodeAddr) traversal.QueryResult {
+			res := n.queryGet(ctx, addr, target, observed)
+			return res
+		},
+		NodeFilter: n.srv.TraversalNodeFilter,
+	})
+	nodes, err := n.srv.TraversalStartingNodes()
+	if err != nil {
+		op.Stop()
+		return nil, err
+	}
+	op.AddNodes(nodes)
+	var replies []reply
+	for {
+		select {
+		case <-op.Stalled():
+			op.Stop()
+			return replies, nil
+		case r := <-observed:
+			replies = append(replies, r)
+		case <-ctx.Done():
+			op.Stop()
+			return replies, ctx.Err()
+		}
+	}
+}
+
+// queryGet issues one get query and forwards any item it carries.
+func (n *Node) queryGet(ctx context.Context, addr krpc.NodeAddr, target bep44.Target,
+	observed chan<- reply,
+) traversal.QueryResult {
+	res := n.srv.Get(ctx, dht.NewAddr(addr.UDP()), target, nil, dht.QueryRateLimiting{})
+	if err := res.ToError(); err == nil {
+		if r := res.Reply.R; r != nil && r.V != nil && r.Seq != nil {
+			select {
+			case observed <- reply{
+				seq:   *r.Seq,
+				value: append([]byte(nil), r.V...),
+				key:   r.K,
+				sig:   r.Sig,
+				from:  addr.String(),
+			}:
+			case <-ctx.Done():
+			}
+		}
+	}
+	tqr := res.TraversalQueryResult(addr)
+	// BEP-5 tokens are binary strings; keeping only string tokens avoids
+	// announcing or putting to nodes whose token we cannot reuse.
+	tqr.ClosestData, _ = tqr.ClosestData.(string)
+	if tqr.ClosestData == nil {
+		tqr.ResponseFrom = nil
+	}
+	return tqr
+}
+
+// selectItem validates replies and picks the newest sequence, rejecting
+// equivocation (one sequence, two info-hashes) outright.
+func selectItem(pub []byte, replies []reply) (Item, error) {
+	var valid []Item
+	var rejected []error
+	for _, r := range replies {
+		item, err := validateReply(pub, r)
+		if err != nil {
+			rejected = append(rejected, err)
+			continue
+		}
+		valid = append(valid, item)
+	}
+	if len(valid) == 0 {
+		if len(rejected) > 0 {
+			return Item{}, fmt.Errorf("%w: %w", ErrNoItem, errors.Join(rejected...))
+		}
+		return Item{}, ErrNoItem
+	}
+	bySeq := make(map[int64]string, len(valid))
+	for _, item := range valid {
+		if prev, ok := bySeq[item.Sequence]; ok && prev != item.InfoHash {
+			return Item{}, fmt.Errorf("%w: sequence %d names both %s and %s",
+				ErrEquivocation, item.Sequence, prev, item.InfoHash)
+		}
+		bySeq[item.Sequence] = item.InfoHash
+	}
+	newest := valid[0]
+	for _, item := range valid[1:] {
+		if item.Sequence > newest.Sequence {
+			newest = item
+		}
+	}
+	return newest, nil
+}
+
+// validateReply turns one observed item into a verified Item or an explanation.
+func validateReply(pub []byte, r reply) (Item, error) {
+	if !bytes.Equal(r.key[:], pub) {
+		return Item{}, fmt.Errorf("%w: item from %s claims key %x", ErrUnsigned, r.from, r.key)
+	}
+	// A get reply carries the bencoded value, so the signature covers the
+	// encoded form: decode first, then re-encode inside the signing buffer.
+	var value []byte
+	if err := bencode.Unmarshal(r.value, &value); err != nil {
+		return Item{}, fmt.Errorf("%w: item from %s carries an undecodable value: %v", ErrBadItem, r.from, err)
+	}
+	if !VerifyItem(pub, r.seq, value, r.sig[:]) {
+		return Item{}, fmt.Errorf("%w: item from %s carries a bad signature", ErrUnsigned, r.from)
+	}
+	item, err := DecodeItem(value)
+	if err != nil {
+		return Item{}, err
+	}
+	item.Sequence = r.seq
+	return item, nil
+}
+
+// Announce advertises the torrent port holding infoHash until the returned stop
+// function is called. Announcing is optional by design (§9.3): a node that does
+// not announce is simply not discoverable.
+func (n *Node) Announce(infoHash string, port int) (func(), error) {
+	hash, err := torrentx.ParseInfoHash(infoHash)
+	if err != nil {
+		return nil, err
+	}
+	if port <= 0 || port > 65535 {
+		return nil, fmt.Errorf("announce %s: port %d is not dialable", infoHash, port)
+	}
+	ann, err := n.srv.AnnounceTraversal(hash, dht.AnnouncePeer(dht.AnnouncePeerOpts{Port: port}))
+	if err != nil {
+		return nil, fmt.Errorf("announce %s: %w", infoHash, err)
+	}
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for range ann.Peers {
+		}
+	}()
+	return func() {
+		ann.Close()
+		<-drained
+	}, nil
+}
+
+// Peers returns the peer addresses announced for infoHash. It is the M13 half of
+// discovery (§9.3): the info-hash comes from the signed snapshot or the item, so
+// the lookup reveals nothing an adversary did not already hold.
+func (n *Node) Peers(ctx context.Context, infoHash string) ([]string, error) {
+	hash, err := torrentx.ParseInfoHash(infoHash)
+	if err != nil {
+		return nil, err
+	}
+	ann, err := n.srv.AnnounceTraversal(hash)
+	if err != nil {
+		return nil, fmt.Errorf("look up peers for %s: %w", infoHash, err)
+	}
+	defer ann.Close()
+	ctx, cancel := context.WithTimeout(ctx, n.timeout)
+	defer cancel()
+	return collectPeers(ctx, ann.Peers), nil
+}
+
+// collectPeers reads peer values until the traversal stalls or the quiet period
+// after the last answer expires.
+func collectPeers(ctx context.Context, values <-chan dht.PeersValues) []string {
+	seen := make(map[string]struct{})
+	quiet := time.NewTimer(peerQuiet)
+	defer quiet.Stop()
+	for {
+		select {
+		case pv, ok := <-values:
+			if !ok {
+				return sortedKeys(seen)
+			}
+			addPeers(seen, pv.Peers)
+			resetTimer(quiet)
+		case <-quiet.C:
+			return sortedKeys(seen)
+		case <-ctx.Done():
+			return sortedKeys(seen)
+		}
+	}
+}
+
+// addPeers records every announced peer address.
+func addPeers(seen map[string]struct{}, peers []krpc.NodeAddr) {
+	for _, peer := range peers {
+		seen[net.JoinHostPort(peer.IP.String(), strconv.Itoa(peer.Port))] = struct{}{}
+	}
+}
+
+// resetTimer restarts a running timer without leaking its tick.
+func resetTimer(timer *time.Timer) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(peerQuiet)
+}
+
+func sortedKeys(set map[string]struct{}) []string {
+	out := make([]string, 0, len(set))
+	for key := range set {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
+}
