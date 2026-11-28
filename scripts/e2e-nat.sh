@@ -74,6 +74,10 @@ fail() { note "FAIL: $*"; exit 1; }
 
 apk add -q git iproute2 nftables netcat-openbsd >/dev/null 2>&1 || fail "apk install"
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+# The container runs as root over a bind mount owned by the host user, so git refuses every
+# repository under /e2e as "dubious ownership". The whole mount is this test's own work
+# directory in a throwaway container, so trusting it is the narrow claim being made.
+git config --global --add safe.directory '*'
 
 # --- topology ----------------------------------------------------------------
 ip netns add wan
@@ -126,6 +130,9 @@ trap 'kill $PUB 2>/dev/null || true' EXIT INT TERM
 i=0
 while [ "$i" -lt 120 ]; do
 	grep -q '^serving;' /e2e/pub.log 2>/dev/null && break
+	# A publisher that died will never print its banner, and waiting two minutes to say so
+	# hides the reason it died.
+	kill -0 $PUB 2>/dev/null || break
 	i=$((i + 1))
 	sleep 1
 done
