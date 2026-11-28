@@ -6,6 +6,7 @@ package dhtx
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -98,56 +99,75 @@ func (f *resolveFixture) publishItem(t *testing.T) {
 	}
 }
 
-// announceAll announces the snapshot and every chunk, like `got serve` does.
+// announceAll announces the snapshot and every chunk the way `got serve` does, and
+// keeps re-announcing until the swarm can find them. A single announce is a traversal
+// that may reach nobody — production re-announces on a timer for exactly that reason —
+// so the fixture repeats it instead of racing the test that reads the result.
 func (f *resolveFixture) announceAll(t *testing.T) {
 	t.Helper()
 	hashes := append([]string{f.result.SnapshotArtifact.InfoHash}, chunkHashes(f.result)...)
 	stops := make([]func(), 0, len(hashes))
-	for _, hash := range hashes {
+	announce := func(hash string) error {
 		stop, err := f.node.Announce(hash, f.torrentPort)
 		if err != nil {
-			t.Fatalf("announce %s: %v", hash, err)
+			return err
 		}
 		stops = append(stops, stop)
+		return nil
+	}
+	for _, hash := range hashes {
+		if err := announce(hash); err != nil {
+			t.Fatalf("announce %s: %v", hash, err)
+		}
 	}
 	t.Cleanup(func() {
 		for _, stop := range stops {
 			stop()
 		}
 	})
-	// An announce is a traversal that runs on its own, so "announced" is not the
-	// same moment as "findable". Wait for the precondition this fixture exists to
-	// provide — the repository's torrents are discoverable — instead of racing the
-	// test that reads them.
-	waitForAnnounce(t, f.node, hashes)
+	waitForAnnounce(t, f.node, hashes, announce)
 }
 
-// waitForAnnounce blocks until every hash is discoverable again, and names the
-// unreachable one if the swarm never learns it.
-func waitForAnnounce(t *testing.T, node *Node, hashes []string) {
+// waitForAnnounce blocks until every hash is discoverable, re-announcing the ones that
+// are not. It fails with the hash it could not make findable, which is information the
+// test that follows could not give.
+func waitForAnnounce(t *testing.T, node *Node, hashes []string, announce func(string) error) {
 	t.Helper()
 	ctx := testContext(t)
-	deadline := time.Now().Add(announceLandTimeout)
 	for _, hash := range hashes {
-		for {
-			peers, err := node.Peers(ctx, hash)
-			if err == nil && len(peers) > 0 {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("announce for %s never landed (%v): a lookup finds no peers", hash, err)
-			}
-			time.Sleep(announceLandPoll)
+		if err := awaitAnnounce(ctx, node, hash, announce); err != nil {
+			t.Fatalf("%v", err)
 		}
 	}
 }
 
-// announceLandTimeout bounds how long the fixture waits for its own announce to become
-// visible, and announceLandPoll is how often it asks. Both are generous compared with a
-// loopback traversal, so a failure here means the announce genuinely did not land.
+// awaitAnnounce makes one hash findable, or reports why it could not.
+func awaitAnnounce(ctx context.Context, node *Node, hash string, announce func(string) error) error {
+	deadline := time.Now().Add(announceLandTimeout)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		peers, err := node.Peers(ctx, hash)
+		if err == nil && len(peers) > 0 {
+			return nil
+		}
+		if err != nil {
+			lastErr = err
+		}
+		time.Sleep(announceLandPoll)
+		if err := announce(hash); err != nil {
+			return fmt.Errorf("re-announce %s: %w", hash, err)
+		}
+	}
+	return fmt.Errorf("announce for %s never landed (%v): a lookup finds no peers", hash, lastErr)
+}
+
+// announceLandTimeout bounds how long the fixture waits for its announces to become
+// visible, and announceLandPoll is how often it asks and repeats the announce. Both are
+// generous compared with a loopback traversal, so a failure here means the swarm never
+// learned the hash.
 const (
 	announceLandTimeout = 20 * time.Second
-	announceLandPoll    = 100 * time.Millisecond
+	announceLandPoll    = 200 * time.Millisecond
 )
 
 func chunkHashes(result *publish.Result) []string {
