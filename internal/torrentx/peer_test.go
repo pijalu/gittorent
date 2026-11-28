@@ -148,3 +148,80 @@ func TestFetchSurvivesAVanishedPeer(t *testing.T) {
 		t.Fatalf("fetch with one dead peer and one live peer: %v", err)
 	}
 }
+
+// TestPeerServesWhileItDownloads pins the hybrid half of G10 item 4: a peer that
+// is still filling its own copy uploads the pieces it already verified, so a
+// clone does not have to wait for the downloader to finish before it contributes.
+func TestPeerServesWhileItDownloads(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	// Many pieces, so "still downloading" is a real interval and not one blob.
+	desc, seeder := stageAndSeed(t, ctx, root, artifact.PieceLength*24+17)
+
+	hybrid := openPeer(t, root, "hybrid")
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		_, _ = hybrid.Fetch(ctx, torrentx.FetchSpec{
+			Metainfo:   desc.Metainfo,
+			Peers:      seeder.Addrs(),
+			WantSHA256: desc.SHA256,
+			Timeout:    90 * time.Second,
+		})
+	}()
+	<-started
+
+	// Sample the hybrid while the second consumer runs: the claim is that it
+	// uploads *while* its own copy is incomplete, which is stricter than uploading
+	// after it finished.
+	var sawPartialUpload atomic.Bool
+	stopSampling := make(chan struct{})
+	sampled := make(chan struct{})
+	go func() {
+		defer close(sampled)
+		for {
+			select {
+			case <-stopSampling:
+				return
+			default:
+			}
+			partial := hybrid.Downloaded(desc.InfoHash) < desc.Size
+			if partial && hybrid.Uploaded(desc.InfoHash) > 0 {
+				sawPartialUpload.Store(true)
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+
+	// A second consumer starts against the hybrid immediately: it can only make
+	// progress on pieces the hybrid already verified.
+	early := openPeer(t, root, "early")
+	path, err := early.Fetch(ctx, torrentx.FetchSpec{
+		Metainfo:   desc.Metainfo,
+		Peers:      hybrid.Addrs(),
+		WantSHA256: desc.SHA256,
+		Timeout:    90 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("clone from a peer that is still downloading: %v", err)
+	}
+	if path == "" {
+		t.Fatal("no path returned")
+	}
+	if uploaded := hybrid.Uploaded(desc.InfoHash); uploaded == 0 {
+		t.Fatalf("hybrid peer uploaded nothing for %s", desc.InfoHash)
+	}
+	if downloaded := hybrid.Downloaded(desc.InfoHash); downloaded == 0 {
+		t.Fatalf("hybrid peer downloaded nothing for %s", desc.InfoHash)
+	}
+	if early.Downloaded(desc.InfoHash) == 0 {
+		t.Fatalf("early consumer received nothing from the hybrid peer")
+	}
+	close(stopSampling)
+	<-sampled
+	if !sawPartialUpload.Load() {
+		t.Fatalf("the hybrid peer only uploaded after it had everything: no serve-while-downloading observed")
+	}
+}
