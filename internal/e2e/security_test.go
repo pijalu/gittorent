@@ -31,7 +31,6 @@ import (
 type hostilePublication struct {
 	pointerPath string
 	metainfoAt  string
-	seeder      *torrentx.Seeder
 }
 
 // key loads the publisher's real signing key.

@@ -73,12 +73,15 @@ tools:
 
 vet:
 	$(GO) vet ./...
+	# e2e files are behind a build tag, so the plain pass never sees them.
+	$(GO) vet -tags e2e ./...
 
 lint: loc
 	@for tool in $(STATICCHECK) $(GOCCOGNIT) $(GOCYCLO); do \
 		test -x "$$tool" || { echo "$$tool missing or not executable — run 'make tools'"; exit 1; }; \
 	done
 	$(STATICCHECK) ./...
+	$(STATICCHECK) -tags e2e ./...
 	$(GOCCOGNIT) -over 15 $(wildcard internal cmd)
 	$(GOCYCLO) -over 12 $(wildcard internal cmd)
 
