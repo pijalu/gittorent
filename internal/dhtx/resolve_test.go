@@ -115,7 +115,40 @@ func (f *resolveFixture) announceAll(t *testing.T) {
 			stop()
 		}
 	})
+	// An announce is a traversal that runs on its own, so "announced" is not the
+	// same moment as "findable". Wait for the precondition this fixture exists to
+	// provide — the repository's torrents are discoverable — instead of racing the
+	// test that reads them.
+	waitForAnnounce(t, f.node, hashes)
 }
+
+// waitForAnnounce blocks until every hash is discoverable again, and names the
+// unreachable one if the swarm never learns it.
+func waitForAnnounce(t *testing.T, node *Node, hashes []string) {
+	t.Helper()
+	ctx := testContext(t)
+	deadline := time.Now().Add(announceLandTimeout)
+	for _, hash := range hashes {
+		for {
+			peers, err := node.Peers(ctx, hash)
+			if err == nil && len(peers) > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("announce for %s never landed (%v): a lookup finds no peers", hash, err)
+			}
+			time.Sleep(announceLandPoll)
+		}
+	}
+}
+
+// announceLandTimeout bounds how long the fixture waits for its own announce to become
+// visible, and announceLandPoll is how often it asks. Both are generous compared with a
+// loopback traversal, so a failure here means the announce genuinely did not land.
+const (
+	announceLandTimeout = 20 * time.Second
+	announceLandPoll    = 100 * time.Millisecond
+)
 
 func chunkHashes(result *publish.Result) []string {
 	hashes := make([]string, 0, len(result.Chunks))
