@@ -36,6 +36,19 @@ const hintTTL = 3 * time.Second
 
 // Close releases the torrent peer the resolver served from and the DHT node.
 func (r *Resolver) Close() error {
+	r.closePeer()
+	if r.Node == nil {
+		return nil
+	}
+	return r.Node.Close()
+}
+
+// closePeer releases only what the resolver opened itself: the torrent peer and the
+// announce set that keeps its pieces findable. The DHT node is handed in by the
+// caller, so it is the caller's to close; doing it here would let a resolver that
+// borrowed a node shut that node down under its owner. Closing twice is safe and
+// does nothing the second time.
+func (r *Resolver) closePeer() {
 	r.mu.Lock()
 	peer, announce := r.peer, r.announce
 	r.peer, r.announce = nil, nil
@@ -46,10 +59,6 @@ func (r *Resolver) Close() error {
 	if peer != nil {
 		_ = peer.Close()
 	}
-	if r.Node == nil {
-		return nil
-	}
-	return r.Node.Close()
 }
 
 // Announce advertises a torrent through the resolver's DHT node, which is what

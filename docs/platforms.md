@@ -63,6 +63,13 @@ These are real differences in what the platform can express, not bugs to be fixe
   with the reason instead of passing silently. Artifacts still reject symlinks at ingest.
 - **Signals.** `os.Interrupt` is what Windows delivers (Ctrl+C); `syscall.SIGTERM` is referenced for
   parity but never raised there, so shutdown on Windows is the interrupt path.
+- **A file that is still open cannot be deleted.** Unix unlinks an open file happily, so a peer that
+  was never closed goes unnoticed; Windows refuses with a sharing violation, which shows up as a
+  `TempDir RemoveAll cleanup` failure rather than as a leak. Every code path that opens a cache peer
+  therefore closes it before returning: `fetch.Result.Close` releases the peer a fetch leaves
+  serving, and `fetch.CloseSource` releases the peer and socket a discovery-backed resolver opened.
+  A long-running command (`got serve`, `got seed`) is the deliberate exception and holds its peer
+  for as long as it runs.
 - **Release archive is a `.zip`** containing `got.exe` and `git-remote-got.exe`. The `.exe`
   extension is required: git finds the remote helper through `PATHEXT`, so an extensionless
   `git-remote-got` would never be executed. Unix targets ship `.tar.gz` with the bare names.

@@ -254,6 +254,7 @@ func runResolve(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer fetch.CloseSource(source)
 	resolved, err := fetch.Resolve(context.Background(), source, *repository)
 	if err != nil {
 		return err

@@ -35,11 +35,13 @@ func cloneWithoutGit(pointerPath, magnetURI, repoID, location, target, cacheRoot
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer fetch.CloseSource(source)
 	fmt.Printf("Cloning into '%s'...\n", target)
 	result, err := fetch.Fetch(ctx, fetch.Options{CacheDir: cacheRoot, Source: source})
 	if err != nil {
 		return err
 	}
+	defer result.Close()
 	repo, err := gitlocal.Clone(result.MirrorDir, target, gitlocal.CloneOptions{})
 	if err != nil {
 		return err

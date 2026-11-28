@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -47,6 +48,19 @@ type Source interface {
 	Resolve(ctx context.Context) (pointer.Snapshot, error)
 	// MetainfoFor returns metainfo bytes for a signed artifact info-hash.
 	MetainfoFor(ctx context.Context, infoHash string) ([]byte, error)
+}
+
+// CloseSource releases whatever a resolver opened. Only a discovery-backed source
+// holds a socket and a torrent peer; a pointer file keeps nothing open, so it is
+// simply not a closer. Leaving that peer to process exit costs the cache lock for
+// as long as the process lives, which on Windows means a locked `.torrent.db`
+// inside the cache directory.
+func CloseSource(source Source) {
+	closer, ok := source.(io.Closer)
+	if !ok {
+		return
+	}
+	_ = closer.Close()
 }
 
 // Options configures one fetch run.
@@ -90,6 +104,18 @@ type Result struct {
 	// Fetch returns, so a caller that wants to stay useful holds it and closes it
 	// when it stops; nil when the run had nothing to transfer.
 	Serving *Serving
+}
+
+// Close stops the peer a fetch leaves serving. A caller that wants to stay useful
+// closes it when it stops being useful, but every caller closes it: the chunk
+// cache stays locked while the peer lives, and a locked cache directory cannot
+// even be removed on Windows.
+func (r *Result) Close() {
+	if r == nil || r.Serving == nil {
+		return
+	}
+	r.Serving.Close()
+	r.Serving = nil
 }
 
 // RepoDir returns the cache directory for a repository ID.

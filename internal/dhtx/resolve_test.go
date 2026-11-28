@@ -142,8 +142,13 @@ func torrentPort(t *testing.T, addrs []string) int {
 	return value
 }
 
-func (f *resolveFixture) resolver(warn func(string)) *Resolver {
-	return &Resolver{
+// resolver builds a resolver on the fixture's node and takes ownership of the
+// torrent peer it opens: the peer holds the cache's piece-completion database
+// open, so a test that forgets it leaves the cache directory locked (and on
+// Windows unable to be cleaned up at all).
+func (f *resolveFixture) resolver(t *testing.T, warn func(string)) *Resolver {
+	t.Helper()
+	resolver := &Resolver{
 		RepoID:  f.repoID,
 		RepoDir: RepoDir(f.cacheRoot, f.repoID),
 		DataDir: DataDir(f.cacheRoot, f.repoID),
@@ -151,13 +156,15 @@ func (f *resolveFixture) resolver(warn func(string)) *Resolver {
 		Timeout: discoveryTimeout,
 		Warn:    warn,
 	}
+	t.Cleanup(resolver.closePeer)
+	return resolver
 }
 
 // TestResolveThroughDHTThenFetch is the M7 acceptance test for name resolution:
 // a repository ID alone yields the signed snapshot and then a verified mirror.
 func TestResolveThroughDHTThenFetch(t *testing.T) {
 	fx := newResolveFixture(t)
-	resolver := fx.resolver(logLine(t))
+	resolver := fx.resolver(t, logLine(t))
 	resolved, err := resolver.Resolve(testContext(t))
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -182,6 +189,7 @@ func TestResolveThroughDHTThenFetch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetch through dht: %v", err)
 	}
+	t.Cleanup(got.Close)
 	if got.Repository != fx.repoID || got.Sequence != fx.result.Sequence {
 		t.Fatalf("fetch resolved %s sequence %d, want %s sequence %d",
 			got.Repository, got.Sequence, fx.repoID, fx.result.Sequence)
@@ -198,7 +206,7 @@ func TestResolveThroughDHTThenFetch(t *testing.T) {
 // replaces work this client already verified, and the cache keeps answering.
 func TestResolveRejectsRollbackAgainstVerifiedState(t *testing.T) {
 	fx := newResolveFixture(t)
-	resolver := fx.resolver(logLine(t))
+	resolver := fx.resolver(t, logLine(t))
 	if _, err := resolver.Resolve(testContext(t)); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -233,7 +241,7 @@ func TestResolveRejectsRollbackAgainstVerifiedState(t *testing.T) {
 // nothing to fall back to, so the rollback is fatal.
 func TestResolveWithoutCacheAndStaleItemFails(t *testing.T) {
 	fx := newResolveFixture(t)
-	resolver := fx.resolver(nil)
+	resolver := fx.resolver(t, nil)
 	if err := os.MkdirAll(resolver.RepoDir, 0o700); err != nil {
 		t.Fatalf("create repo dir: %v", err)
 	}
@@ -262,7 +270,7 @@ func TestResolveRejectsEquivocalItem(t *testing.T) {
 		t.Fatalf("put equivocal item: %v", err)
 	}
 	node := newNode(t, Config{Bootstrap: []string{fx.relay.Addr(), second.Addr()}})
-	resolver := fx.resolver(logLine(t))
+	resolver := fx.resolver(t, logLine(t))
 	resolver.Node = node
 	if _, err := resolver.Resolve(testContext(t)); !errors.Is(err, ErrEquivocation) {
 		t.Fatalf("Resolve = %v, want ErrEquivocation", err)
@@ -277,7 +285,7 @@ func TestResolverMetainfoForUsesAnnouncedPeers(t *testing.T) {
 		t.Fatal("publication has no chunks")
 	}
 	chunk := fx.result.Chunks[0]
-	miBytes, miErr := fx.resolver(nil).MetainfoFor(testContext(t), chunk.InfoHash)
+	miBytes, miErr := fx.resolver(t, nil).MetainfoFor(testContext(t), chunk.InfoHash)
 	if miErr != nil {
 		t.Fatalf("MetainfoFor: %v", miErr)
 	}
@@ -290,7 +298,7 @@ func TestResolverMetainfoForUsesAnnouncedPeers(t *testing.T) {
 // item is reachable but nobody serves the bytes, so the verified cache answers.
 func TestResolveFallsBackToCacheWithoutPeers(t *testing.T) {
 	fx := newResolveFixture(t)
-	if _, err := fx.resolver(nil).Resolve(testContext(t)); err != nil {
+	if _, err := fx.resolver(t, nil).Resolve(testContext(t)); err != nil {
 		t.Fatalf("warm the cache: %v", err)
 	}
 	// A second, empty swarm holds the item but no announcements for its bytes.
@@ -305,7 +313,7 @@ func TestResolveFallsBackToCacheWithoutPeers(t *testing.T) {
 		t.Fatalf("put item: %v", err)
 	}
 	var warned []string
-	resolver := fx.resolver(func(line string) { warned = append(warned, line) })
+	resolver := fx.resolver(t, func(line string) { warned = append(warned, line) })
 	resolver.Node = peerless
 	got, err := resolver.Resolve(testContext(t))
 	if err != nil {
@@ -326,11 +334,11 @@ func TestResolveFallsBackToCacheWithoutPeers(t *testing.T) {
 // expired or was withheld: the verified cache answers, labelled as cached.
 func TestResolveFallsBackToCacheWhenItemIsMissing(t *testing.T) {
 	fx := newResolveFixture(t)
-	if _, err := fx.resolver(nil).Resolve(testContext(t)); err != nil {
+	if _, err := fx.resolver(t, nil).Resolve(testContext(t)); err != nil {
 		t.Fatalf("warm the cache: %v", err)
 	}
 	empty := newNode(t, Config{})
-	resolver := fx.resolver(func(string) {})
+	resolver := fx.resolver(t, func(string) {})
 	resolver.Node = empty
 	got, err := resolver.Resolve(testContext(t))
 	if err != nil {
@@ -348,7 +356,7 @@ func TestResolveFallsBackToCacheWhenItemIsMissing(t *testing.T) {
 // downgraded to a cache hit (§9.5 invariant 3).
 func TestResolveDoesNotFallBackOnForgedItem(t *testing.T) {
 	fx := newResolveFixture(t)
-	if _, err := fx.resolver(nil).Resolve(testContext(t)); err != nil {
+	if _, err := fx.resolver(t, nil).Resolve(testContext(t)); err != nil {
 		t.Fatalf("warm the cache: %v", err)
 	}
 	key, err := publish.LoadKey(filepath.Join(fx.root, "source", ".git"))
@@ -364,7 +372,7 @@ func TestResolveDoesNotFallBackOnForgedItem(t *testing.T) {
 	var sig [64]byte
 	copy(sig[:], SignItem(newKey(t), fx.result.Sequence, value))
 	hostile := hostileNode(t, krpc.Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(fx.result.Sequence)})
-	resolver := fx.resolver(func(string) {})
+	resolver := fx.resolver(t, func(string) {})
 	resolver.Node = newNode(t, Config{Bootstrap: []string{hostile.Addr()}})
 	if _, err := resolver.Resolve(testContext(t)); !errors.Is(err, ErrUnsigned) {
 		t.Fatalf("Resolve with a forged item and a warm cache = %v, want ErrUnsigned", err)

@@ -98,6 +98,7 @@ func fetchAuthored(t *testing.T, root, pointerPath string) *fetch.Result {
 	if err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
+	t.Cleanup(result.Close)
 	return result
 }
 

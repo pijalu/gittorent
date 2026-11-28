@@ -124,7 +124,8 @@ func connect(ctx context.Context, url string, in *bufio.Reader, out *bufio.Write
 	if err != nil {
 		return err
 	}
-	defer result.Serving.Close()
+	defer result.Close()
+	defer fetch.CloseSource(source)
 	if err := writeFlush(out, "\n"); err != nil {
 		return err
 	}

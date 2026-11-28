@@ -68,11 +68,16 @@ func (f *fixture) fetch(t *testing.T) (*fetch.Result, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	return fetch.Fetch(ctx, fetch.Options{
+	result, err := fetch.Fetch(ctx, fetch.Options{
 		CacheDir: f.cacheRoot,
 		Source:   pointer.FileResolver{Path: f.pointerPath},
 		Timeout:  120 * time.Second,
 	})
+	if err != nil {
+		return nil, err
+	}
+	t.Cleanup(result.Close)
+	return result, nil
 }
 
 // TestFetchAppliesVerifiedMirror is the M5 acceptance test for the consumer

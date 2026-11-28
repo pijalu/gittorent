@@ -124,6 +124,13 @@ around a syscall — and the shared half stays in the untagged file. A test that
 facility lives in a `_unix_test.go` file or skips with `t.Skipf` naming the platform reason. Execution
 on Windows is gated by the `windows-latest` CI job, not by the unix gate, which can only compile it.
 
+**Close what you open.** A torrent peer keeps the cache's piece-completion database open, and
+Windows will not delete an open file, so a leaked peer surfaces as a sharing violation in an
+unrelated `t.TempDir` cleanup rather than as the leak it is. `fetch.Result.Close` releases the peer a
+fetch leaves serving and `fetch.CloseSource` releases a discovery-backed resolver's peer and socket;
+every caller that owns one closes it. Long-running commands (`got serve`, `got seed`) are the
+deliberate exception: they hold their peer for as long as they run.
+
 ## Dev tooling (pinned)
 
 The lint gate is only meaningful if it is the *same* gate locally and in CI, so the versions live
