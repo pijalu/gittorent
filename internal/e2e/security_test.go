@@ -84,7 +84,7 @@ func (h *harness) publishHostile(t *testing.T, label string, desc artifact.Descr
 	previous := h.result.Digest
 	snap.Previous = &previous
 	snap.Artifacts = []snapshot.Artifact{{
-		Kind:          snapshot.KindGitBundle,
+		Kind:          snapshot.KindGitPack,
 		Role:          snapshot.RoleBase,
 		InfoHash:      desc.InfoHash,
 		SHA256:        desc.SHA256,
@@ -184,7 +184,7 @@ func TestE2EEqualSequenceConflictRejected(t *testing.T) {
 	}
 
 	// A second, validly signed snapshot for the same sequence but different bytes.
-	desc := h.result.Descriptor
+	desc := h.result.Chunks[0]
 	conflict := h.publishHostile(t, "conflict", desc, h.result.Seeder.Addrs(), func(s *snapshot.Snapshot) {
 		s.Sequence = h.result.Sequence
 		s.PublishedAt = "2026-12-01T00:00:00Z"
@@ -224,7 +224,7 @@ func TestE2EForgedSnapshotRejected(t *testing.T) {
 		Sequence:       h.result.Sequence,
 		Snapshot:       forgedPath,
 		SnapshotSHA256: h.result.Digest,
-		Artifacts:      []pointer.ArtifactLink{{InfoHash: h.result.Descriptor.InfoHash, Torrent: h.result.Descriptor.Path + ".torrent"}},
+		Artifacts:      []pointer.ArtifactLink{{InfoHash: h.result.Chunks[0].InfoHash, Torrent: h.result.Chunks[0].Path + ".torrent"}},
 		Peers:          h.result.Seeder.Addrs(),
 	}
 	encoded, err := json.Marshal(doc)
@@ -248,10 +248,10 @@ func TestE2EForgedSnapshotRejected(t *testing.T) {
 func TestE2EPathTraversalMetainfoRejected(t *testing.T) {
 	h := newHarness(t)
 	h.publish()
-	content := []byte("not a bundle, just bytes\n")
-	desc, _ := h.stageSignedArtifact(t, content, "got-1.bundle")
+	content := []byte("not a pack, just bytes\n")
+	desc, _ := h.stageSignedArtifact(t, content, "chunk-escape.pack")
 	hostile := desc
-	hostile.Metainfo = metainfoWithName(t, desc.Metainfo, "../escaped.bundle")
+	hostile.Metainfo = metainfoWithName(t, desc.Metainfo, "../escaped.pack")
 	hostile.InfoHash = infoHashOf(t, hostile.Metainfo)
 
 	pub := h.publishHostile(t, "traversal", hostile, []string{"127.0.0.1:1"}, nil)
@@ -262,14 +262,14 @@ func TestE2EPathTraversalMetainfoRejected(t *testing.T) {
 	if !strings.Contains(out, "unsafe metainfo") {
 		t.Fatalf("failure does not mention unsafe metainfo:\n%s", out)
 	}
-	if _, err := os.Stat(filepath.Join(h.root, "escaped.bundle")); err == nil {
+	if _, err := os.Stat(filepath.Join(h.root, "escaped.pack")); err == nil {
 		t.Fatal("a traversal artifact escaped the cache directory")
 	}
 }
 
-// TestE2ECorruptArtifactRejected is the corrupt-pack case: the publisher signs a
-// snapshot whose artifact is not a Git bundle, so the transfer and digest are
-// fine but canonical git refuses the payload.
+// TestE2ECorruptArtifactRejected is the corrupt-chunk case: the publisher signs a
+// snapshot whose artifact is not a Git pack, so the transfer and digest are fine
+// but canonical `git index-pack` refuses the payload.
 func TestE2ECorruptArtifactRejected(t *testing.T) {
 	h := newHarness(t)
 	h.publish()
@@ -277,15 +277,15 @@ func TestE2ECorruptArtifactRejected(t *testing.T) {
 	for i := range garbage {
 		garbage[i] = byte((i * 37) % 253)
 	}
-	desc, seeder := h.stageSignedArtifact(t, garbage, "got-1.bundle")
+	desc, seeder := h.stageSignedArtifact(t, garbage, "chunk-garbage.pack")
 	pub := h.publishHostile(t, "corrupt", desc, seeder.Addrs(), nil)
 
 	out, err := h.git(h.root, "ls-remote", "got::"+pub.pointerPath)
 	if err == nil {
 		t.Fatalf("ls-remote accepted a corrupt artifact:\n%s", out)
 	}
-	if !strings.Contains(strings.ToLower(out), "bundle") {
-		t.Fatalf("failure does not mention the bundle check:\n%s", out)
+	if !strings.Contains(strings.ToLower(out), "chunk") {
+		t.Fatalf("failure does not mention the chunk that failed to index:\n%s", out)
 	}
 	repoDir := filepath.Join(h.cache, "repos", h.result.Repository)
 	if _, err := os.Stat(filepath.Join(repoDir, "mirror.git")); err == nil {

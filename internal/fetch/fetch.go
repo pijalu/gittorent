@@ -153,10 +153,11 @@ func apply(ctx context.Context, opts Options, dir string, snap *snapshot.Snapsho
 			return result, nil
 		}
 	}
-	if err := downloadArtifacts(ctx, opts, dir, snap, peers); err != nil {
+	chunks, err := downloadArtifacts(ctx, opts, snap, peers)
+	if err != nil {
 		return nil, err
 	}
-	if err := buildMirror(ctx, dir, snap, result.MirrorDir); err != nil {
+	if err := buildMirror(ctx, dir, snap, result.MirrorDir, chunks); err != nil {
 		return nil, err
 	}
 	if err := persistSnapshot(dir, snap, digest); err != nil {
@@ -243,67 +244,92 @@ func verifySnapshot(data []byte, wantRepository string) (*snapshot.Snapshot, err
 	return snap, nil
 }
 
-// downloadArtifacts fetches and verifies every artifact the snapshot names.
-func downloadArtifacts(ctx context.Context, opts Options, dir string, snap *snapshot.Snapshot, peers []string) error {
+// ChunkDir returns the content-addressed chunk cache shared by every repository in
+// one cache root. Chunk names are content addresses, so a chunk downloaded for one
+// repository is already the right bytes for any repository that names it: cloning
+// a fork after its upstream transfers only the chunks the fork added.
+func ChunkDir(cacheRoot string) string { return filepath.Join(cacheRoot, "chunks") }
+
+// downloadArtifacts fetches and verifies every artifact the snapshot names,
+// returning the local path of each one keyed by info-hash.
+func downloadArtifacts(ctx context.Context, opts Options, snap *snapshot.Snapshot, peers []string) (map[string]string, error) {
 	if len(peers) == 0 {
-		return fmt.Errorf("fetch: pointer advertises no peers")
+		return nil, fmt.Errorf("fetch: pointer advertises no peers")
 	}
+	paths := make(map[string]string, len(snap.Artifacts))
 	for _, want := range snap.Artifacts {
-		if err := downloadArtifact(ctx, opts, dir, want, peers); err != nil {
-			return err
+		path, err := downloadArtifact(ctx, opts, want, peers)
+		if err != nil {
+			return nil, err
 		}
+		paths[want.InfoHash] = path
 	}
-	return nil
+	return paths, nil
 }
 
-// downloadArtifact fetches one signed artifact after checking its metainfo
-// against the signed descriptor.
-func downloadArtifact(ctx context.Context, opts Options, dir string, want snapshot.Artifact, peers []string) error {
+// downloadArtifact fetches one signed chunk after checking its metainfo against
+// the signed descriptor, and skips the transfer when the shared cache already
+// holds those exact bytes.
+func downloadArtifact(ctx context.Context, opts Options, want snapshot.Artifact, peers []string) (string, error) {
 	if want.Role != snapshot.RoleBase {
-		return fmt.Errorf("%w: delta artifact %s is not supported by this build",
+		return "", fmt.Errorf("%w: delta artifact %s is not supported by this build",
 			snapshot.ErrUnsupported, want.InfoHash)
 	}
 	miBytes, err := opts.Source.MetainfoFor(ctx, want.InfoHash)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := checkArtifactMetainfo(miBytes, want); err != nil {
-		return err
+	info, err := checkArtifactMetainfo(miBytes, want)
+	if err != nil {
+		return "", err
 	}
-	dataDir := filepath.Join(dir, "artifacts", want.InfoHash)
+	dataDir := ChunkDir(opts.CacheDir)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return fmt.Errorf("create artifact directory: %w", err)
+		return "", fmt.Errorf("create chunk cache directory: %w", err)
 	}
-	_, err = torrentx.Download(ctx, torrentx.DownloadSpec{
+	cached := filepath.Join(dataDir, info.Name)
+	if matchesSigned(cached, want) {
+		return cached, nil
+	}
+	return torrentx.Download(ctx, torrentx.DownloadSpec{
 		DataDir:    dataDir,
 		Metainfo:   miBytes,
 		Peers:      peers,
 		WantSHA256: want.SHA256,
 	})
-	return err
+}
+
+// matchesSigned reports whether a cached file is exactly the signed artifact.
+func matchesSigned(path string, want snapshot.Artifact) bool {
+	digest, size, err := fsx.HashFile(path)
+	return err == nil && digest == want.SHA256 && size == want.Size
 }
 
 // checkArtifactMetainfo proves the unsigned metainfo describes the signed
 // artifact before any bytes are transferred.
-func checkArtifactMetainfo(miBytes []byte, want snapshot.Artifact) error {
+func checkArtifactMetainfo(miBytes []byte, want snapshot.Artifact) (artifact.Info, error) {
 	info, err := artifact.Parse(miBytes)
 	if err != nil {
-		return err
+		return artifact.Info{}, err
 	}
 	if info.InfoHash != want.InfoHash {
-		return fmt.Errorf("%w: metainfo info-hash %s does not match signed %s",
+		return artifact.Info{}, fmt.Errorf("%w: metainfo info-hash %s does not match signed %s",
 			artifact.ErrUnsafeMetainfo, info.InfoHash, want.InfoHash)
 	}
 	if info.Length != want.Size {
-		return fmt.Errorf("%w: metainfo length %d does not match signed size %d",
+		return artifact.Info{}, fmt.Errorf("%w: metainfo length %d does not match signed size %d",
 			artifact.ErrUnsafeMetainfo, info.Length, want.Size)
 	}
-	return nil
+	return info, nil
 }
 
 // buildMirror applies the signed snapshot to a freshly built bare mirror and
-// swaps it into place only after every check passes.
-func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirrorDir string) error {
+// swaps it into place only after every check passes. Each signed chunk is a
+// self-contained Git pack, so the mirror is built by handing every pack to
+// canonical `git index-pack` and letting Git decide what the objects mean.
+func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirrorDir string,
+	chunks map[string]string,
+) error {
 	runner, err := gitx.New(ctx)
 	if err != nil {
 		return err
@@ -315,22 +341,16 @@ func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirro
 	if err := runner.InitMirror(ctx, staging); err != nil {
 		return err
 	}
-	for _, want := range snap.Artifacts {
-		bundlePath, err := findDownloadedBundle(dir, want)
-		if err != nil {
-			return err
-		}
-		if err := runner.VerifyBundle(ctx, staging, bundlePath); err != nil {
-			return err
-		}
-		if err := runner.Unbundle(ctx, staging, bundlePath); err != nil {
-			return err
-		}
+	if err := indexChunks(ctx, runner, staging, snap, chunks); err != nil {
+		_ = os.RemoveAll(staging)
+		return err
 	}
 	if err := runner.ReconcileRefs(ctx, staging, snap.Head.Ref, snap.Refs); err != nil {
+		_ = os.RemoveAll(staging)
 		return err
 	}
 	if err := runner.Fsck(ctx, staging); err != nil {
+		_ = os.RemoveAll(staging)
 		return err
 	}
 	applied, err := runner.CurrentRefs(ctx, staging)
@@ -343,27 +363,25 @@ func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirro
 	return swapMirror(staging, mirrorDir)
 }
 
-// findDownloadedBundle locates the downloaded bundle for one artifact.
-func findDownloadedBundle(dir string, want snapshot.Artifact) (string, error) {
-	artifactDir := filepath.Join(dir, "artifacts", want.InfoHash)
-	entries, err := os.ReadDir(artifactDir)
-	if err != nil {
-		return "", fmt.Errorf("read artifact directory for %s: %w", want.InfoHash, err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
+// indexChunks installs every downloaded chunk into the staging mirror, checking
+// each file against the signed digest first: index-pack would happily accept a
+// well-formed pack that is not the one the snapshot signed.
+func indexChunks(ctx context.Context, runner *gitx.Runner, staging string, snap *snapshot.Snapshot,
+	chunks map[string]string,
+) error {
+	for _, want := range snap.Artifacts {
+		path := chunks[want.InfoHash]
+		if path == "" {
+			return fmt.Errorf("%w: chunk %s was not downloaded", torrentx.ErrArtifactMismatch, want.InfoHash)
 		}
-		path := filepath.Join(artifactDir, entry.Name())
-		digest, size, err := fsx.HashFile(path)
-		if err != nil {
-			continue
+		if !matchesSigned(path, want) {
+			return fmt.Errorf("%w: chunk %s does not match the signed digest", torrentx.ErrArtifactMismatch, want.InfoHash)
 		}
-		if digest == want.SHA256 && size == want.Size {
-			return path, nil
+		if err := runner.IndexPack(ctx, staging, path); err != nil {
+			return err
 		}
 	}
-	return "", fmt.Errorf("%w: no downloaded file matches signed artifact %s", torrentx.ErrArtifactMismatch, want.InfoHash)
+	return nil
 }
 
 // swapMirror replaces mirrorDir with staging, restoring the previous mirror if
