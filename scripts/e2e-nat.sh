@@ -50,10 +50,14 @@ mkdir -p "$WORK/linux" "$WORK/host"
 
 # --- build -------------------------------------------------------------------
 note "building got for the host (initialisation) and for linux/$GOARCH_TARGET (the container)"
+# CGO_ENABLED=0 is what makes the container binaries static. On a Linux host the default is 1,
+# which links glibc; alpine is musl, and the failure looks like a missing file rather than a
+# missing loader. The macOS default already cross-compiles statically, which is why this only
+# ever failed on CI.
 (cd "$REPO_PATH" && go build -o "$WORK/host/got" ./cmd/got \
-	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/got" ./cmd/got \
-	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/git-remote-got" ./cmd/git-remote-got \
-	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/testigd" ./internal/testigd/cmd/testigd) \
+	&& CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/got" ./cmd/got \
+	&& CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/git-remote-got" ./cmd/git-remote-got \
+	&& CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/testigd" ./internal/testigd/cmd/testigd) \
 	|| fail "build"
 
 # --- the repository to publish ----------------------------------------------

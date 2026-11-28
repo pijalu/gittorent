@@ -40,8 +40,8 @@ mkdir -p "$WORK/bin" "$WORK/pub" "$WORK/clone" "$WORK/torrent"
 note "building got and git-remote-got for the host and for linux/$GOARCH_TARGET"
 (cd "$REPO_PATH" && go build -o "$WORK/bin/got" ./cmd/got \
 	&& go build -o "$WORK/bin/git-remote-got" ./cmd/git-remote-got)
-(cd "$REPO_PATH" && GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/got" ./cmd/got \
-	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/git-remote-got" ./cmd/git-remote-got)
+(cd "$REPO_PATH" && CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/got" ./cmd/got \
+	&& CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/git-remote-got" ./cmd/git-remote-got)
 
 # --- publish -----------------------------------------------------------------
 note "publishing $REPO_PATH"
