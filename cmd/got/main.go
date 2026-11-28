@@ -242,43 +242,62 @@ func runClone(args []string) error {
 // absolute pointer path, a magnet URI that carries everything else, or a
 // repository ID that only the DHT can turn into bytes.
 func cloneLocation(pointerPath, magnetURI, repoID string, rest []string) (location, target string, err error) {
-	// A bare repository ID may also be positional: `got clone got1… DIR` is the
-	// shortest form of "clone this name".
-	if pointerPath == "" && magnetURI == "" && repoID == "" && len(rest) > 0 && strings.HasPrefix(rest[0], "got1") {
-		repoID, rest = rest[0], rest[1:]
-	}
-	target = ""
-	if len(rest) > 0 {
-		target = rest[0]
-	}
-	if target == "" {
+	repoID, rest = positionalRepoID(pointerPath, magnetURI, repoID, rest)
+	if len(rest) == 0 || rest[0] == "" {
 		return "", "", errors.New("clone requires a target directory")
 	}
+	target = rest[0]
+	location, err = oneLocator(pointerPath, magnetURI, repoID)
+	return location, target, err
+}
+
+// positionalRepoID accepts `got clone got1… DIR`: the name may be the first
+// argument instead of a flag.
+func positionalRepoID(pointerPath, magnetURI, repoID string, rest []string) (string, []string) {
+	if repoID != "" || pointerPath != "" || magnetURI != "" || len(rest) == 0 {
+		return repoID, rest
+	}
+	if !strings.HasPrefix(rest[0], "got1") {
+		return repoID, rest
+	}
+	return rest[0], rest[1:]
+}
+
+// oneLocator returns the single "got::" payload the flags name.
+func oneLocator(pointerPath, magnetURI, repoID string) (string, error) {
 	switch {
-	case repoID != "" && (pointerPath != "" || magnetURI != ""):
-		return "", "", errors.New("give either --id, --pointer or --magnet")
+	case countLocators(pointerPath, magnetURI, repoID) > 1:
+		return "", errors.New("give exactly one of --id, --pointer or --magnet")
 	case repoID != "":
 		if _, err := identity.ParseRepoID(repoID); err != nil {
-			return "", "", err
+			return "", err
 		}
-		return repoID, target, nil
-	case pointerPath != "" && magnetURI != "":
-		return "", "", errors.New("give either --pointer or --magnet, not both")
+		return repoID, nil
 	case magnetURI != "":
 		uri := bareMagnet(magnetURI)
 		if _, err := magnet.Parse(uri); err != nil {
-			return "", "", err
+			return "", err
 		}
-		return uri, target, nil
+		return uri, nil
 	case pointerPath != "":
 		abs, err := filepath.Abs(pointerPath)
 		if err != nil {
-			return "", "", fmt.Errorf("resolve pointer path: %w", err)
+			return "", fmt.Errorf("resolve pointer path: %w", err)
 		}
-		return abs, target, nil
+		return abs, nil
 	default:
-		return "", "", errors.New("--pointer, --magnet or --id is required")
+		return "", errors.New("--pointer, --magnet or --id is required")
 	}
+}
+
+func countLocators(pointerPath, magnetURI, repoID string) int {
+	count := 0
+	for _, value := range []string{pointerPath, magnetURI, repoID} {
+		if value != "" {
+			count++
+		}
+	}
+	return count
 }
 
 // bareMagnet accepts a magnet link with or without the "got::" remote prefix, so
