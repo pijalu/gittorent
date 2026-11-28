@@ -29,7 +29,7 @@ guess about intent; each finding states the command, the output, and the consequ
 | --- | --- | --- | --- | --- |
 | 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators had no update path | [#8](https://github.com/pijalu/gittorent/issues/8) | **fixed** |
 | 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | open |
-| 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | open |
+| 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | **fixed** |
 | 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | open |
 | 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | open |
 | 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | open |
@@ -83,6 +83,13 @@ The rollback guard needs *the highest sequence* to survive, not every snapshot: 
 older snapshots and the packs only they reference without weakening it.
 
 ## 3. Successful commands print library noise
+
+**Fixed.** `internal/logx` is now the one place that decides: libraries report at Error by
+default, and `GOT_DEBUG=1` hands them the process logger back. Every client and server config
+takes its logger from there (`torrentx.LoopbackConfig`, `torrentx.PublicConfig`, the DHT node,
+the UPnP probe). `TestE2ECloneIsQuietOnSuccess` clones a publication and fails if any library
+line appears on an exit-0 run; the switch itself is covered by
+`internal/logx.TestDebugSwitchRestoresLibraryLogging`.
 
 Seven `WRN … msg="error closing storage: setting piece completion batch: database not open"` lines,
 one per torrent, on a clone that exits 0. `internal/torrentx` quiets the logger only for UPnP
@@ -147,8 +154,7 @@ Worth stating so the list above is not mistaken for "nothing works":
 ## Order of work
 
 1. ~~[#8](https://github.com/pijalu/gittorent/issues/8) pointer follow~~ — done.
-2. [#13](https://github.com/pijalu/gittorent/issues/13) log hygiene — cheap, and it protects every other
-   signal the tool emits.
+2. ~~[#13](https://github.com/pijalu/gittorent/issues/13) log hygiene~~ — done.
 3. [#9](https://github.com/pijalu/gittorent/issues/9) cache pruning — the first thing that will
    actually run a user out of disk.
 4. [#10](https://github.com/pijalu/gittorent/issues/10) resource limits — required before anyone leaves

@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/anacrolix/torrent"
+
+	"github.com/pijalu/gittorent/internal/logx"
 )
 
 // DefaultTimeout bounds a single transfer when the caller does not
@@ -50,6 +52,9 @@ func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	cfg.DisableWebtorrent = true
 	cfg.DisableWebseeds = true
 	cfg.NoDefaultPortForwarding = true
+	// The library narrates piece bookkeeping and peer churn at warning level, even on runs
+	// that succeed; see internal/logx for why that is off unless asked for.
+	cfg.Slogger = logx.Slogger()
 	if listenAddr != "" {
 		cfg.SetListenAddr(listenAddr)
 	}
@@ -75,6 +80,7 @@ func PublicConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	cfg.DisableWebseeds = true
 	cfg.DisableWebtorrent = true
 	cfg.NoDefaultPortForwarding = false
+	cfg.Slogger = logx.Slogger()
 	if listenAddr != "" {
 		cfg.SetListenAddr(listenAddr)
 		if bindsAnIPv4Literal(listenAddr) {

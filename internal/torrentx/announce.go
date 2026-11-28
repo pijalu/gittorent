@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anacrolix/log"
 	"github.com/anacrolix/upnp"
+	"github.com/pijalu/gittorent/internal/logx"
 )
 
 // This file answers one question: what address should a publication advertise, so
@@ -103,7 +103,7 @@ const upnpDiscoverTimeout = 2 * time.Second
 // to answer, simply contributes nothing and the LAN address stands alone.
 func (p *Peer) externalAddr() string {
 	p.externalOnce.Do(func() {
-		quiet := log.Default.WithFilterLevel(log.Error)
+		quiet := logx.Logger()
 		for _, device := range upnp.Discover(0, upnpDiscoverTimeout, quiet) {
 			ip, err := device.GetExternalIPAddress()
 			if err != nil || ip == nil || ip.IsUnspecified() {

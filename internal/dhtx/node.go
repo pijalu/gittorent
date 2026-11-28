@@ -21,6 +21,7 @@ import (
 	"github.com/anacrolix/log"
 	"github.com/anacrolix/torrent/bencode"
 
+	"github.com/pijalu/gittorent/internal/logx"
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
@@ -120,7 +121,7 @@ func New(cfg Config) (*Node, error) {
 		// one of many nodes, and the operation reports its own outcome: keep the
 		// user's terminal for what this program decided, and let only real errors
 		// through.
-		Logger: log.Default.WithFilterLevel(log.Error),
+		Logger: logx.Logger(),
 	})
 	if err != nil {
 		_ = conn.Close()

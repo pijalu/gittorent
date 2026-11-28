@@ -15,6 +15,7 @@ import (
 	"github.com/anacrolix/log"
 
 	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/logx"
 )
 
 // This file is the publishing half of the node: signing and putting the mutable
@@ -38,7 +39,7 @@ const retryDelay = 100 * time.Millisecond
 // refresh that finds this sequence already stored, or one node out of many that went
 // away, is reported as a warning about that node — noise in a publisher's terminal,
 // and never the reason an operation succeeded or failed. Errors still print.
-func quietLogger() log.Logger { return log.Default.WithFilterLevel(log.Error) }
+func quietLogger() log.Logger { return logx.Logger() }
 
 // Put publishes it at the repository's rendezvous target. Republication is
 // idempotent: the same sequence with the same value is accepted, a lower sequence
