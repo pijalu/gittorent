@@ -14,9 +14,8 @@ import (
 	"github.com/pijalu/gittorent/internal/gitlocal"
 )
 
-// localUsage documents the local Git commands. They are thin: the work happens
-// in internal/gitlocal, and the real CLI surface with its output formats lands in
-// G13 — this is what makes the backend reachable and testable from the outside.
+// localUsage documents the local Git commands. They are thin: the work happens in
+// internal/gitlocal, and `got help COMMAND` carries the detail.
 const localUsage = `  got add      [--repo PATH] [--] PATH...         stage changes (all of them by default)
   got status   [--repo PATH]                      report what differs from HEAD
   got commit   -m MESSAGE [--repo PATH] [-a]      record the staged tree
@@ -76,8 +75,13 @@ func openLocal(path string) (*gitlocal.Repo, error) {
 }
 
 func runAdd(args []string) error {
-	fs := flag.NewFlagSet("add", flag.ContinueOnError)
+	fs := newFlagSet("add")
 	var repoPath string
+	// -A and --all are accepted because `git add -A` is the form muscle memory
+	// reaches for; staging everything is already the default, so they are spellings
+	// of the same thing rather than a mode.
+	all := fs.Bool("A", false, "stage every change (the default; same as --all)")
+	fs.BoolVar(all, "all", false, "stage every change (the default; same as -A)")
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err
 	}
@@ -89,7 +93,7 @@ func runAdd(args []string) error {
 }
 
 func runStatus(args []string) error {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	fs := newFlagSet("status")
 	var repoPath string
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err
@@ -113,7 +117,7 @@ func runStatus(args []string) error {
 }
 
 func runCommit(args []string) error {
-	fs := flag.NewFlagSet("commit", flag.ContinueOnError)
+	fs := newFlagSet("commit")
 	var repoPath string
 	message := fs.String("m", "", "commit message")
 	all := fs.Bool("a", false, "stage tracked changes first")
@@ -140,7 +144,7 @@ func runCommit(args []string) error {
 }
 
 func runLog(args []string) error {
-	fs := flag.NewFlagSet("log", flag.ContinueOnError)
+	fs := newFlagSet("log")
 	var repoPath string
 	limit := fs.Int("n", 10, "number of commits to print")
 	oneline := fs.Bool("oneline", false, "print one line per commit")
@@ -175,7 +179,7 @@ func printCommits(w io.Writer, commits []gitlocal.Commit, oneline bool) {
 }
 
 func runDiff(args []string) error {
-	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
+	fs := newFlagSet("diff")
 	var repoPath string
 	staged := fs.Bool("cached", false, "diff the index against HEAD, like git diff --cached")
 	fs.BoolVar(staged, "staged", false, "same as --cached")
@@ -213,7 +217,7 @@ func localPatch(repo *gitlocal.Repo, staged bool, revs []string) (string, error)
 }
 
 func runShow(args []string) error {
-	fs := flag.NewFlagSet("show", flag.ContinueOnError)
+	fs := newFlagSet("show")
 	var repoPath string
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err
@@ -231,7 +235,7 @@ func runShow(args []string) error {
 }
 
 func runMerge(args []string) error {
-	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
+	fs := newFlagSet("merge")
 	var repoPath string
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err
@@ -252,7 +256,7 @@ func runMerge(args []string) error {
 }
 
 func runBranch(args []string) error {
-	fs := flag.NewFlagSet("branch", flag.ContinueOnError)
+	fs := newFlagSet("branch")
 	var repoPath string
 	remove := fs.Bool("d", false, "delete the named branch")
 	if err := localFlags(fs, args, &repoPath); err != nil {
@@ -285,7 +289,7 @@ func runBranch(args []string) error {
 }
 
 func runCheckout(args []string) error {
-	fs := flag.NewFlagSet("checkout", flag.ContinueOnError)
+	fs := newFlagSet("checkout")
 	var repoPath string
 	create := fs.Bool("b", false, "create the branch first")
 	fs.BoolVar(create, "c", false, "same as -b, the spelling `git switch` uses")
@@ -332,7 +336,7 @@ func branchExists(repo *gitlocal.Repo, name string) bool {
 }
 
 func runTag(args []string) error {
-	fs := flag.NewFlagSet("tag", flag.ContinueOnError)
+	fs := newFlagSet("tag")
 	var repoPath string
 	message := fs.String("m", "", "annotate the tag with this message")
 	remove := fs.Bool("d", false, "delete the named tag")
@@ -366,7 +370,7 @@ func runTag(args []string) error {
 }
 
 func runRemote(args []string) error {
-	fs := flag.NewFlagSet("remote", flag.ContinueOnError)
+	fs := newFlagSet("remote")
 	var repoPath string
 	if err := localFlags(fs, args, &repoPath); err != nil {
 		return err

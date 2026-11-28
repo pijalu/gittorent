@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -36,7 +35,7 @@ type uploads interface {
 // and the snapshot documents it resolved, announced to the DHT (plan.md §9.6).
 // It is what turns "I cloned it" into "I can serve it".
 func runSeedCache(args []string) error {
-	fs := flag.NewFlagSet("seed", flag.ContinueOnError)
+	fs := newFlagSet("seed")
 	cache := fs.String("cache", "", "cache root to serve (default GOT_CACHE or the XDG cache)")
 	listen := fs.String("listen", "127.0.0.1:0", "torrent listen address")
 	var flags dhtFlags
@@ -60,7 +59,7 @@ func runSeedCache(args []string) error {
 	server, err := seed.Serve(ctx, seed.Options{
 		CacheRoot:  cacheRoot,
 		ListenAddr: *listen,
-		Announce:   announceTarget(node, flags.announce),
+		Announce:   announceTarget(node, flags.announcing()),
 		Warn:       warn,
 	})
 	if err != nil {

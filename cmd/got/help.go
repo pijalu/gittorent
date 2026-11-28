@@ -1,0 +1,438 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+// helpEntry is one command's help topic: `got help COMMAND` and `got COMMAND
+// --help` print the same thing. The synopsis is spelled out rather than derived
+// from the FlagSet because the flag package can only print names and defaults,
+// and a user reading `got help clone` needs to see which combinations are legal
+// (exactly one locator, the optional directory, the positional repository ID).
+type helpEntry struct {
+	summary string   // one line, the title of the topic
+	usage   []string // synopsis lines, without the leading "got "
+	notes   []string // paragraphs printed under the synopsis
+	flags   []string // flag reference lines, one per flag
+}
+
+// helpTopics is the single place a command is documented. Every command run
+// dispatches must have an entry: TestEveryCommandHasAHelpTopic fails otherwise,
+// which is what keeps the binary's help from rotting.
+var helpTopics = map[string]helpEntry{
+	"init": {
+		summary: "create a repository here if needed, and the signing key it publishes with",
+		usage: []string{
+			`got init [--repo PATH] [--branch NAME] [--bare] [--user "Name <email>"]`,
+		},
+		notes: []string{
+			"Creates the repository at PATH when there is none, sets its default branch, records",
+			"the --user identity in the repository config (so later `got commit` is attributable",
+			"without any environment variable), and mints the Ed25519 repository key that",
+			"`got publish` signs snapshots with.",
+			"",
+			"It is idempotent and additive: on an existing repository it records the --user identity",
+			"when one is given, sets nothing else, and reuses the key already there — which is how a",
+			"`git init`-ed project becomes publishable.",
+			"",
+			"Prints the repository ID and the key path. The key never leaves the machine.",
+		},
+		flags: []string{
+			`--repo PATH          repository to initialise (default ".")`,
+			`--branch NAME        default branch when a repository is created here (default "main")`,
+			`--bare               create a bare repository (no worktree)`,
+			`--user "Name <email>"  identity to record in the repository`,
+		},
+	},
+	"publish": {
+		summary: "publish a snapshot of the repository and seed it",
+		usage: []string{
+			"got publish [--repo PATH] [--pointer PATH] [--listen ADDR]",
+			"            [--bootstrap NODES] [--peer ADDRS] [--no-announce] [--offline]",
+		},
+		notes: []string{
+			"Packs the reachable history, signs a manifest with the repository key, splits it into",
+			"content-addressed chunks, seeds them over BitTorrent, and writes a pointer (or prints a",
+			"magnet link) that a cloner can verify. Every publication bumps the sequence; a cloner",
+			"refuses a sequence that goes backwards.",
+			"",
+			"It then seeds until interrupted. `got serve` resumes the last publication without",
+			"publishing a new one.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository to publish (default ".")`,
+			`--pointer PATH       pointer file location (default <git-dir>/got/pointer.json)`,
+			`--listen ADDR        torrent listen address (default "127.0.0.1:0")`,
+			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
+			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
+			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
+			`--offline            forbid network discovery; use only hints and the cache`,
+		},
+	},
+	"serve": {
+		summary: "re-seed the last publication without publishing a new snapshot",
+		usage: []string{
+			"got serve [--repo PATH] [--pointer PATH] [--listen ADDR]",
+			"          [--bootstrap NODES] [--peer ADDRS] [--no-announce] [--offline]",
+		},
+		notes: []string{
+			"Reads the pointer `got publish` left behind, verifies it still matches the local",
+			"chunks, and seeds it again. Nothing is re-packed and the sequence does not move, so a",
+			"cloner sees the same snapshot it saw before.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository to serve (default ".")`,
+			`--pointer PATH       pointer file to re-seed (default <git-dir>/got/pointer.json)`,
+			`--listen ADDR        torrent listen address (default "127.0.0.1:0")`,
+			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
+			`--peer ADDRS         comma-separated peer addresses to dial directly`,
+			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
+			`--offline            forbid network discovery; use only hints and the cache`,
+		},
+	},
+	"seed": {
+		summary: "serve and announce everything the cache holds (be a peer)",
+		usage: []string{
+			"got seed [--cache DIR] [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]",
+		},
+		notes: []string{
+			"Serves the chunks and snapshot documents already downloaded into the got cache, so a",
+			"clone you made keeps working for the next cloner. No repository is needed.",
+		},
+		flags: []string{
+			`--cache DIR          cache root to serve (default GOT_CACHE or the XDG cache)`,
+			`--listen ADDR        torrent listen address (default "127.0.0.1:0")`,
+			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
+			`--peer ADDRS         comma-separated peer addresses to dial directly`,
+			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
+			`--offline            forbid network discovery; use only hints and the cache`,
+		},
+	},
+	"resolve": {
+		summary: "verify a pointer, magnet link or repository name and print the snapshot",
+		usage: []string{
+			"got resolve --pointer PATH [--id REPOSITORY] [--peer ADDRS]",
+			"got resolve --magnet URI [--id REPOSITORY]",
+			"got resolve --id got1… [--timeout 2m]",
+		},
+		notes: []string{
+			"Resolves the way `got clone` would and stops at the verified snapshot: repository ID,",
+			"sequence, digest, head, every ref and every artifact, then prints what it took from the",
+			"cache. It is the read-only way to check a publication is reachable and intact.",
+			"",
+			"Give exactly one locator. --id resolves through the DHT, the other two need no network.",
+		},
+		flags: []string{
+			`--pointer PATH       pointer file to resolve`,
+			`--magnet URI         magnet link to resolve`,
+			`--id got1…           expected repository ID, or the only locator (DHT)`,
+			`--timeout DURATION   bound on a magnet resolution (default 2m)`,
+			`--bootstrap NODES    comma-separated DHT nodes to start from`,
+			`--peer ADDRS         comma-separated peer addresses to dial directly`,
+			`--offline            forbid network discovery; use only hints and the cache`,
+		},
+	},
+	"clone": {
+		summary: "clone a published repository through the got remote helper",
+		usage: []string{
+			"got clone --pointer PATH [--] DIRECTORY",
+			"got clone --magnet URI [--] DIRECTORY",
+			"got clone --id got1… DIRECTORY",
+			"got clone got1… DIRECTORY",
+		},
+		notes: []string{
+			"Runs `git clone` with the got remote helper in front of it, so what lands on disk is an",
+			"ordinary Git clone: a verified bare mirror in the cache serves as the source, and the",
+			"worktree is checked out with canonical git. Re-running it on an existing clone fetches",
+			"the next snapshot instead of failing.",
+			"",
+			"Give exactly one locator, and a target directory. --id resolves through the DHT; the other",
+			"two need no network.",
+		},
+		flags: []string{
+			`--pointer PATH       pointer file to clone from`,
+			`--magnet URI         magnet link to clone from`,
+			`--id got1…           repository ID to resolve through the DHT`,
+			`--bootstrap NODES    comma-separated DHT nodes to start from`,
+			`--peer ADDRS         comma-separated peer addresses to dial directly`,
+			`--offline            forbid network discovery; use only hints and the cache`,
+		},
+	},
+	"add": {
+		summary: "stage changes (all of them by default)",
+		usage: []string{
+			"got add [--repo PATH] [--] PATH...",
+		},
+		notes: []string{
+			"With no path, everything that differs from HEAD is staged, deletions included. Paths are",
+			"repository relative, or relative to the current directory when run from a subdirectory.",
+			"-A and --all say the same thing, for the benefit of `git add -A` muscle memory.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+			`-A, --all            stage every change, which is already the default`,
+		},
+	},
+	"status": {
+		summary: "report what differs from HEAD",
+		usage: []string{
+			"got status [--repo PATH]",
+		},
+		notes: []string{
+			"One line per path, in git's two-column form: the index state, the worktree state, and a",
+			"short reason. A clean tree says so instead of printing nothing, because silence reads",
+			"like a failure.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+		},
+	},
+	"commit": {
+		summary: "record the staged tree",
+		usage: []string{
+			`got commit -m MESSAGE [--repo PATH] [-a] [--amend] [--allow-empty] [--author "Name <email>"]`,
+		},
+		notes: []string{
+			"Writes the index as a commit and prints its hash. The author comes from --author, then",
+			"the repository config written by `got init --user`, then the environment; the commit",
+			"fails rather than inventing an identity.",
+			"",
+			"-a stages tracked changes first, --amend replaces HEAD instead of adding a commit.",
+		},
+		flags: []string{
+			`-m MESSAGE           commit message`,
+			`--repo PATH          path inside the repository (default ".")`,
+			`-a                   stage tracked changes first`,
+			`--amend              replace the commit HEAD points at`,
+			`--allow-empty        record a commit that changes nothing`,
+			`--author "Name <email>"  identity to attribute the commit to`,
+		},
+	},
+	"log": {
+		summary: "print history, newest first",
+		usage: []string{
+			"got log [--repo PATH] [-n N] [--oneline]",
+		},
+		notes: []string{
+			"Prints the commits reachable from HEAD. --oneline is the abbreviated hash and subject,",
+			"the shape a script or a branch listing wants.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+			`-n N                 number of commits to print (default 10)`,
+			`--oneline            one line per commit`,
+		},
+	},
+	"diff": {
+		summary: "unified diff of the worktree, the index, or two revisions",
+		usage: []string{
+			"got diff [--repo PATH] [--cached] [FROM TO]",
+		},
+		notes: []string{
+			"No revision diffs the worktree against the index; --cached diffs the index against HEAD;",
+			"one revision diffs it against the worktree, two compare history. Output is a unified",
+			"patch canonical git applies.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+			`--cached             diff the index against HEAD, like git diff --cached`,
+			`--staged             same as --cached, the spelling a newer git user expects`,
+		},
+	},
+	"show": {
+		summary: "print one commit and its patch",
+		usage: []string{
+			"got show [--repo PATH] [REV]",
+		},
+		notes: []string{
+			"Prints the commit header, the message and the patch against its parent. REV defaults",
+			"to HEAD and accepts anything git resolves: a hash, a branch, a tag, HEAD~1.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+		},
+	},
+	"branch": {
+		summary: "list, create or delete a branch",
+		usage: []string{
+			"got branch [--repo PATH] [-d] [NAME]",
+		},
+		notes: []string{
+			"No NAME lists branches, with the current one marked by * and its commit abbreviated.",
+			"NAME creates it at HEAD, -d deletes it.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+			`-d                   delete the named branch`,
+		},
+	},
+	"checkout": {
+		summary: "switch the worktree and HEAD",
+		usage: []string{
+			"got checkout [--repo PATH] [-b|-c] [-f] NAME",
+		},
+		notes: []string{
+			"A name that is a branch switches to it; -b (or -c) creates it first; any other name is",
+			"resolved as a revision and detaches HEAD. Local changes are refused unless -f, which",
+			"discards them.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+			`-b, -c               create the branch first`,
+			`-f                   discard local changes`,
+		},
+	},
+	"switch": {
+		summary: "switch the worktree and HEAD, spelled the newer git way",
+		usage: []string{
+			"got switch [--repo PATH] [-c] [-f] NAME",
+		},
+		notes: []string{
+			"The same operation as `got checkout`, under the name `git switch` introduced. -c creates",
+			"the branch.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+			`-c                   create the branch first`,
+			`-f                   discard local changes`,
+		},
+	},
+	"tag": {
+		summary: "list, create or delete a tag",
+		usage: []string{
+			"got tag [--repo PATH] [-m MESSAGE] [-d] [NAME]",
+		},
+		notes: []string{
+			"No NAME lists tags; an annotated tag prints its subject and a lightweight one its name.",
+			"NAME tags HEAD, annotated when -m is given — the form `got publish` records in the",
+			"snapshot manifest.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+			`-m MESSAGE           annotate the tag with this message`,
+			`-d                   delete the named tag`,
+		},
+	},
+	"merge": {
+		summary: "fast-forward the current branch onto a ref",
+		usage: []string{
+			"got merge [--repo PATH] REF",
+		},
+		notes: []string{
+			"Fast-forward only: a diverged branch is refused with the reason, because merge commits",
+			"are out of scope (docs/plan.md §6).",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+		},
+	},
+	"remote": {
+		summary: "list, add or remove a remote",
+		usage: []string{
+			"got remote [--repo PATH]",
+			"got remote [--repo PATH] add NAME URL",
+			"got remote [--repo PATH] remove NAME",
+		},
+		notes: []string{
+			"Prints NAME and URL tab separated. The URLs are ordinary git remotes, so a repository",
+			"`got` publishes can still have an https origin.",
+		},
+		flags: []string{
+			`--repo PATH          path inside the repository (default ".")`,
+		},
+	},
+	"version": {
+		summary: "print the build version",
+		usage: []string{
+			"got version",
+		},
+		notes: []string{
+			"A tagged build reports the tag; a working copy reports the nearest tag plus a dirty",
+			"marker, so a bug report can name the code it came from.",
+		},
+	},
+	"help": {
+		summary: "this text, or one command's help",
+		usage: []string{
+			"got help [COMMAND]",
+			"got COMMAND --help",
+		},
+		notes: []string{
+			"With no argument, the list of commands. With a command name, that command's synopsis,",
+			"notes and flags — the same text `got COMMAND --help` prints.",
+		},
+	},
+}
+
+// errUnknownTopic is returned for `got help NOSUCH`.
+func errUnknownTopic(topic string) error {
+	return fmt.Errorf("no help topic for %q; run `got help` for the command list", topic)
+}
+
+// runHelp implements `got help [COMMAND]`.
+func runHelp(args []string) error {
+	if len(args) == 0 {
+		fmt.Fprint(os.Stdout, usage)
+		return nil
+	}
+	if len(args) > 1 {
+		return fmt.Errorf("help takes at most one command name, got %d", len(args))
+	}
+	if err := printCommandHelp(os.Stdout, args[0]); err != nil {
+		return err
+	}
+	return nil
+}
+
+// printCommandHelp writes one command's help topic.
+func printCommandHelp(w io.Writer, command string) error {
+	entry, ok := helpTopics[command]
+	if !ok {
+		return errUnknownTopic(command)
+	}
+	fmt.Fprintf(w, "got %s — %s\n\nUsage:\n", command, entry.summary)
+	for _, line := range entry.usage {
+		fmt.Fprintf(w, "  %s\n", line)
+	}
+	fmt.Fprintln(w)
+	for _, paragraph := range entry.notes {
+		if paragraph == "" {
+			fmt.Fprintln(w)
+			continue
+		}
+		fmt.Fprintf(w, "%s\n", paragraph)
+	}
+	if len(entry.flags) > 0 {
+		fmt.Fprint(w, "\nFlags:\n")
+		for _, flag := range entry.flags {
+			fmt.Fprintf(w, "  %s\n", flag)
+		}
+	}
+	return nil
+}
+
+// wantsHelp reports whether the arguments ask for help rather than for work.
+// Everything before a "--" counts: `got commit -m --help` is a mistake worth
+// answering with help, and `got diff -- --help` is a path.
+func wantsHelp(args []string) bool {
+	for _, arg := range args {
+		switch arg {
+		case "--":
+			return false
+		case "-h", "--help":
+			return true
+		}
+	}
+	return false
+}
+
+// errorfNoSuchCommand is the shared failure for an unknown command, with a hint
+// that costs one line and saves a user a guess.
+func errorfNoSuchCommand(command string) error {
+	return fmt.Errorf("unknown command %q; run `got help` for the command list", command)
+}

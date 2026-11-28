@@ -158,6 +158,36 @@ of scope (plan.md §6). A repository `got` cannot serve is refused by name: SHA-
 shallow history, and alternates. Run from a subdirectory, every command applies to the repository
 that contains it, as canonical git does.
 
+### Asking the binary
+
+Each command documents itself, so the manual is never a version behind the code:
+
+```sh
+$ got help                    # the command list
+$ got help commit             # synopsis, the notes that matter, and every flag
+$ got commit --help           # the same text — `-h` works too
+$ got help nosuch             # got: no help topic for "nosuch"; run `got help` for the list
+```
+
+Exit codes are the conventional ones: `0` when the command did what it was asked, `1` when it did
+not, with one line on stderr prefixed `got: ` saying why — a diverged `merge`, a missing
+repository, a flag it does not know. Nothing prints a usage dump you did not ask for; `got help`
+and `got COMMAND --help` are the only paths to it.
+
+A whole workflow, `got` alone, from empty directory to a clone on another machine:
+
+```sh
+mkdir demo && cd demo
+got init --user "You <you@example.com>"     # repository, default branch, signing key
+got add . && got commit -m "first commit"
+got branch topic && got checkout topic && got commit -m "work on topic"
+got checkout main && got merge topic       # fast-forward
+got tag -m "release one" v1
+got log --oneline && got diff HEAD~1 HEAD
+got publish --pointer /tmp/demo.json       # seeds until ctrl-c
+got clone --pointer /tmp/demo.json /tmp/demo-copy   # in another shell
+```
+
 ## Publish (short version)
 
 The complete publisher guide — key handling, what lands in `.git/got`, re-seeding, the

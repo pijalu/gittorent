@@ -28,7 +28,8 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
   `add`, `status`, `commit` (with `--amend`), `log`, `diff` (worktree, `--cached`, revisions),
   `show`, branch/`checkout`/`switch`, `merge` (fast-forward only), tag, remote, and `clone` of a
   local path — is reachable as `got init/add/status/commit/log/diff/show/branch/checkout/switch/
-  tag/merge/remote` (`cmd/got/local.go`); the real CLI surface is G13, and a round-trip `git clone`
+  tag/merge/remote` (`cmd/got/local.go`), each with its own help topic (`cmd/got/help.go`), and a
+  round-trip `git clone`
   of a backend-built repository plus a published-and-cloned go-git-authored one
   (`internal/gitlocal/roundtrip_test.go`, `internal/fetch/gogit_author_test.go`) are part of the gate.
 - **Never publish a live `.git` directory.** Only content-addressed chunk packs built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
@@ -49,9 +50,9 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 ## Layout
 
 ```
-cmd/got/                CLI (init, publish/serve/seed, clone, resolve, and the local Git
-                        vocabulary from G12: add/status/commit/log/diff/show/branch/checkout/
-                        switch/tag/merge/remote)
+cmd/got/                CLI: init, publish/serve/seed, clone, resolve, version, help, and the local
+                        Git vocabulary: add/status/commit/log/diff/show/branch/checkout/switch/
+                        tag/merge/remote — every command with its own help topic
 cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
 internal/gitx/          canonical git exec wrappers (rev-parse, refs, pack-objects, index-pack,
                         fsck, upload-pack) — the bytes got publishes and verifies

@@ -55,6 +55,17 @@ Usage:
 
 Local Git commands (in-process through go-git, no git binary needed):
 ` + localUsage + `
+Help:
+  got help                this text
+  got help COMMAND        what one command does, its flags and its arguments
+  got COMMAND --help      the same, without the help subcommand
+
+A normal Git workflow needs nothing but this binary:
+  got init --user "You <you@example.com>"
+  got add . && got commit -m "first commit"
+  got branch topic && got checkout topic && got log --oneline && got diff
+  got tag -m "release" v1 && got publish --pointer /tmp/pointer.json
+  got clone --pointer /tmp/pointer.json ./copy        # or --magnet URI, or --id got1…
 `
 
 func main() {
@@ -70,6 +81,26 @@ func run(args []string) error {
 		return errors.New("no command given")
 	}
 	command, rest := args[0], args[1:]
+	// `got COMMAND --help` and `got COMMAND -h` answer with that command's topic
+	// instead of letting the flag package print a bare list of flag defaults.
+	if wantsHelp(rest) {
+		return printCommandHelp(os.Stdout, command)
+	}
+	return dispatch(command, rest)
+}
+
+// newFlagSet is the flag set every got command parses with. ContinueOnError
+// keeps the error in our hands, and the output is silenced so a single failure
+// prints one message: the flag package's own "Usage of add:" dump is a second,
+// louder error that says less. `got help COMMAND` is where the flags live.
+func newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// dispatch routes one command name to its implementation.
+func dispatch(command string, rest []string) error {
 	switch command {
 	case "init":
 		return runInit(rest)
@@ -88,11 +119,10 @@ func run(args []string) error {
 	case "version", "--version":
 		return runVersion(os.Stdout)
 	case "help", "-h", "--help":
-		fmt.Fprint(os.Stdout, usage)
-		return nil
+		return runHelp(rest)
 	default:
 		fmt.Fprint(os.Stderr, usage)
-		return fmt.Errorf("unknown command %q", command)
+		return errorfNoSuchCommand(command)
 	}
 }
 
@@ -123,7 +153,7 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 }
 
 func runInit(args []string) error {
-	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	fs := newFlagSet("init")
 	repo := fs.String("repo", ".", "path to initialise")
 	branch := fs.String("branch", "main", "default branch when a repository is created here")
 	bare := fs.Bool("bare", false, "create a bare repository (no worktree)")
@@ -176,7 +206,7 @@ func initPublisherKey(repoPath string) error {
 }
 
 func runSeedCommand(args []string, run func(context.Context, publish.Options) (*publish.Result, error)) error {
-	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
+	fs := newFlagSet("publish")
 	flags, err := parseSeedFlags(fs, args)
 	if err != nil {
 		return err
@@ -209,7 +239,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 }
 
 func runResolve(args []string) error {
-	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
+	fs := newFlagSet("resolve")
 	pointerPath := fs.String("pointer", "", "pointer file to resolve")
 	magnetURI := fs.String("magnet", "", "magnet link to resolve")
 	repository := fs.String("id", "", "expected repository id")
@@ -240,7 +270,7 @@ func runResolve(args []string) error {
 }
 
 func runClone(args []string) error {
-	fs := flag.NewFlagSet("clone", flag.ContinueOnError)
+	fs := newFlagSet("clone")
 	pointerPath := fs.String("pointer", "", "pointer file to clone from")
 	magnetURI := fs.String("magnet", "", "magnet link to clone from")
 	repoID := fs.String("id", "", "repository id to resolve through the DHT")

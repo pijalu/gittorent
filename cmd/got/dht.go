@@ -31,10 +31,11 @@ const (
 
 // dhtFlags are the discovery settings every command shares.
 type dhtFlags struct {
-	bootstrap string
-	peers     string
-	offline   bool
-	announce  bool
+	bootstrap  string
+	peers      string
+	offline    bool
+	announce   bool
+	noAnnounce bool
 }
 
 // register adds the flags. `announce` is only meaningful where torrents are
@@ -45,8 +46,16 @@ func (f *dhtFlags) register(fs *flag.FlagSet, withAnnounce bool) {
 	fs.BoolVar(&f.offline, "offline", false, "forbid network discovery; use only hints and the cache")
 	if withAnnounce {
 		fs.BoolVar(&f.announce, "announce", true, "announce the seeded torrents to the DHT")
+		// The usage text has always spelled the off switch --no-announce, so it
+		// has to exist: --announce=false alone reads like a typo to a user who
+		// copied the documented form.
+		fs.BoolVar(&f.noAnnounce, "no-announce", false, "seed without announcing, the same as --announce=false")
 	}
 }
+
+// announcing reports whether the seeded torrents should be announced. Both
+// spellings of the off switch win over the default.
+func (f dhtFlags) announcing() bool { return f.announce && !f.noAnnounce }
 
 // options turns the flags into discovery settings.
 func (f *dhtFlags) options() dhtx.Options {
@@ -122,7 +131,7 @@ func startDiscovery(ctx context.Context, result *publish.Result, repoPath string
 	// legal").
 	d.publishItem(ctx)
 	go d.republishLoop(ctx)
-	if flags.announce {
+	if flags.announcing() {
 		d.announces.Hold(d.hashes, d.port)
 		go d.announces.Run(ctx)
 	}

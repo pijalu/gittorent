@@ -164,7 +164,8 @@ Reading it:
 Flags:
 
 ```sh
-got help
+got help            # every command, in one page
+got help publish    # one command: synopsis, the notes that matter, every flag
 ```
 
 ```
@@ -174,14 +175,50 @@ Usage:
   got init    [--repo PATH] [--branch NAME] [--bare] create a repository here if needed
               [--user "Name <email>"]              and the repository signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
-              [--listen ADDR]
+              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
-              [--listen ADDR]
+              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
+  got seed    [--cache DIR]                       serve and announce everything
+              [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
+                                                  the cache holds (you become a peer)
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
+  got resolve --id got1…                          same, resolving a repository name only
+  got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
+  got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
+  got clone   got1… DIRECTORY                     same, with the name as the first argument
   got version                                     print the build version
+
+Local Git commands (in-process through go-git, no git binary needed):
+  got add      [--repo PATH] [--] PATH...         stage changes (all of them by default)
+  got status   [--repo PATH]                      report what differs from HEAD
+  got commit   -m MESSAGE [--repo PATH] [-a]      record the staged tree
+               [--amend] [--allow-empty] [--author "N <E>"]
+  got log      [--repo PATH] [-n N] [--oneline]   print history, newest first
+  got diff     [--repo PATH] [--cached] [FROM TO] unstaged by default, staged with
+                                                  --cached, or between two revisions
+  got show     [--repo PATH] [REV]                print one commit and its patch
+  got branch   [--repo PATH] [-d] [NAME]          list, create or delete a branch
+  got checkout [--repo PATH] [-b|-c] [-f] NAME    switch the worktree and HEAD
+  got switch   [--repo PATH] [-c] [-f] NAME       same, spelled the newer way
+  got tag      [--repo PATH] [-m MESSAGE] [NAME]  list, create or delete a tag
+  got merge    [--repo PATH] REF                  fast-forward only; refuses to diverge
+  got remote   [--repo PATH] [add NAME URL]       list, add or remove a remote
+               [--repo PATH] [remove NAME]
+
+Help:
+  got help                this text
+  got help COMMAND        what one command does, its flags and its arguments
+  got COMMAND --help      the same, without the help subcommand
+
+A normal Git workflow needs nothing but this binary:
+  got init --user "You <you@example.com>"
+  got add . && got commit -m "first commit"
+  got branch topic && got checkout topic && got log --oneline && got diff
+  got tag -m "release" v1 && got publish --pointer /tmp/pointer.json
+  got clone --pointer /tmp/pointer.json ./copy        # or --magnet URI, or --id got1…
 ```
 
 Defaults: `--repo .`, `--pointer <git-dir>/got/pointer.json`, `--listen 127.0.0.1:0` (random
