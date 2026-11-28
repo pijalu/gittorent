@@ -171,7 +171,8 @@ got help
 got - Git Over Torrent
 
 Usage:
-  got init    [--repo PATH]                       create the repository signing key
+  got init    [--repo PATH] [--branch NAME] [--bare] create a repository here if needed
+              [--user "Name <email>"]              and the repository signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
               [--listen ADDR]
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication

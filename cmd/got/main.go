@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pijalu/gittorent/internal/fetch"
+	"github.com/pijalu/gittorent/internal/gitlocal"
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
@@ -33,7 +34,8 @@ import (
 const usage = `got - Git Over Torrent
 
 Usage:
-  got init    [--repo PATH]                       create the repository signing key
+  got init    [--repo PATH] [--branch NAME] [--bare] create a repository here if needed
+              [--user "Name <email>"]              and the repository signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
               [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]
   got serve   [--repo PATH] [--pointer PATH]      re-seed the last publication
@@ -50,6 +52,9 @@ Usage:
   got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
   got clone   got1… DIRECTORY                     same, with the name as the first argument
   got version                                     print the build version
+
+Local Git commands (in-process through go-git, no git binary needed):
+` + localUsage + `
 `
 
 func main() {
@@ -68,6 +73,8 @@ func run(args []string) error {
 	switch command {
 	case "init":
 		return runInit(rest)
+	case "add", "status", "commit", "log", "diff", "branch", "checkout", "tag", "remote":
+		return runLocal(command, rest)
 	case "publish":
 		return runSeedCommand(rest, publish.Publish)
 	case "serve":
@@ -117,15 +124,46 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 
 func runInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
-	repo := fs.String("repo", ".", "path inside the repository to initialise")
+	repo := fs.String("repo", ".", "path to initialise")
+	branch := fs.String("branch", "main", "default branch when a repository is created here")
+	bare := fs.Bool("bare", false, "create a bare repository (no worktree)")
+	user := fs.String("user", "", "identity to record in the repository, as \"Name <email>\"")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	runner, err := gitx.New(context.Background())
+	// init is the one command that has to work on a directory that is not a
+	// repository yet: create it through the go-git backend when it is missing, and
+	// leave the publisher key setup below as the second half of the same command.
+	created, err := gitlocal.CreateIfMissing(*repo, gitlocal.InitOptions{Bare: *bare, DefaultBranch: *branch})
 	if err != nil {
 		return err
 	}
-	opened, err := runner.Open(context.Background(), *repo)
+	if err := recordIdentity(created, *user); err != nil {
+		return err
+	}
+	return initPublisherKey(created.Path())
+}
+
+// recordIdentity writes the --user identity into the repository config, which is
+// what makes the next `got commit` attributable without an environment variable.
+func recordIdentity(repo *gitlocal.Repo, user string) error {
+	sig, err := parseSignature(user)
+	if err != nil || sig == nil {
+		return err
+	}
+	return repo.SetIdentity(sig.Name, sig.Email)
+}
+
+// initPublisherKey mints the repository signing key `got publish` needs, and
+// reports both the repository ID and where the key lives. Canonical git resolves
+// the git dir, because that is the path the key's location is defined against.
+func initPublisherKey(repoPath string) error {
+	ctx := context.Background()
+	runner, err := gitx.New(ctx)
+	if err != nil {
+		return err
+	}
+	opened, err := runner.Open(ctx, repoPath)
 	if err != nil {
 		return err
 	}

@@ -17,7 +17,7 @@ import (
 // repository canonical git reads without repair.
 func TestGoGitRepositoryIsReadableByCanonicalGit(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "repo")
-	repo, err := Init(dir, false)
+	repo, err := Init(dir, InitOptions{DefaultBranch: "main"})
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestCanonicalGitRepositoryIsReadableByGoGit(t *testing.T) {
 // to raise.
 func TestBareRepositoryHasNoStatus(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "bare.git")
-	repo, err := Init(dir, true)
+	repo, err := Init(dir, InitOptions{Bare: true})
 	if err != nil {
 		t.Fatalf("init bare: %v", err)
 	}

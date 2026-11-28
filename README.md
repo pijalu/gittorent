@@ -132,6 +132,26 @@ repository ID:
 `state.json` is the rollback guard: a snapshot whose sequence is lower than the recorded one, or
 equal with a different digest, is refused before any artifact is touched.
 
+## Local Git commands
+
+The everyday local Git vocabulary works in-process through
+[`go-git`](https://github.com/go-git/go-git), so nothing here needs a `git` binary on `PATH`:
+
+```sh
+got init --branch main --user "You <you@example.com>"   # create the repository (and the signing key)
+got add README.md && got commit -m "first commit"
+got log --oneline            got status            got diff HEAD~1 HEAD
+got branch topic             got checkout topic    got tag -m "release" v1
+got remote add origin https://example.com/repo.git
+```
+
+The repository it writes is an ordinary one: canonical `git` opens it without repair, and
+`git fsck --strict` stays clean — the interoperability requirement in
+[`docs/plan.md` §3.4](docs/plan.md). What still runs the reference implementation is exactly what
+`got` publishes or verifies: `pack-objects`, `index-pack`, `fsck --strict` and `upload-pack`.
+`diff` compares revisions (empty `FROM` means the first parent of `TO`); pending worktree changes
+are what `got status` reports.
+
 ## Publish (short version)
 
 The complete publisher guide — key handling, what lands in `.git/got`, re-seeding, the

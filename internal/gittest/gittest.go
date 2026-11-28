@@ -24,6 +24,17 @@ func Git(t *testing.T, dir string, args ...string) string {
 
 // GitOutput runs git with args in dir, returning combined output.
 func GitOutput(dir string, args ...string) (string, error) {
+	out, err := Command(nil, dir, args...).CombinedOutput()
+	return string(out), err
+}
+
+// Command returns a git command set up with the deterministic environment every
+// helper here uses. It exists for callers that need stdin or a separate stdout;
+// t may be nil when no test helper is needed.
+func Command(t *testing.T, dir string, args ...string) *exec.Cmd {
+	if t != nil {
+		t.Helper()
+	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
@@ -36,8 +47,7 @@ func GitOutput(dir string, args ...string) (string, error) {
 		"GIT_AUTHOR_DATE=2026-11-27T00:00:00Z",
 		"GIT_COMMITTER_DATE=2026-11-27T00:00:00Z",
 	)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return cmd
 }
 
 // InitWorktree creates a repository with an initial commit on the given branch.
