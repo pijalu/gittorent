@@ -14,13 +14,19 @@
 # 10.9.0.2:6881. It deliberately has no hairpin rule, which is the condition that made
 # a seeder dial its own address (see docs/production-readiness.md, finding 6).
 #
+# Then it does the same thing the way a home router is supposed to: a test-only UPnP
+# gateway runs in the router namespace, the publisher asks it for a mapping, and a second
+# consumer clones using only the share string — no --peer, no address typed by hand.
+#
 # What this proves, none of which loopback can:
 #   1. the publisher's announcement is its private LAN address, which no consumer on the
 #      wan side can dial — the honest state of the world before a forward exists;
 #   2. a clone crosses the NAT through the forwarded port and verifies;
 #   3. the wrapper costs nothing: refs and HEAD land equal to the published repository;
 #   4. the announced LAN address really is unreachable from outside, so the forward (or a
-#      UPnP mapping) is load-bearing, not decoration.
+#      UPnP mapping) is load-bearing, not decoration;
+#   5. automatic port mapping works: the gateway's own rule, not a hand-written one, is
+#      what makes the announced external address reachable.
 #
 # Usage: scripts/e2e-nat.sh [REPO_PATH]
 #   REPO_PATH  repository to publish (default: the repository holding this script)
@@ -46,7 +52,8 @@ mkdir -p "$WORK/linux" "$WORK/host"
 note "building got for the host (initialisation) and for linux/$GOARCH_TARGET (the container)"
 (cd "$REPO_PATH" && go build -o "$WORK/host/got" ./cmd/got \
 	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/got" ./cmd/got \
-	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/git-remote-got" ./cmd/git-remote-got) \
+	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/git-remote-got" ./cmd/git-remote-got \
+	&& GOOS=linux GOARCH="$GOARCH_TARGET" go build -o "$WORK/linux/testigd" ./internal/testigd/cmd/testigd) \
 	|| fail "build"
 
 # --- the repository to publish ----------------------------------------------
@@ -180,6 +187,74 @@ forwarded=$(ip netns exec router nft list chain ip nat pre \
 [ "$forwarded" -gt 0 ] || fail "the clone did not traverse the port forward"
 note "port forward carried $forwarded packets"
 note "OK: cloned through a NAT and verified ($head, via 198.51.100.1:7000)"
+
+# --- the same thing the way a home router does it: UPnP ----------------------
+# The manual forward above proves traversal. This proves the automatic path a user is
+# promised: a gateway that answers UPnP, a publisher that asks for a mapping, and a
+# consumer that has nothing but the share string.
+kill $PUB 2>/dev/null || true
+wait $PUB 2>/dev/null || true
+trap - EXIT INT TERM
+
+ip netns exec router /e2e/linux/testigd --external-ip 198.51.100.1 \
+	--http 10.9.0.1:5000 --advertise-host 10.9.0.1 --ssdp-interface lan0 \
+	--nft-table nat --nft-chain pre --nft-in-interface wan0 --verbose \
+	> /e2e/igd.log 2>&1 &
+IGD=$!
+trap 'kill $IGD 2>/dev/null || true' EXIT INT TERM
+i=0
+while [ "$i" -lt 60 ]; do
+	grep -q '^testigd: external' /e2e/igd.log 2>/dev/null && break
+	i=$((i + 1))
+	sleep 1
+done
+grep -q '^testigd: external' /e2e/igd.log || { cat /e2e/igd.log; fail "testigd did not start"; }
+head -1 /e2e/igd.log >&2
+
+# Publish again on a fresh port. Nothing forwards 6882 by hand: only the gateway can.
+ip netns exec lan env GOT_CACHE=/tmp/pubcache2 GOT_DHT=off \
+	/e2e/linux/got publish --repo /e2e/origin.git --listen 0.0.0.0:6882 --offline \
+	--pointer /e2e/pointer2.json > /e2e/pub2.log 2>&1 &
+PUB2=$!
+trap 'kill $PUB2 $IGD 2>/dev/null || true' EXIT INT TERM
+i=0
+while [ "$i" -lt 120 ]; do
+	grep -q '^serving;' /e2e/pub2.log 2>/dev/null && break
+	i=$((i + 1))
+	sleep 1
+done
+grep -q '^serving;' /e2e/pub2.log || { cat /e2e/pub2.log; cat /e2e/igd.log; fail "second publish did not start"; }
+PEERS2=$(sed -n 's/^seeders \[\(.*\)\]$/\1/p' /e2e/pub2.log | head -1)
+SHARE2=$(sed -n 's/^share \(.*\)$/\1/p' /e2e/pub2.log | head -1)
+note "announced seed addresses: $PEERS2"
+[ -n "$SHARE2" ] || { cat /e2e/pub2.log; fail "second publish printed no share line"; }
+
+# The gateway must have been asked, and must have reported the address it was told to.
+if ! grep -q 'mapped TCP 6882' /e2e/igd.log; then
+	cat /e2e/igd.log
+	fail "the publisher never asked the gateway to map its port"
+fi
+note "the gateway's own account of the exchange:"
+grep -E 'answered M-SEARCH|served the device description|mapped (TCP|UDP)' /e2e/igd.log \
+	| sed -n '1,6p' >&2
+case "$PEERS2" in
+*198.51.100.1:6882*) note "announce carries the gateway's external address 198.51.100.1:6882" ;;
+*) cat /e2e/pub2.log; fail "announce does not carry the external address: $PEERS2" ;;
+esac
+
+# Only the gateway's rule maps 6882, so a clone that succeeds used the mapping.
+if ip netns exec wan nc -z -w2 10.9.0.2 6882 2>/dev/null; then
+	fail "the private address answered from wan; the mapping cannot be what worked"
+fi
+note "cloning from wan with only the share string (no --peer, no address typed)"
+ip netns exec wan env GOT_CACHE=/tmp/clonecache2 GOT_DHT=off \
+	/e2e/linux/got clone "$SHARE2" --offline /e2e/clone2 > /e2e/clone2.log 2>&1 \
+	|| { cat /e2e/clone2.log; cat /e2e/igd.log; fail "clone through the UPnP mapping"; }
+sed -n '1,4p' /e2e/clone2.log >&2
+git -C /e2e/clone2 fsck --strict --no-dangling || fail "fsck on the UPnP-mapped clone"
+mapped_head=$(git -C /e2e/clone2 rev-parse --verify HEAD)
+[ "$mapped_head" = "$want" ] || fail "UPnP clone HEAD $mapped_head is not $want"
+note "OK: a publisher behind a NAT became reachable through its own UPnP mapping ($mapped_head)"
 INNER
 
 note "running the namespaces inside $IMAGE (privileged: namespaces, nftables, ip_forward)"

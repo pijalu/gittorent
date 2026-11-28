@@ -226,9 +226,54 @@ The publisher's cache must live on the container's own filesystem: the torrent d
 keeps `/e2e` for binaries and the repository under test only.
 
 What this still does not prove: a real ISP, real NAT implementations that differ from `nftables`
-(cone, symmetric, carrier-grade), and automatic port mapping over UPnP. The last of those is the
-remaining half of the claim, and it is tracked in
-[#15](https://github.com/pijalu/gittorrent/issues/15).
+(cone, symmetric, carrier-grade), and the automatic port mapping a home router is supposed to
+install. The first two stay unproven by construction; the third is proven next.
+
+## Asking the router for a port, like a home router does
+
+`docs/seeding.md` promises that a publisher behind a home router seeds without touching the router,
+because the BitTorrent client asks for a port mapping over UPnP. That promise used to rest on code
+compiling: on every machine this project is developed on there is no gateway to ask, so discovery
+returned nothing and nothing happened.
+
+`make e2e-nat` now runs that half as well. A test-only gateway
+(`internal/testigd`, driven by the `testigd` command) runs inside the router namespace and behaves
+like a router: it answers the SSDP search, serves a device description, reports its external address
+over `GetExternalIPAddress`, and — the part that makes the test real — installs an actual `nftables`
+DNAT rule for every port it is asked to map.
+
+```
+nat: announced seed addresses: 10.9.0.2:6882 198.51.100.1:6882
+nat: the gateway's own account of the exchange:
+testigd: ssdp: answered M-SEARCH from 10.9.0.2:40965
+testigd: http: served the device description
+testigd: ssdp: answered M-SEARCH from 10.9.0.2:48864
+testigd: http: served the device description
+testigd: soap: mapped UDP 6882 -> 10.9.0.2:6882
+testigd: soap: mapped TCP 6882 -> 10.9.0.2:6882
+nat: announce carries the gateway's external address 198.51.100.1:6882
+nat: cloning from wan with only the share string (no --peer, no address typed)
+Cloning into '/e2e/clone2'...
+remote origin got::follow:gotp1:AZzSYZqRtnrtzOyk2EfnXIi9qsZIyYMlPGHemwj5hLxAAvOFJ37oGY793jfF7sOIg3gZ8ppPAgQKCQACGuIExjNkARri
+nat: OK: a publisher behind a NAT became reachable through its own UPnP mapping (468b00aaef522190c3dd02f56e4afd163bef084b)
+```
+
+Four things are asserted here, and the third is the one that could quietly be a lie:
+
+- **the publisher asks.** No `--peer`, no hand-written forward: the mapping exists because the
+  publisher requested it for the port it listens on.
+- **the gateway reports the address that matters.** The announce list carries
+  `198.51.100.1:6882`, the gateway's external address, next to the private `10.9.0.2:6882`. Before
+  the mapping existed this publisher announced only the private address, which is unreachable.
+- **the mapping is load-bearing.** Nothing else forwards 6882, and the private address is confirmed
+  unreachable from the wan side, so the clone could not have arrived any other way.
+- **the consumer needs nothing but the share string.** The clone runs with `--offline` and no hint;
+  it verifies against the signed refs and `git fsck --strict` is clean.
+
+What this still does not prove: a real router's quirks (some report a double NAT address, some
+require the description over `WANPPPConnection`, many rate-limit control requests), NAT-PMP, and
+mapping renewal after a lease expires. It proves the protocol path this tool relies on end to end,
+against a gateway that changes the network rather than pretending to.
 
 ## Known gaps
 

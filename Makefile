@@ -131,8 +131,9 @@ e2e-network:
 
 # e2e-nat proves the tool across a real NAT rather than a directly-connected LAN: a
 # publisher behind a masquerading router that forwards one port and does not hairpin, a
-# consumer on the far side that clones through that forward. Needs docker (privileged,
-# for network namespaces); takes about fifteen seconds.
+# consumer on the far side that clones through that forward — then the same again with a
+# test-only UPnP gateway that installs the mapping, so the consumer needs only the share
+# string. Needs docker (privileged, for network namespaces); about twenty seconds.
 e2e-nat:
 	@sh scripts/e2e-nat.sh
 

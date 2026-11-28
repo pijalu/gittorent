@@ -81,8 +81,10 @@ got v0.1.2
 **A publication is reachable as far as its announced address is reachable.** `got` listens on every
 interface and tells the swarm its dialable address; it asks the router to map the port over
 UPnP/NAT-PMP, and the DHT announces what the network sees. When that address is not reachable from
-where the consumer is, the publication is not either — a host on the same LAN, for example, usually
-cannot dial the publisher's own external address:
+where the consumer is, the publication is not either
+([`platforms.md`](platforms.md) §"Asking the router for a port" shows the mapping being installed by
+a gateway and the consumer cloning with nothing but a share string) — a host on the same LAN, for
+example, usually cannot dial the publisher's own external address:
 
 ```console
 $ got pull --id got1yyu5…
