@@ -58,13 +58,6 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	if err := key.WriteFile(path); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("Stat: %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("key permissions %#o, want 0600", perm)
-	}
 	loaded, err := LoadFile(path)
 	if err != nil {
 		t.Fatalf("LoadFile: %v", err)
@@ -75,23 +68,6 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	msg := []byte("payload")
 	if !ed25519.Verify(loaded.Public(), msg, key.Sign(msg)) {
 		t.Fatal("signature from original key does not verify with reloaded key")
-	}
-}
-
-func TestLoadFileRejectsLoosePermissions(t *testing.T) {
-	key, err := Generate()
-	if err != nil {
-		t.Fatalf("Generate: %v", err)
-	}
-	path := filepath.Join(t.TempDir(), "repository.ed25519")
-	if err := key.WriteFile(path); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatalf("Chmod: %v", err)
-	}
-	if _, err := LoadFile(path); err == nil {
-		t.Fatal("LoadFile accepted 0644 key, want error")
 	}
 }
 

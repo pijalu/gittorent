@@ -101,7 +101,9 @@ func TestIngestRejectsSymlink(t *testing.T) {
 	target := writeFile(t, filepath.Join(root, "real.bundle"), 4096)
 	link := filepath.Join(root, "link.bundle")
 	if err := os.Symlink(target, link); err != nil {
-		t.Fatalf("symlink: %v", err)
+		// Windows only grants symlink creation with Developer Mode or an elevated
+		// token, so this test cannot run there; it is skipped loudly, never passed.
+		t.Skipf("cannot create symlink on this platform: %v", err)
 	}
 	dir, err := artifact.NewDir(filepath.Join(root, "staging"))
 	if err != nil {

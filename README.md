@@ -54,6 +54,7 @@ that the plan reviews is [`docs/feasibility.md`](docs/feasibility.md).
 | --- | --- |
 | publish a repository and keep it seeded | [`docs/seeding.md`](docs/seeding.md) — full guide, every command and error |
 | clone, fetch and pull a published repository | this file, [Clone and update](#clone-and-update) |
+| run it on macOS, Linux or Windows | [`docs/platforms.md`](docs/platforms.md) — test status per target and the platform-specific code |
 | change the code | [`AGENTS.md`](AGENTS.md) + [`docs/plan.md`](docs/plan.md) |
 
 ## Install
@@ -96,8 +97,29 @@ got v0.1.2
 `got version` reports, in order of preference: the version stamped by `make install`/`make
 build`, the module version embedded by `go install module@version`, else `devel`.
 
-Prebuilt archives for linux/darwin on amd64/arm64 with a `SHA256SUMS` file are attached to each
-GitHub release; see [`AGENTS.md`](AGENTS.md) for the release procedure.
+Prebuilt archives for macOS, Linux and Windows on amd64/arm64 with a `SHA256SUMS` file are attached
+to each GitHub release (`.tar.gz` on unix, `.zip` with `.exe` binaries on Windows); see
+[`AGENTS.md`](AGENTS.md) for the release procedure.
+
+## Platform support
+
+`got` and `git-remote-got` build and run on **macOS, Linux and Windows** (amd64 and arm64). One
+`make check` covers all of them: it cross-compiles every target and vets the Windows test files, so
+a POSIX-only slip fails locally instead of on a user's machine.
+
+| platform | build | unit tests | e2e |
+| --- | --- | --- | --- |
+| macOS arm64 | native | yes | yes |
+| macOS amd64 | cross | cross-compiled only | — |
+| Linux amd64 | native | yes | yes |
+| Linux arm64 | cross | yes (linux/arm64 container; one DHT test open) | — |
+| Windows amd64 | native | yes (CI `windows-latest`) | not yet |
+| Windows arm64 | cross | cross-compiled only | — |
+
+Only two behaviours need build tags — the per-repository cache lock (`flock` vs `LockFileEx`) and
+the key permission gate, which cannot be expressed on Windows — and both are documented with the
+rest of the per-platform differences in [`docs/platforms.md`](docs/platforms.md). Nothing invokes a
+shell: git is exec'd directly or not needed at all (M18).
 
 ## How it works
 

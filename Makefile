@@ -39,7 +39,7 @@ GOCYCLO := $(GOBIN)/gocyclo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
 LDFLAGS := -X github.com/pijalu/gittorent/internal/version.stamped=$(VERSION)
 
-.PHONY: all build install tools test check vet lint license loc e2e clean
+.PHONY: all build cross install tools test check vet lint license loc e2e clean
 
 all: check
 
@@ -47,6 +47,21 @@ build:
 	@mkdir -p $(BIN)
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN)/got ./cmd/got
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN)/git-remote-got ./cmd/git-remote-got
+
+# cross proves every supported target still compiles, on any host. CGO is off
+# because the release archives are static Go plus an exec'd git, and a cgo
+# dependency would silently narrow the matrix. Windows additionally type-checks
+# its own test files, which cannot run on a unix host: the platform-specific
+# lock and permission code is compiled there even though nothing executes it.
+CROSS_TARGETS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
+
+cross:
+	@set -e; for target in $(CROSS_TARGETS); do \
+		os=$${target%/*}; arch=$${target#*/}; \
+		echo "cross: $$os/$$arch"; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build ./cmd/got ./cmd/git-remote-got; \
+	done
+	GOOS=windows CGO_ENABLED=0 $(GO) vet ./...
 
 # install both CLIs into GOBIN ($(go env GOBIN), else $(go env GOPATH)/bin).
 install:
@@ -102,7 +117,7 @@ loc:
 license:
 	@sh scripts/license-check.sh
 
-check: vet lint license test
+check: vet lint license test cross
 
 # end-to-end tests drive real git + loopback torrents; they are tagged e2e.
 e2e:

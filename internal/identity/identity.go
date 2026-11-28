@@ -81,8 +81,8 @@ func LoadFile(path string) (*Key, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stat repository key %s: %w", path, err)
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("repository key %s has permissions %#o; require 0600", path, info.Mode().Perm())
+	if err := checkKeyPermissions(path, info); err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

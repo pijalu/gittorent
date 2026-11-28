@@ -41,3 +41,31 @@ jobs:
         run: make check
       - name: End-to-end clone/fetch/pull over loopback torrents
         run: make e2e
+
+  # The unix job's `make check` already cross-compiles every target (`make cross`),
+  # but compiling is not running: only a Windows kernel can execute the two
+  # build-tagged Windows files (cache lock via LockFileEx, key-permission gate) and
+  # give an honest answer about them. This job therefore builds, vets and tests
+  # natively. It calls the go commands directly rather than `make`, because a
+  # Windows runner has neither GNU make nor the unix shell the recipes assume; the
+  # pinned lint tools stay on the unix job, which remains the single static-analysis
+  # gate. The e2e suite is not run here: it drives real `git` through a POSIX-style
+  # PATH dance and is covered on ubuntu/macos.
+  windows:
+    name: windows (build, vet, unit tests)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build both binaries natively
+        run: go build ./...
+      - name: Vet, e2e sources included (type-checks the test files)
+        run: |
+          go vet ./...
+          go vet -tags e2e ./...
+      - name: Unit tests
+        run: go test ./... -count=1

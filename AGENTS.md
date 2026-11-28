@@ -105,7 +105,8 @@ make test        # go test ./... -count=1
 make lint        # staticcheck + gocognit/gocyclo + file-size budget
 make loc         # file-size budget: warn > 500 lines, fail > 1000
 make license     # GPLv3 LICENSE text + SPDX headers on tracked non-research Go files
-make check       # vet + lint + license + tests (must be green before commit)
+make check       # vet + lint + license + tests + cross (must be green before commit)
+make cross       # cross-compile darwin/linux/windows on amd64+arm64, then vet windows (tests too)
 make e2e         # end-to-end clone/fetch/pull tests against real git (loopback torrents),
                  # including the ID-only multi-seeder clone over a private DHT
 ```
@@ -114,6 +115,14 @@ Requires: `go` ≥ 1.27 and `git` ≥ 2.40 on `PATH` **for the test suite and th
 `got` itself: the binary runs every base feature with no git installed (M18). `make tools` once per toolchain bump;
 `make lint` (and therefore `make check`) fails with `run 'make tools'` if the pinned binaries
 are absent.
+
+**Every target must keep compiling.** The product targets macOS, Linux and Windows on amd64+arm64
+([`docs/platforms.md`](docs/platforms.md)); `make check` runs `make cross`, which fails on a POSIX-only
+syscall, an untagged `golang.org/x/sys/unix` import or a Windows-hostile test file. Platform-specific
+code goes in `_unix.go` / `_windows.go` files behind `//go:build` tags — never a `runtime.GOOS` switch
+around a syscall — and the shared half stays in the untagged file. A test that needs a unix-only
+facility lives in a `_unix_test.go` file or skips with `t.Skipf` naming the platform reason. Execution
+on Windows is gated by the `windows-latest` CI job, not by the unix gate, which can only compile it.
 
 ## Dev tooling (pinned)
 
@@ -167,9 +176,11 @@ Release procedure (releasing *is* tagging — `.github/workflows/release.yml` ke
 1. `make check` and `make e2e` green on `main`, working tree clean, `main` pushed.
 2. Annotated tag on `main`: `git tag -a vX.Y.Z -m "got vX.Y.Z: <headline>"`.
 3. `git push origin main vX.Y.Z`. The `release` workflow then runs the gates on `ubuntu-latest`
-   and `macos-latest`, cross-builds `got`/`git-remote-got` for linux and darwin on amd64 and arm64
-   with the tag stamped in, publishes `got-vX.Y.Z-<os>-<arch>.tar.gz` plus a `SHA256SUMS` file, and
-   creates the GitHub release with generated notes. A red gate publishes nothing.
+   and `macos-latest` plus a native `windows-latest` gate (build, vet, unit tests), cross-builds
+   `got`/`git-remote-got` for linux, darwin and windows on amd64 and arm64 with the tag stamped in,
+   publishes `got-vX.Y.Z-<os>-<arch>.tar.gz` (`.zip` with `.exe` binaries for windows) plus a
+   `SHA256SUMS` file, and creates the GitHub release with generated notes. A red gate publishes
+   nothing.
 4. Verify the module proxy picked the tag up:
 
    ```sh

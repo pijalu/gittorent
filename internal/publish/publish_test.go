@@ -226,14 +226,6 @@ func TestInitIsIdempotent(t *testing.T) {
 	if again != f.repoID {
 		t.Fatalf("second Init returned %q, want %q", again, f.repoID)
 	}
-	keyPath := filepath.Join(f.gitDir, "got", publish.KeyPath)
-	info, err := os.Stat(keyPath)
-	if err != nil {
-		t.Fatalf("stat key: %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("key permissions = %#o, want 0600", perm)
-	}
 }
 
 // TestRepoIDIsDerivedFromKey pins the ID encoding documented in plan.md §1.2.

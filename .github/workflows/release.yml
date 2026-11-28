@@ -43,9 +43,34 @@ jobs:
           make build VERSION="${GITHUB_REF_NAME}"
           test "$(./bin/got version)" = "got ${GITHUB_REF_NAME}"
 
+  # Windows cannot run the unix gate (`make check` needs GNU make and a POSIX
+  # shell), so it gates the release through its own job. A Windows artifact is
+  # only published after this job has built, vetted and unit-tested the tree on a
+  # real Windows kernel.
+  windows-gate:
+    name: windows gate (build, vet, unit tests)
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build both binaries natively
+        run: go build ./...
+      - name: Vet, e2e sources included
+        run: |
+          go vet ./...
+          go vet -tags e2e ./...
+      - name: Unit tests
+        run: go test ./... -count=1
+
   build:
     name: build (${{ matrix.goos }}/${{ matrix.goarch }})
-    needs: gate
+    needs: [gate, windows-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -56,6 +81,8 @@ jobs:
           - { goos: linux, goarch: arm64 }
           - { goos: darwin, goarch: amd64 }
           - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,6 +101,10 @@ jobs:
         run: make build VERSION="${GITHUB_REF_NAME}"
       # Checksums are produced next to the archive on the runner that built it,
       # then concatenated into one SHA256SUMS in the release job.
+      # `go build -o` writes exactly the name it is given, so the Windows pair is
+      # renamed to .exe here: git resolves the remote helper through PATHEXT, and a
+      # helper without the extension would never be found. Windows ships a .zip
+      # because that is the archive format its users open without extra tools.
       - name: Package and checksum
         env:
           GOOS: ${{ matrix.goos }}
@@ -84,20 +115,28 @@ jobs:
           staging="dist/${name}"
           mkdir -p "$staging"
           cp bin/got bin/git-remote-got LICENSE README.md "$staging/"
-          tar -czf "dist/${name}.tar.gz" -C "$staging" .
+          if [ "$GOOS" = windows ]; then
+            mv "$staging/got" "$staging/got.exe"
+            mv "$staging/git-remote-got" "$staging/git-remote-got.exe"
+            (cd dist && zip -qr "${name}.zip" "${name}")
+            archive="${name}.zip"
+          else
+            tar -czf "dist/${name}.tar.gz" -C "$staging" .
+            archive="${name}.tar.gz"
+          fi
           # macOS ships shasum, the ubuntu image ships sha256sum; both print the same
           # "<hash>  <file>" format that SHA256SUMS consumers expect. Checksums are
           # written from inside dist/ so they name the archive they cover.
           cd dist
           if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+            sha256sum "$archive" > "$archive.sha256"
           else
-            shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256"
+            shasum -a 256 "$archive" > "$archive.sha256"
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/*.tar.gz*
+          path: dist/*.tar.gz* dist/*.zip*
           if-no-files-found: error
 
   publish:
@@ -118,8 +157,8 @@ jobs:
         run: |
           set -eu
           cd dist
-          cat ./*.tar.gz.sha256 | sort -k2 > SHA256SUMS
-          rm ./*.tar.gz.sha256
+          cat ./*.sha256 | sort -k2 > SHA256SUMS
+          rm ./*.sha256
           cat SHA256SUMS
       # There is no first-party release action; the official GitHub CLI is the
       # supported path, and it generates the notes from the commit history.
@@ -133,4 +172,4 @@ jobs:
             --verify-tag \
             --generate-notes \
             --title "${GITHUB_REF_NAME}" \
-            dist/*.tar.gz dist/SHA256SUMS
+            dist/*.tar.gz dist/*.zip dist/SHA256SUMS
