@@ -91,6 +91,7 @@ These are real differences in what the platform can express, not bugs to be fixe
 make cross        # compiles darwin/linux/windows on amd64+arm64, then vets windows (tests included)
 make check        # vet + lint + license + unit tests + cross (the gate)
 make e2e          # real git over local torrents (CI runs it on macOS, Ubuntu and Windows)
+make e2e-network  # real network: publish here, clone from a Linux container over the LAN
 ```
 
 On a non-Windows host, `make cross` is the strongest local statement about Windows: it compiles the
@@ -106,6 +107,59 @@ docker run --rm -e GOPATH=/gomod -e GOCACHE=/gomod/cache -e GOTOOLCHAIN=auto \
 ```
 
 That is how the `linux/arm64` row above was measured.
+
+## Cloning over a real network, not loopback
+
+Loopback proves the protocol and hides everything that makes a network hard. The strongest
+check available on a single machine is to publish here and clone from a container: a different
+kernel, a different network stack, a different cache, dialling the host's LAN address.
+
+```sh
+$ make e2e-network
+```
+
+What must hold, and what the script asserts:
+
+- the publisher listens on **every interface** (`TCP *:PORT`), because the default `--listen` is
+  `:0`;
+- the address it announces is the one another machine can dial — the host's own address, never
+  `0.0.0.0` and never `127.0.0.1`;
+- a consumer that has never seen this repository downloads the snapshot over the wire and lands
+  refs identical to the publisher's, with `git fsck --strict` clean.
+
+Real output, this repository at sequence 1 (paths shortened):
+
+```
+$ make e2e-network
+e2e: building got and git-remote-got for the host and for linux/arm64
+e2e: publishing /Users/you/src/gittorrent
+share gotp1:ATR7d6BG9z6QA7HTzGSra06RrdBa-b5NLN8JuH22npCwAbETFBSm3fQrjpki4J9bBdFMDXbQAQTAqACJ6XE
+repository got1gr5xpicg647jaa5r2pggjk3lj2i23uc27g7e2lg7bg4h3nu6scya
+sequence 1
+e2e: announces 192.168.0.137:59761 (dialable, not loopback, not wildcard)
+e2e: listen sockets for pid 23118:
+got     23118 muaddib   10u  IPv4 0xe7f11cdebeed0e36      0t0  TCP *:59761 (LISTEN)
+got     23118 muaddib   11u  IPv6 0x9b4f176dcab3ad1f      0t0  TCP *:59761 (LISTEN)
+got     23118 muaddib   12u  IPv4 0xf2e8eb78aad4c08f      0t0  UDP *:59761
+got     23118 muaddib   13u  IPv6 0x75500683239ca9fe      0t0  UDP *:59761
+e2e: cloning inside golang:1.27, dialing 192.168.0.137:59761
+Cloning into '/e2e/clone'...
+remote origin got::follow:gotp1:ATR7d6BG9z6QA7HTzGSra06RrdBa-b5NLN8JuH22npCwAbETFBSm3fQrjpki4J9bBdFMDXbQAQTAqACJ6XE
+e2e: refs downloaded:
+refs/heads/main 6ba8374650d9eccdb82832376699c12a3aa198c6
+refs/remotes/origin/HEAD 6ba8374650d9eccdb82832376699c12a3aa198c6
+refs/remotes/origin/main 6ba8374650d9eccdb82832376699c12a3aa198c6
+refs/tags/v0.1.0 fa220af9be3cdd2ccd78507f821918febd6ab01e
+refs/tags/v0.1.1 5720614d601a7a7c2546b8da45922d23c033d3e4
+refs/tags/v0.1.2 880aa2cd33c45d9935fc5234760ce8d83ea52246
+e2e: downloaded refs equal the published repository
+e2e: OK: cross-machine clone verified (6ba8374650d9eccdb82832376699c12a3aa198c6)
+```
+
+The two `192.168.0.137` lines are the point of the exercise: the publisher is bound to the
+wildcard and still tells the world an address a stranger can dial. What this cannot prove is that
+a host **outside** the LAN can reach it — that depends on the router forwarding the port, which no
+client can arrange for you. `docs/seeding.md` §2 states that limit.
 
 ## Known gaps
 

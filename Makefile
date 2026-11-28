@@ -123,5 +123,11 @@ check: vet lint license test cross
 e2e:
 	$(GO) test -tags e2e ./... -count=1 -run 'E2E' -v
 
+# e2e-network proves the tool on a real network rather than loopback: it publishes this
+# repository, then clones it from a Linux container that dials the host's LAN address,
+# with a separate cache. Needs docker; takes about half a minute.
+e2e-network:
+	@sh scripts/e2e-network.sh
+
 clean:
 	rm -rf $(BIN)

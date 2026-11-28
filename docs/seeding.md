@@ -799,7 +799,9 @@ Consequences for you as a publisher:
 | --- | --- |
 | `repository is not initialised for publishing: no signing key at ...` | Run `got init --repo <repo>` once; the key lives in `<git-dir>/got/keys/repository.ed25519`. |
 | `unsupported git object format: "sha256"` | SHA-256 repositories are out of scope; convert to SHA-1 or publish elsewhere. |
-| `peer address "0.0.0.0:6882" is not loopback` | Consumers can only dial loopback in this build; use `--listen 127.0.0.1:PORT` and clone locally. |
+| `peer address "0.0.0.0:6882" is not dialable: 0.0.0.0 names no single host` | A `--peer`/`GOT_PEERS` hint named a wildcard or multicast address. Pass the address another machine would use: `192.168.1.20:6882` or `publisher.example.net:6882`. |
+| `peer address "nas": address nas: missing port in address` / `peer address "nas:0" has no dialable port` | Hints need a real port: the seeding side printed `seeders [192.168.1.20:52413]`, use that whole value. |
+| Only your own machine can clone | The publisher's announce address was a LAN address and the consumer is outside that LAN: the DHT advertises what the host can see, and NAT keeps the rest out. Put both on the same network, pass `--peer <public-host>:<port>`, or forward the port. |
 | `serving; press ctrl-c to stop` then the terminal closes | Seeding stopped; restart with `got serve --pointer <pointer>` to serve the same sequence. |
 | Consumer says `Already up to date.` | Correct: the cache holds that exact snapshot. Publish a new commit to move the sequence. |
 | `invalid magnet link: no x.pe peer hint; ask the publisher ...` | The link was truncated or hand-written without peers: copy the whole link `got publish`/`got serve` printed. |
