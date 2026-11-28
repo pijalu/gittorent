@@ -263,13 +263,45 @@ func (n *Node) replies(ctx context.Context, target bep44.Target) ([]reply, error
 	for {
 		select {
 		case <-op.Stalled():
+			// A traversal stalls when the answers stop arriving, which is not the same
+			// moment as "every node has answered": two nodes holding different items can
+			// reply a few milliseconds apart, and the second answer is exactly what proves
+			// equivocation. Keep the channel open for a short grace period so a late answer
+			// is still seen, instead of concluding from whichever reply arrived first.
 			op.Stop()
-			return replies, nil
+			return append(replies, drainReplies(ctx, observed)...), nil
 		case r := <-observed:
 			replies = append(replies, r)
 		case <-ctx.Done():
 			op.Stop()
 			return replies, ctx.Err()
+		}
+	}
+}
+
+// replyGrace is how long a finished traversal keeps listening for answers that were
+// already in flight. It only delays a lookup that has stopped making progress, so it
+// costs nothing on a healthy network and is what makes equivocation detection reliable
+// on a loaded one.
+const replyGrace = 300 * time.Millisecond
+
+// drainReplies collects answers that arrive within the grace period.
+func drainReplies(ctx context.Context, observed <-chan reply) []reply {
+	timer := time.NewTimer(replyGrace)
+	defer timer.Stop()
+	var late []reply
+	for {
+		select {
+		case r := <-observed:
+			late = append(late, r)
+			if !timer.Stop() {
+				<-timer.C
+			}
+			timer.Reset(replyGrace)
+		case <-timer.C:
+			return late
+		case <-ctx.Done():
+			return late
 		}
 	}
 }
