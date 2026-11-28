@@ -12,7 +12,7 @@
 
 | Spec claim | Plan response |
 |---|---|
-| Canonical Git owns Git semantics; `got` shells out to `git` | `internal/gitx` wraps `os/exec` with argument arrays, no shell, documented minimum version. |
+| Canonical Git owns Git semantics; `got` shells out to `git` | `internal/gitx` wraps `os/exec` with argument arrays, no shell, documented minimum version. Amended by §3.4: go-git owns *local* repository operations (`internal/gitlocal`); canonical git keeps pack/index/fsck/upload-pack, i.e. everything whose bytes are published or verified. |
 | Bundles are the primary artifact (bare export has empty-`refs/` edge cases) | MVP publishes single-file Git bundles only. Bare export/dumb-HTTP gateway deferred (§8 "Later"). |
 | Stable repository identity = Ed25519 public key; snapshots are immutable and signed | `internal/identity` (key gen/load), `internal/snapshot` (canonical JSON + Ed25519 signature). |
 | Torrent info-hashes are immutable; mutable pointer is BEP-44/46 | `internal/pointer` exposes a `Resolver` interface. Shipped: `file` and `dht` (`internal/dhtx`, M7: signed BEP-44 mutable item → snapshot info-hash → `get_peers`). Not shipped: `http`, which would be a server in the discovery path and is no longer planned. Every resolver sits behind the same interface so the deterministic suites stay loopback-only. |
@@ -52,6 +52,8 @@ cmd/got/                 CLI: install, serve/publish, clone, resolve (ls-remote)
 cmd/git-remote-got/      Git remote helper (capabilities/option/connect)
 internal/gitx/           git exec wrappers: rev-parse, refs, pack-objects, index-pack,
                          fsck, upload-pack
+internal/gitlocal/       go-git backend: init/open, HEAD, status, log; the local-only
+                         half of Git (§3.4), never pack/index/fsck/upload-pack
 internal/identity/       Ed25519 key gen/load, repo ID encode/decode
 internal/snapshot/       schema v1, canonical marshal, sign/verify, ref/artifact validation
 internal/chunk/          content-addressed chunk plan, pack building, publish-side verify
@@ -216,6 +218,58 @@ Rejected alternatives:
 
 `GOT_CACHE` overrides `<cache>` (`$XDG_CACHE_HOME/got` default).
 
+### 3.4 Local Git operations: the go-git backend (normative for this repo)
+
+`got` is a Git client for its user, not only a transport for a verified mirror. The user-facing
+requirement is that the everyday local Git vocabulary works without a `git` binary on `PATH` —
+init, status, add/commit, branch, checkout, tag, log, diff, remote bookkeeping — so that work
+round-trips through ordinary tooling and through canonical `git` afterwards.
+
+That work is done in-process by `github.com/go-git/go-git/v6` behind `internal/gitlocal`. This
+**supersedes** two earlier positions: ground rule "never `go-git` in the critical path" and
+evidence §4.5 ("`go-git` is optional, not the compatibility backbone"). Both were correct for the
+question they answered — *what produces and verifies the published bytes* — and neither is
+repealed for that question. The boundary moves, the authority does not.
+
+**The split, and why it falls where it does.**
+
+| Operation | Owner (package, file, symbol) | Why it cannot move |
+|---|---|---|
+| init, open, HEAD, ref bookkeeping, index, worktree, commit/branch/tag/checkout, status, log, diff | `go-git` — `internal/gitlocal/gitlocal.go`: `Init`, `Open`, `(*Repo).Head`, `(*Repo).Status`, `(*Repo).Log` | local-only: no published bytes, no signed digest, and doing it in-process is what makes `got` usable as a client |
+| `pack-objects` (chunk assembly) | canonical `git` — `internal/gitx/pack.go`: `Runner.PackObjects` | chunk bytes *are* a signed content address (§3.2d); the compressor that produces them must be the reference implementation, or a go-git upgrade could silently change every info-hash in a publication |
+| `index-pack` | canonical `git` — `internal/gitx/pack.go`: `Runner.IndexPack` | it is the acceptance gate for downloaded bytes (§3.1 step 5); a bug here would be a verification bug, and go-git's own indexer is not the arbiter of what canonical `git` will open |
+| `fsck --strict` | canonical `git` — `internal/gitx/repo.go`: `Runner.Fsck` | the integrity claim in §9.5 is stated in terms of real `git`; verifying it with a different implementation would make the claim unverifiable |
+| `upload-pack` (wire protocol) | canonical `git` — `internal/gitx/repo.go`: `Runner.UploadPack`, driven by `internal/helper/helper.go` | the helper's contract is "behave exactly like a Git remote" (§3.1 step 6); protocol drift is invisible to `got`'s own tests and visible to every client |
+| bundle creation and `bundle verify` (§8, M8 delta prompts) | canonical `git`, alongside `Runner.PackObjects`/`Runner.IndexPack` in `internal/gitx/pack.go` when M8 lands (no bundle code exists today) | a bundle is a published artifact format, not a local convenience: it carries refs inside the artifact and is verified as one, so it belongs with the bytes `got` signs |
+| the rule itself | `internal/gitlocal/boundary_test.go`: `TestGoGitStaysBehindTheBoundary` | a boundary nobody can violate silently; it fails `make check` on any of the rows above drifting |
+
+Consequences that are the point of the rule:
+
+- **No reimplementation, in either direction.** `internal/gitlocal` may not grow pack writing,
+  pack indexing, fsck or a wire protocol; `internal/gitx` may not grow porcelain that go-git
+  already provides. A missing capability is a compatibility gap to fix or refuse loudly, never an
+  invitation to write a second object layer.
+- **One repository format, two readers.** Both backends operate on the same on-disk repository:
+  go-git reads and writes what `git` reads and writes, and the verified bare mirror
+  (`<cache>/repos/<id>/mirror.git`) stays a plain repository that canonical `git` can use even if
+  `got` is deleted (§9.8). No sidecar index, no `got`-specific layout in `.git`.
+- **Interop is a hard requirement.** Every operation added to the backend is tested in both
+  directions: a repository `go-git` created and wrote must pass `git fsck --strict` and agree with
+  `git rev-parse`/`git log`, and a repository canonical `git` wrote (including a mirror
+  materialised from verified chunks) must be readable through it. A go-git compatibility gap that
+  breaks a direction is a defect to fix or a feature to refuse loudly.
+- **Enforced, not remembered.** `TestGoGitStaysBehindTheBoundary` (`internal/gitlocal`) walks the
+  tree and fails `make check` if any package other than `internal/gitlocal` imports go-git, or if
+  `internal/gitx` stops running real `git`. The rule in AGENTS.md and this table are the same rule;
+  the test is what makes them true after the next refactor.
+- **Unsupported inputs stay refused** (§6): SHA-256 repositories, shallow/partial repositories,
+  alternates and LFS payloads are rejected loudly by whichever backend opens the repository, with
+  the same error surface as today.
+- **Supported go-git set is a promise, not a guess.** The porcelain the backend exposes is listed
+  here with its interop test as it lands; the go-git compatibility matrix is evidence, not a
+  guarantee, so a feature is "supported" only once the test in this repo exercises it. Shipped in
+  M15: `Init`, `Open`, `Head`, `Status`, `Log` (§4).
+
 ## 4. Milestones
 
 Each milestone is done only when its tests run green against real binaries (`git`, loopback torrents).
@@ -237,6 +291,7 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M12 | Full-path e2e (G7) | no new production code: the whole seeding/download path driven end to end on a realistic repository (multiple branches, a nested branch name, annotated tags, multi-chunk binary payload) | `make e2e` publishes repository A, an independent client (separate process, private `GOT_CACHE`) clones it and `git fsck --strict` is clean with every branch, tag object and binary byte reproduced; an update is published and the client `fetch` + `pull --ff-only` lands on the signed head; the same repository clones from nothing but its magnet link; and a re-resolve with the publisher gone still produces an intact copy from the client's cache |
 | M13 | Decentralised operation (G8) | serverless discovery per §9: a BEP-44 mutable item mapping `<repoID>` to the newest snapshot, BEP-5 peer discovery plus PEX, uTP, non-loopback peers, `got::<repoID>` as a remote URL, a `GOT_DHT` switch, honest offline and no-peer degradation | §9.10 criteria 1–4 green in `internal/dhtx`, 1/7/8 green in the `e2e` suite over a private in-process DHT relay; 5, 6 and the live probe of 9 open (§9.10 status) |
 | M14 | Swarm (G10) | announce/peer-acquisition/serving work above: every holder announces (`swarm.Announces`), peer sets merged per info-hash and capped (`swarm.Normalize`), waiting for peers instead of failing, hybrid serve-while-downloading peer (`torrentx.Peer`), `got seed` for caches | unit: merge/cap/reject, announce cadence + deregistration + failure tolerance, serve-while-downloading sampled while the peer is still incomplete, wait-for-peers, vanished peer, cache scan; e2e: `git clone got::<repoID>` completes with two seeders holding disjoint chunk sets, both asserted on their own per-torrent upload counters |
+| M15 | Client Git backend (G11) | `internal/gitlocal`: go-git owns local repository operations (init/open, HEAD, status, log, and the porcelain added later), `internal/gitx` keeps pack/index/fsck/upload-pack; dependency pinned and audited (§3.4) | unit: outbound interop (a go-git-written repository is `git fsck --strict` clean and agrees with `git rev-parse`/`git log`), inbound interop (a canonical-git repository read through go-git), bare-repository status; the boundary test fails `make check` if any other package imports go-git or if `internal/gitx` stops running real `git` |
 
 MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` and runs in `make e2e` like everything else, against a private in-process DHT relay rather than the public network, so the suite is deterministic without being less real. §9 is normative for the product claim and is reached through M7 (done) and M13; nothing in §3.1 changed when it landed.
 
@@ -246,6 +301,7 @@ MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` 
 - **Deterministic network:** torrents over loopback with `NoDHT`, trackers/PEX/uTP disabled, explicit peers (the PoC's proven configuration). DHT tests are separate and tagged.
 - **Security tests are first-class:** secret exclusion, rollback, forged signature, path traversal in torrent metadata, symlink rejection, corrupt pack, oversized metainfo.
 - **Helper e2e:** build `got` + `git-remote-got` into `t.TempDir()/bin`, prepend to `PATH`, run real `git clone/fetch/pull`.
+- **Interop is tested in both directions** (§3.4): go-git-written repositories are checked with real `git` (`fsck --strict`, `rev-parse`, `log`), and canonical-git-written repositories are read through `internal/gitlocal`.
 - **No weakening:** a test that cannot run (missing binary, no network) is skipped explicitly with `t.Skip` and a reason, never silently passed.
 - **Discovery never leaves loopback.** Anything that needs the DHT runs against a private in-process DHT relay (§9.10) instead of the public network, so the deterministic Git path (§3.1) never depends on a public DHT being reachable.
 

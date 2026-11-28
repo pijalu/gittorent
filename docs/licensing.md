@@ -59,18 +59,19 @@ and update this file in the same commit.
 ## Dependency audit
 
 Basis: modules whose packages actually compile into `got` / `git-remote-got` or into their
-tests — the union of `go list -deps ./...` module paths, 77 modules. Modules that appear only
-in the `go list -m all` graph (253 entries) are neither built nor distributed and are listed
+tests — the union of `go list -deps ./...` module paths, 87 modules. Modules that appear only
+in the `go list -m all` graph are neither built nor distributed and are listed
 separately in `§ Graph-only modules`.
 
 License detection: the `LICENSE*` / `COPYING*` / `LICENCE*` files inside each module in
 `$(go env GOMODCACHE)`, classified by their opening text; every non-trivial case was opened and
 read by hand.
 
-### Apache-2.0 (10)
+### Apache-2.0 (13)
 
-`github.com/anacrolix/btree`, `github.com/go-logr/logr`, `github.com/go-logr/stdr`,
-`github.com/google/btree`, `github.com/mschoch/smat`, `github.com/RoaringBitmap/roaring/v2`,
+`github.com/anacrolix/btree`, `github.com/go-git/go-billy/v6`, `github.com/go-git/go-git/v6`,
+`github.com/go-logr/logr`, `github.com/go-logr/stdr`, `github.com/google/btree`,
+`github.com/mschoch/smat`, `github.com/pjbgf/sha1cd`, `github.com/RoaringBitmap/roaring/v2`,
 `go.opentelemetry.io/auto/sdk`, `go.opentelemetry.io/otel`, `go.opentelemetry.io/otel/metric`,
 `go.opentelemetry.io/otel/trace`.
 
@@ -78,31 +79,34 @@ GPLv3-compatible (Apache-2.0 is explicitly listed as compatible by the FSF and b
 compatibility notes). Obligation: keep `NOTICE` contents if a distributed form includes them,
 and preserve the license text. We do not modify these packages.
 
-### MIT (39)
+### MIT (42)
 
 `github.com/alecthomas/atomic`, `github.com/anacrolix/chansync`, `github.com/anacrolix/envpprof`,
 `github.com/anacrolix/go-libutp`, `github.com/anacrolix/go-utp`, `github.com/anacrolix/missinggo`,
 `github.com/anacrolix/missinggo/perf`, `github.com/anacrolix/missinggo/v2`,
 `github.com/anacrolix/stm`, `github.com/benbjohnson/immutable`, `github.com/cespare/xxhash/v2`,
-`github.com/dustin/go-humanize`, `github.com/huandu/xstrings`, `github.com/klauspost/cpuid/v2`,
-`github.com/mr-tron/base58`, `github.com/multiformats/go-multihash`,
-`github.com/multiformats/go-varint`, `github.com/pion/datachannel`, `github.com/pion/dtls/v3`,
-`github.com/pion/ice/v4`, `github.com/pion/interceptor`, `github.com/pion/logging`,
-`github.com/pion/mdns/v2`, `github.com/pion/randutil`, `github.com/pion/rtcp`, `github.com/pion/rtp`,
-`github.com/pion/sctp`, `github.com/pion/sdp/v3`, `github.com/pion/srtp/v3`,
-`github.com/pion/stun/v3`, `github.com/pion/transport/v3`, `github.com/pion/transport/v4`,
-`github.com/pion/turn/v4`, `github.com/pion/webrtc/v4`, `github.com/protolambda/ctxlock`,
-`github.com/rs/dnscache`, `github.com/tidwall/btree`, `go.etcd.io/bbolt`, `lukechampine.com/blake3`.
+`github.com/dustin/go-humanize`, `github.com/huandu/xstrings`, `github.com/kevinburke/ssh_config`,
+`github.com/klauspost/cpuid/v2`, `github.com/mr-tron/base58`,
+`github.com/multiformats/go-multihash`, `github.com/multiformats/go-varint`,
+`github.com/pion/datachannel`, `github.com/pion/dtls/v3`, `github.com/pion/ice/v4`,
+`github.com/pion/interceptor`, `github.com/pion/logging`, `github.com/pion/mdns/v2`,
+`github.com/pion/randutil`, `github.com/pion/rtcp`, `github.com/pion/rtp`, `github.com/pion/sctp`,
+`github.com/pion/sdp/v3`, `github.com/pion/srtp/v3`, `github.com/pion/stun/v3`,
+`github.com/pion/transport/v3`, `github.com/pion/transport/v4`, `github.com/pion/turn/v4`,
+`github.com/pion/webrtc/v4`, `github.com/protolambda/ctxlock`, `github.com/rs/dnscache`,
+`github.com/sergi/go-diff`, `github.com/tidwall/btree`, `go.etcd.io/bbolt`,
+`lukechampine.com/blake3`.
 
 GPLv3-compatible. Obligation: preserve copyright and permission notices in source
 distributions. (`github.com/pion/*` also ships a `LICENSES/` directory for its sub-dependencies;
 those texts ride along with the module cache and are not needed for our binary distribution, but
 do not delete them from vendored copies.)
 
-### BSD-3-Clause (15)
+### BSD-3-Clause (18)
 
 `github.com/bahlo/generic-list-go`, `github.com/bits-and-blooms/bitset`, `github.com/bradfitz/iter`,
-`github.com/edsrzf/mmap-go`, `github.com/google/go-cmp`, `github.com/google/uuid`,
+`github.com/cloudflare/circl`, `github.com/edsrzf/mmap-go`, `github.com/go-git/gcfg/v2`,
+`github.com/google/go-cmp`, `github.com/google/uuid`, `github.com/ProtonMail/go-crypto`,
 `github.com/spaolacci/murmur3`, `github.com/wlynxg/anet`, `golang.org/x/crypto`,
 `golang.org/x/exp`, `golang.org/x/net`, `golang.org/x/sync`, `golang.org/x/sys`,
 `golang.org/x/text`, `golang.org/x/time`.
@@ -110,9 +114,9 @@ do not delete them from vendored copies.)
 GPLv3-compatible. Obligation: do not use the names of the copyright holders or contributors to
 endorse derived products; retain the notice and disclaimer.
 
-### BSD-2-Clause (1)
+### BSD-2-Clause (2)
 
-`github.com/pkg/errors`. GPLv3-compatible; retain the notice.
+`github.com/emirpasic/gods`, `github.com/pkg/errors`. GPLv3-compatible; retain the notice.
 
 ### ISC (3)
 
@@ -139,6 +143,27 @@ shipping their source (they are unmodified upstream modules, pinned in `go.mod`/
 > (`github.com/go-llsqlite/adapter`, `main`) contains `LICENSE` = MPL-2.0
 > (GitHub license API: `spdx_id: MPL-2.0`), so it is recorded as MPL-2.0. This is the only
 > build dependency whose license could not be read from the module cache.
+
+### The go-git backend pin (plan.md §3.4)
+
+`github.com/go-git/go-git/v6 v6.0.0-beta.1` is a **pre-release** pin and the only one in the
+build: v5 is the last GA line, but v6 is where upstream development lives, so pinning v5 would
+buy a stable API at the cost of a branch that will not receive the compatibility work this
+project depends on. The backend itself only uses the core API (`PlainInit`, `PlainOpen`,
+`Worktree`, `Repository.Log`), which is the part of v6 least likely to move.
+The pin is exact (no `@latest`, no branch), `go.sum` fixes the bytes, and bumping it is an audit
+event like any other dependency change: re-read `COMPATIBILITY.md` for the porcelain the backend
+uses, re-run `make check`/`make e2e`, and update this file and plan.md §3.4 in the same commit.
+The beta is a licence-audit non-event: go-git and go-billy/v6 are Apache-2.0, GPLv3-compatible,
+unmodified, and carry no field-of-use or additional-restriction terms. The rest of the tree
+(`go-crypto`, `gcfg/v2`, `circl`, `gods`, `ssh_config`, `go-diff`, `sha1cd`, and the Windows-only
+`go-winio`) was classified above from its own license files; none is copyleft beyond
+Apache-2.0/BSD/MIT and none is patched by this project.
+
+`github.com/Microsoft/go-winio` is imported only under `//go:build windows`, so it is absent from
+the linux/darwin binaries the release workflow publishes and from the `go list -deps ./...` basis
+above (MIT, audited from the module cache). It stays in `go.mod` because `go mod tidy` is
+platform-independent.
 
 ### No other licenses
 
