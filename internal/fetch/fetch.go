@@ -22,8 +22,8 @@ import (
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/fsx"
 	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/gittorent/internal/mirror"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/state"
 	"github.com/pijalu/gittorent/internal/swarm"
@@ -380,9 +380,8 @@ func checkArtifactMetainfo(miBytes []byte, want snapshot.Artifact) (artifact.Inf
 }
 
 // buildMirror applies the signed snapshot to a freshly built bare mirror and
-// swaps it into place only after every check passes. Each signed chunk is a
-// self-contained Git pack, so the mirror is built by handing every pack to
-// canonical `git index-pack` and letting Git decide what the objects mean.
+// swaps it into place only after every check passes. The mechanics live in
+// package mirror; this wrapper only picks the engine.
 func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirrorDir string,
 	chunks map[string]string,
 ) error {
@@ -390,80 +389,7 @@ func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirro
 	if err != nil {
 		return err
 	}
-	staging := fmt.Sprintf("%s.new-%d", mirrorDir, os.Getpid())
-	if err := os.RemoveAll(staging); err != nil {
-		return fmt.Errorf("clear staging mirror: %w", err)
-	}
-	if err := runner.InitMirror(ctx, staging); err != nil {
-		return err
-	}
-	if err := indexChunks(ctx, runner, staging, snap, chunks); err != nil {
-		_ = os.RemoveAll(staging)
-		return err
-	}
-	if err := runner.ReconcileRefs(ctx, staging, snap.Head.Ref, snap.Refs); err != nil {
-		_ = os.RemoveAll(staging)
-		return err
-	}
-	if err := runner.Fsck(ctx, staging); err != nil {
-		_ = os.RemoveAll(staging)
-		return err
-	}
-	applied, err := runner.CurrentRefs(ctx, staging)
-	if err != nil {
-		return err
-	}
-	if !equalRefs(applied, snap.Refs) {
-		return fmt.Errorf("%w: mirror has %d refs, snapshot has %d", ErrRefMismatch, len(applied), len(snap.Refs))
-	}
-	return swapMirror(staging, mirrorDir)
-}
-
-// indexChunks installs every downloaded chunk into the staging mirror, checking
-// each file against the signed digest first: index-pack would happily accept a
-// well-formed pack that is not the one the snapshot signed.
-func indexChunks(ctx context.Context, runner gitops.Ops, staging string, snap *snapshot.Snapshot,
-	chunks map[string]string,
-) error {
-	for _, want := range snap.Artifacts {
-		path := chunks[want.InfoHash]
-		if path == "" {
-			return fmt.Errorf("%w: chunk %s was not downloaded", torrentx.ErrArtifactMismatch, want.InfoHash)
-		}
-		if !matchesSigned(path, want) {
-			return fmt.Errorf("%w: chunk %s does not match the signed digest", torrentx.ErrArtifactMismatch, want.InfoHash)
-		}
-		if err := runner.IndexPack(ctx, staging, path); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// swapMirror replaces mirrorDir with staging, restoring the previous mirror if
-// the swap fails. A failed fetch therefore never leaves an unusable mirror.
-func swapMirror(staging, mirrorDir string) error {
-	previous := mirrorDir + ".old"
-	if err := os.RemoveAll(previous); err != nil {
-		return fmt.Errorf("clear previous mirror backup: %w", err)
-	}
-	hadPrevious := false
-	if _, err := os.Stat(mirrorDir); err == nil {
-		if err := os.Rename(mirrorDir, previous); err != nil {
-			return fmt.Errorf("set aside previous mirror: %w", err)
-		}
-		hadPrevious = true
-	}
-	if err := os.Rename(staging, mirrorDir); err != nil {
-		if hadPrevious {
-			_ = os.Rename(previous, mirrorDir)
-		}
-		return fmt.Errorf("install verified mirror: %w", err)
-	}
-	if hadPrevious {
-		_ = os.RemoveAll(previous)
-	}
-	return nil
+	return mirror.Build(ctx, runner, dir, snap, mirrorDir, chunks)
 }
 
 // persistSnapshot stores the raw snapshot bytes for audit next to the state.
@@ -477,16 +403,4 @@ func persistSnapshot(dir string, snap *snapshot.Snapshot, digest string) error {
 		return fmt.Errorf("store snapshot %d (digest %s): %w", snap.Sequence, digest, err)
 	}
 	return nil
-}
-
-func equalRefs(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for name, oid := range a {
-		if b[name] != oid {
-			return false
-		}
-	}
-	return true
 }
