@@ -26,8 +26,6 @@ var (
 	ErrUnsupportedObjectFormat = errors.New("unsupported git object format")
 	// ErrEmptyRepository reports a repository with no published refs.
 	ErrEmptyRepository = errors.New("repository has no refs in the published namespaces")
-	// ErrEmptyBundle reports that Git refused to write an empty bundle.
-	ErrEmptyBundle = errors.New("empty bundle: no objects to publish")
 )
 
 // Runner executes git commands.

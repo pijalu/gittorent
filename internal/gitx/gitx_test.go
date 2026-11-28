@@ -187,8 +187,8 @@ func TestExportExcludesSecretsAndUnreachableData(t *testing.T) {
 	assertExportIsClean(t, r, clone, head, unreachable)
 }
 
-// publishAndClone exports the published refs of src into a fresh mirror and
-// clones that mirror, returning the clone directory.
+// publishAndClone packs the objects reachable from src's published refs into a
+// fresh mirror and clones that mirror, returning the clone directory.
 func publishAndClone(t *testing.T, r *Runner, src, mirror, clone string) string {
 	t.Helper()
 	ctx := context.Background()
@@ -197,22 +197,13 @@ func publishAndClone(t *testing.T, r *Runner, src, mirror, clone string) string 
 	if err != nil {
 		t.Fatalf("PublicRefs: %v", err)
 	}
-	bundlePath := filepath.Join(t.TempDir(), "export.bundle")
-	revs := make([]string, 0, len(set.Refs))
-	for name := range set.Refs {
-		revs = append(revs, name)
-	}
-	if err := repo.CreateBundle(ctx, bundlePath, revs, nil); err != nil {
-		t.Fatalf("CreateBundle: %v", err)
-	}
+	packPath := filepath.Join(t.TempDir(), "export.pack")
+	packObjectsInto(t, r, repo.GitDir, sortedKeys(set.Refs), packPath)
 	if err := r.InitMirror(ctx, mirror); err != nil {
 		t.Fatalf("InitMirror: %v", err)
 	}
-	if err := r.VerifyBundle(ctx, mirror, bundlePath); err != nil {
-		t.Fatalf("VerifyBundle: %v", err)
-	}
-	if err := r.Unbundle(ctx, mirror, bundlePath); err != nil {
-		t.Fatalf("Unbundle: %v", err)
+	if err := r.IndexPack(ctx, mirror, packPath); err != nil {
+		t.Fatalf("IndexPack: %v", err)
 	}
 	if err := r.ReconcileRefs(ctx, mirror, set.Head, set.Refs); err != nil {
 		t.Fatalf("ReconcileRefs: %v", err)
@@ -222,6 +213,27 @@ func publishAndClone(t *testing.T, r *Runner, src, mirror, clone string) string 
 	}
 	gittest.Clone(t, mirror, clone)
 	return clone
+}
+
+// packObjectsInto writes one self-contained pack of every object reachable from
+// revs into path. It is the test-side stand-in for a published chunk set.
+func packObjectsInto(t *testing.T, r *Runner, repoDir string, revs []string, path string) {
+	t.Helper()
+	ctx := context.Background()
+	objects, err := r.ReachableObjects(ctx, repoDir, revs)
+	if err != nil {
+		t.Fatalf("ReachableObjects: %v", err)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("create pack %s: %v", path, err)
+	}
+	if err := r.PackObjects(ctx, repoDir, file, objects); err != nil {
+		t.Fatalf("PackObjects: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close pack %s: %v", path, err)
+	}
 }
 
 func assertExportIsClean(t *testing.T, r *Runner, clone, head, unreachable string) {
@@ -250,85 +262,6 @@ func assertExportIsClean(t *testing.T, r *Runner, clone, head, unreachable strin
 	}
 }
 
-func TestCreateBundleEmpty(t *testing.T) {
-	r := newRunner(t)
-	ctx := context.Background()
-	work := filepath.Join(t.TempDir(), "work")
-	gittest.InitWorktree(t, work, "main")
-	repo := openRepo(t, r, work)
-	set, err := repo.PublicRefs(ctx)
-	if err != nil {
-		t.Fatalf("PublicRefs: %v", err)
-	}
-	out := filepath.Join(t.TempDir(), "empty.bundle")
-	err = repo.CreateBundle(ctx, out, []string{"refs/heads/main"}, []string{set.OID})
-	if !errors.Is(err, ErrEmptyBundle) {
-		t.Fatalf("CreateBundle error = %v, want ErrEmptyBundle", err)
-	}
-}
-
-func TestIncrementalBundleNeedsPrerequisite(t *testing.T) {
-	r, mirror, deltaBundle, next := incrementalFixture(t)
-
-	emptyRepo := filepath.Join(t.TempDir(), "empty.git")
-	if err := r.InitMirror(context.Background(), emptyRepo); err != nil {
-		t.Fatalf("InitMirror: %v", err)
-	}
-	if err := r.VerifyBundle(context.Background(), emptyRepo, deltaBundle); err == nil {
-		t.Fatal("VerifyBundle accepted a delta bundle whose prerequisite is absent")
-	}
-	if err := r.VerifyBundle(context.Background(), mirror, deltaBundle); err != nil {
-		t.Fatalf("VerifyBundle delta: %v", err)
-	}
-	if err := r.Unbundle(context.Background(), mirror, deltaBundle); err != nil {
-		t.Fatalf("Unbundle delta: %v", err)
-	}
-	if err := r.ReconcileRefs(context.Background(), mirror, "refs/heads/main", map[string]string{"refs/heads/main": next}); err != nil {
-		t.Fatalf("ReconcileRefs: %v", err)
-	}
-	set, err := openRepo(t, r, mirror).PublicRefs(context.Background())
-	if err != nil {
-		t.Fatalf("PublicRefs mirror: %v", err)
-	}
-	if set.OID != next {
-		t.Fatalf("mirror head = %s, want %s", set.OID, next)
-	}
-	if err := r.Fsck(context.Background(), mirror); err != nil {
-		t.Fatalf("Fsck: %v", err)
-	}
-}
-
-// incrementalFixture builds a mirror holding the base commit plus a delta bundle
-// that can only be applied to it.
-func incrementalFixture(t *testing.T) (*Runner, string, string, string) {
-	t.Helper()
-	r := newRunner(t)
-	ctx := context.Background()
-	dir := t.TempDir()
-	work := filepath.Join(dir, "work")
-	base := gittest.InitWorktree(t, work, "main")
-	repo := openRepo(t, r, work)
-
-	baseBundle := filepath.Join(dir, "base.bundle")
-	if err := repo.CreateBundle(ctx, baseBundle, []string{"refs/heads/main"}, nil); err != nil {
-		t.Fatalf("CreateBundle base: %v", err)
-	}
-	mirror := filepath.Join(dir, "mirror.git")
-	if err := r.InitMirror(ctx, mirror); err != nil {
-		t.Fatalf("InitMirror: %v", err)
-	}
-	if err := r.Unbundle(ctx, mirror, baseBundle); err != nil {
-		t.Fatalf("Unbundle base: %v", err)
-	}
-
-	next := gittest.Commit(t, work, "second.txt", "second\n", "second commit")
-	deltaBundle := filepath.Join(dir, "delta.bundle")
-	if err := repo.CreateBundle(ctx, deltaBundle, []string{"refs/heads/main"}, []string{base}); err != nil {
-		t.Fatalf("CreateBundle delta: %v", err)
-	}
-	return r, mirror, deltaBundle, next
-}
-
 func TestReconcileRefsDeletesExtrasAndRejectsBadNames(t *testing.T) {
 	r := newRunner(t)
 	ctx := context.Background()
@@ -340,16 +273,14 @@ func TestReconcileRefsDeletesExtrasAndRejectsBadNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PublicRefs: %v", err)
 	}
-	bundlePath := filepath.Join(dir, "export.bundle")
-	if err := repo.CreateBundle(ctx, bundlePath, []string{"refs/heads/main"}, nil); err != nil {
-		t.Fatalf("CreateBundle: %v", err)
-	}
+	bundlePath := filepath.Join(dir, "export.pack")
+	packObjectsInto(t, r, repo.GitDir, []string{"refs/heads/main"}, bundlePath)
 	mirror := filepath.Join(dir, "mirror.git")
 	if err := r.InitMirror(ctx, mirror); err != nil {
 		t.Fatalf("InitMirror: %v", err)
 	}
-	if err := r.Unbundle(ctx, mirror, bundlePath); err != nil {
-		t.Fatalf("Unbundle: %v", err)
+	if err := r.IndexPack(ctx, mirror, bundlePath); err != nil {
+		t.Fatalf("IndexPack: %v", err)
 	}
 	gittest.Git(t, mirror, "update-ref", "refs/heads/stale", head)
 	gittest.Git(t, mirror, "update-ref", "refs/tags/v1", head)

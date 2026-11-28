@@ -15,7 +15,7 @@ import (
 	"github.com/pijalu/gittorent/internal/refs"
 )
 
-// InitMirror creates an empty bare mirror suitable for applying bundles.
+// InitMirror creates an empty bare mirror suitable for installing chunk packs.
 func (r *Runner) InitMirror(ctx context.Context, dir string) error {
 	if err := r.Run(ctx, "", "init", "-q", "--bare", dir); err != nil {
 		return fmt.Errorf("init bare mirror: %w", err)
@@ -35,51 +35,6 @@ func (r *Runner) InitMirror(ctx context.Context, dir string) error {
 func (r *Runner) IsEmptyRepo(ctx context.Context, dir string) bool {
 	err := r.Run(ctx, dir, "rev-parse", "--verify", "HEAD")
 	return err != nil
-}
-
-// CreateBundle writes a bundle of revs to out, excluding prerequisites.
-// It returns ErrEmptyBundle when Git refuses to produce an empty bundle.
-func (r *Repo) CreateBundle(ctx context.Context, out string, revs, prerequisites []string) error {
-	if len(revs) == 0 {
-		return fmt.Errorf("create bundle: %w", ErrEmptyBundle)
-	}
-	args := append([]string{"-C", r.GitDir, "bundle", "create", out}, revs...)
-	if len(prerequisites) > 0 {
-		args = append(args, "--not")
-		args = append(args, prerequisites...)
-	}
-	if _, err := r.Runner.Output(ctx, "", args...); err != nil {
-		if isEmptyBundleError(err) {
-			return fmt.Errorf("%w: %v", ErrEmptyBundle, err)
-		}
-		return fmt.Errorf("create bundle: %w", err)
-	}
-	return nil
-}
-
-func isEmptyBundleError(err error) bool {
-	var cmdErr *CommandError
-	if !errors.As(err, &cmdErr) {
-		return false
-	}
-	return strings.Contains(strings.ToLower(cmdErr.Stderr), "empty bundle")
-}
-
-// VerifyBundle runs `git bundle verify` in repoDir, which must hold any
-// prerequisites the bundle declares.
-func (r *Runner) VerifyBundle(ctx context.Context, repoDir, bundlePath string) error {
-	if err := r.Run(ctx, repoDir, "bundle", "verify", "--quiet", bundlePath); err != nil {
-		return fmt.Errorf("verify bundle %s: %w", bundlePath, err)
-	}
-	return nil
-}
-
-// Unbundle imports a bundle's objects into the mirror without touching refs.
-func (r *Runner) Unbundle(ctx context.Context, mirrorDir, bundlePath string) error {
-	if err := r.Run(ctx, mirrorDir, "bundle", "unbundle", bundlePath); err != nil {
-		return fmt.Errorf("unbundle %s: %w", bundlePath, err)
-	}
-	return nil
 }
 
 // ValidateRefName asks canonical Git whether name is a valid ref name.
