@@ -31,7 +31,7 @@ guess about intent; each finding states the command, the output, and the consequ
 | 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | **fixed** |
 | 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | **fixed** |
 | 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | **fixed** |
-| 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | open |
+| 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | **fixed** |
 | 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | open |
 
 ## 1. A pointer clone cannot move forward
@@ -124,6 +124,22 @@ cap). Publishing this repository made the client seed at line rate for as long a
 
 ## 5. Small repositories pay full price per publication
 
+**Fixed.** Chunk planning now aims at a target: `--chunk-bytes` / `GOT_CHUNK_BYTES`, default 512 KB,
+which replaces the pair of bounds nobody could reach (MinBytes 1 MB with one commit in four as a
+boundary, so a small history was always a single chunk). On the fixture that produced the finding,
+five 300 KB commits:
+
+| target | chunks | update rebuilds |
+| --- | --- | --- |
+| 4 MB | 1 | 1 of 1 (the whole repository) |
+| 512 KB (default) | 3 | 1 of 3 |
+| 64 KB | 5 | 1 of 5 |
+
+This repository plans 13 chunks at the default, and a one-line commit rebuilds one of them.
+`TestE2EChunkBytesBoundsWhatAnUpdateCosts` asserts the update rebuilds fewer chunks than exist, and
+`TestE2EChunkBytesFlagIsHonoured` asserts the flag splits further. The cost is more torrents (and one
+announcement each), stated in docs/concepts.md.
+
 ```
 sequence 1  chunks 1 (new 1, already staged 0)
 sequence 2  chunks 1 (new 1, already staged 0)
@@ -174,7 +190,7 @@ Worth stating so the list above is not mistaken for "nothing works":
 2. ~~[#13](https://github.com/pijalu/gittorent/issues/13) log hygiene~~ — done.
 3. ~~[#9](https://github.com/pijalu/gittorent/issues/9) cache pruning~~ — done.
 4. ~~[#10](https://github.com/pijalu/gittorent/issues/10) resource limits~~ — done.
-5. [#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing — bandwidth per update.
+5. ~~[#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing~~ — done.
 6. [#12](https://github.com/pijalu/gittorent/issues/12) self-dial — tidiness with a measurable cost only
    at scale.
 

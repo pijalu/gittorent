@@ -148,6 +148,26 @@ got: invalid magnet link: xt "urn:btmh:1220deadbeef" is not a urn:btih: info-has
 `GOT_DHT=off` (or `--offline`) disables name discovery; `--bootstrap NODE` points a client at a
 private DHT instead of the public routers.
 
+## What an update costs, and the knob that decides it
+
+History is split into chunks before anything is signed, and a chunk's identity is its bytes: an
+update re-sends only the chunks whose object lists changed. Boundaries are content-defined — a
+commit's own id decides whether it may end a chunk — so appending to a fork leaves the earlier
+chunks identical to its upstream's.
+
+That makes the chunk size the number that decides what an update costs. It is `--chunk-bytes`
+(`GOT_CHUNK_BYTES`), default **512k**, measured on a five-commit fixture of 300 KB files:
+
+| target | chunks | an update rebuilds |
+| --- | --- | --- |
+| 4 MB (the old behaviour) | 1 | 1 of 1 — the whole repository |
+| 512 KB (default) | 3 | 1 of 3 — about a third |
+| 64 KB (`--chunk-bytes 64k`) | 5 | 1 of 5 |
+
+The trade is torrent count against update size: a smaller target means more torrents (and one DHT
+announcement each) but a publication that costs roughly one chunk instead of the repository. This
+repository (7 MB of history) plans 13 chunks at the default.
+
 ## Verification order
 
 Fixed and load-bearing — every consumer runs it before a single object reaches Git:

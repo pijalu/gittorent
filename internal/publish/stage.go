@@ -43,13 +43,14 @@ type stagedPublication struct {
 // before the snapshot is signed: nothing may be signed that does not already
 // reconstruct the ref state being published.
 func stageChunks(ctx context.Context, runner gitops.Ops, repo gitops.Repo, refSet *gitops.RefSet,
-	stateDir string, sequence int64,
+	stateDir string, sequence int64, chunkBytes int64,
 ) (*stagedPublication, error) {
 	dataDir := DataDir(stateDir)
 	scratch := filepath.Join(stateDir, "scratch", strconv.FormatInt(sequence, 10))
 	defer func() { _ = os.RemoveAll(scratch) }()
 
-	packs, err := chunk.PlanRepository(ctx, runner, repo, refSet.Refs, scratch, chunk.Options{})
+	packs, err := chunk.PlanRepository(ctx, runner, repo, refSet.Refs, scratch,
+		chunk.Options{TargetBytes: chunkBytes})
 	if err != nil {
 		return nil, err
 	}

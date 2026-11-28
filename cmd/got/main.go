@@ -145,12 +145,13 @@ func runVersion(w io.Writer) error {
 
 // seedFlags are shared by publish and serve.
 type seedFlags struct {
-	repo    string
-	pointer string
-	listen  string
-	torrent string
-	limits  limitFlags
-	dht     dhtFlags
+	repo       string
+	pointer    string
+	listen     string
+	torrent    string
+	chunkBytes string
+	limits     limitFlags
+	dht        dhtFlags
 }
 
 func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
@@ -159,6 +160,8 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 	fs.StringVar(&f.pointer, "pointer", "", "pointer file location (default <git-dir>/got/pointer.json)")
 	fs.StringVar(&f.listen, "listen", ":0", "torrent listen address (empty host accepts every interface)")
 	fs.StringVar(&f.torrent, "torrent", "", "also write the publication as a .torrent file at this path")
+	fs.StringVar(&f.chunkBytes, "chunk-bytes", "",
+		"chunk size to aim for, e.g. 256k or 2M (default 512k, or GOT_CHUNK_BYTES)")
 	f.limits.register(fs)
 	f.dht.register(fs, true)
 	if err := fs.Parse(args); err != nil {
@@ -231,6 +234,10 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 	if err != nil {
 		return err
 	}
+	chunkBytes, err := resolveChunkBytes(flags.chunkBytes)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -240,6 +247,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		ListenAddr:  flags.listen,
 		TorrentPath: flags.torrent,
 		Limits:      limits,
+		ChunkBytes:  chunkBytes,
 	})
 	if err != nil {
 		return err

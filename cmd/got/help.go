@@ -73,6 +73,7 @@ var helpTopics = map[string]helpEntry{
 			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			`--chunk-bytes SIZE   chunk size to aim for, e.g. 256k (default 512k, or GOT_CHUNK_BYTES)`,
 			`--max-upload RATE    cap what this seeder sends, e.g. 500k (default unlimited, or GOT_MAX_UPLOAD)`,
 			`--max-download RATE  cap what this node receives (default unlimited, or GOT_MAX_DOWNLOAD)`,
 			`--max-peers N        cap established connections per torrent (default the library's, or GOT_MAX_PEERS)`,

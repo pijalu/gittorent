@@ -56,6 +56,9 @@ type Options struct {
 	// `.torrent` file: the snapshot torrent with the publisher's addresses added, so
 	// the publication can be handed over as a document instead of a link.
 	TorrentPath string
+	// ChunkBytes is the chunk size to aim for. Zero means the default, which is chosen so
+	// that an update costs about one chunk rather than the whole repository.
+	ChunkBytes int64
 	// Limits bounds what the seeder may consume. Zero fields mean unlimited, which is
 	// the right answer for a laptop; a service sets them once.
 	Limits torrentx.Limits
@@ -244,7 +247,7 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 	if prev != nil {
 		sequence = prev.Sequence + 1
 	}
-	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence)
+	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence, opts.ChunkBytes)
 	if err != nil {
 		return nil, err
 	}

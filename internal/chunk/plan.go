@@ -25,22 +25,35 @@ import (
 	"github.com/pijalu/gittorent/internal/gitops"
 )
 
-// Planning defaults. MinBytes is the size after which a commit boundary may end
-// a chunk; MaxBytes is the safety valve that ends one regardless.
+// Planning defaults.
+//
+// The number that matters to a user is not the chunk count, it is what an *update*
+// costs: publishing a commit re-sends every chunk whose object list changed. With one
+// large chunk, a small repository pays for its whole self on every publication — measured
+// at 132 KB growing to 4.3 MB over five publications of a five-commit fixture. A target of
+// half a megabyte bounds that cost at roughly one chunk, at the price of more torrents:
+// half a megabyte per torrent is the trade this default makes, and --chunk-bytes moves it.
 const (
-	DefaultMinBytes int64 = 1 << 20
-	DefaultMaxBytes int64 = 64 << 20
-	// DefaultBoundaryRange is how many leading object-id values count as a
-	// boundary: one commit in DefaultBoundaryRange ends a chunk, so a chunk holds
-	// roughly DefaultBoundaryRange * MinBytes bytes. The maximum, 16, makes every
-	// commit a boundary.
-	DefaultBoundaryRange = 4
+	// DefaultTargetBytes is the chunk size to aim for.
+	DefaultTargetBytes int64 = 512 << 10
+	// DefaultMinBytes is the size after which a commit boundary may end a chunk.
+	DefaultMinBytes int64 = DefaultTargetBytes
+	// DefaultMaxBytes is the safety valve that ends a chunk regardless.
+	DefaultMaxBytes int64 = 8 * DefaultTargetBytes
+	// DefaultBoundaryRange is how many leading object-id values count as a boundary: one
+	// commit in DefaultBoundaryRange ends a chunk. The maximum, 16, makes every commit a
+	// boundary, which is what keeps a chunk near the target instead of a multiple of it.
+	DefaultBoundaryRange = 16
 	// maxBoundaryRange is the number of distinct leading hex digits.
 	maxBoundaryRange = 16
 )
 
 // Options tunes chunk planning. Zero values select the defaults.
 type Options struct {
+	// TargetBytes is the chunk size to aim for: it sets MinBytes and, at eight times its
+	// value, the MaxBytes safety valve. It is the one knob a user needs, and the publish
+	// commands expose it as --chunk-bytes.
+	TargetBytes int64
 	// MinBytes is the size after which a commit boundary may end a chunk.
 	MinBytes int64
 	// MaxBytes ends a chunk unconditionally once it is reached.
@@ -52,6 +65,12 @@ type Options struct {
 
 // withDefaults returns a copy with every unset bound replaced.
 func (o Options) withDefaults() Options {
+	if o.TargetBytes > 0 {
+		// An explicit target wins over the individual bounds: one number to reason about.
+		o.MinBytes = o.TargetBytes
+		o.MaxBytes = 8 * o.TargetBytes
+		o.BoundaryRange = maxBoundaryRange
+	}
 	if o.MinBytes <= 0 {
 		o.MinBytes = DefaultMinBytes
 	}

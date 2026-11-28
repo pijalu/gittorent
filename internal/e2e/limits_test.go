@@ -97,9 +97,14 @@ func seederAddress(t *testing.T, output string) string {
 
 // incompressible returns size bytes of deterministic pseudo-random data, so git cannot
 // deflate the fixture down to nothing and a rate cap has real bytes to bound.
-func incompressible(size int) string {
+func incompressible(size int) string { return incompressibleSalted(size, 0) }
+
+// incompressibleSalted is incompressible with a distinct seed, so two files are two objects.
+// Without the salt every fixture blob would be the same blob, and a test that means to build
+// a history of five large files would build five names for one.
+func incompressibleSalted(size, salt int) string {
 	out := make([]byte, size)
-	state := uint64(0x2545F4914F6CDD1D)
+	state := uint64(0x2545F4914F6CDD1D) + uint64(salt)*0x9E3779B97F4A7C15
 	for i := range out {
 		state ^= state << 13
 		state ^= state >> 7

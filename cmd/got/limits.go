@@ -5,6 +5,7 @@ package main
 
 import (
 	"flag"
+	"os"
 
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
@@ -52,4 +53,21 @@ func (f *limitFlags) resolve() (torrentx.Limits, error) {
 		}
 	}
 	return limits, nil
+}
+
+// EnvChunkBytes is the environment variable a service sets instead of passing --chunk-bytes
+// on every publication.
+const EnvChunkBytes = "GOT_CHUNK_BYTES"
+
+// resolveChunkBytes turns the flag, the environment and the default into a chunk target. A
+// flag beats the environment, which beats chunk.DefaultTargetBytes (zero means "use it").
+func resolveChunkBytes(flagValue string) (int64, error) {
+	if flagValue != "" {
+		return torrentx.ParseRate(flagValue)
+	}
+	value := os.Getenv(EnvChunkBytes)
+	if value == "" {
+		return 0, nil
+	}
+	return torrentx.ParseRate(value)
 }
