@@ -16,15 +16,29 @@ import (
 // goGitModule is the only dependency the boundary rule names.
 const goGitModule = "github.com/go-git/go-git/v6"
 
-// TestGoGitStaysBehindTheBoundary enforces plan.md §3.4 the way a rule that
-// matters has to be enforced: by failing the build, not by being remembered.
-// Local repository work goes through this package; pack assembly, pack indexing,
-// integrity checking and the wire protocol stay on canonical git, so no other
-// package may import go-git — including the ones that publish or verify bytes.
+// modulePath is got's own module path, used to spot imports of one engine by the
+// packages that are supposed to go through the engine selector.
+const modulePath = "github.com/pijalu/gittorent"
+
+// TestGoGitStaysBehindTheBoundary enforces plan.md §3.4 (as amended by M18) the
+// way a rule that matters has to be enforced: by failing the build, not by
+// being remembered. Every Git operation got needs is one engine or the other
+// behind the gitops.Ops contract; go-git is reachable only through this package,
+// and canonical git only through internal/gitx. Nothing above the two engines
+// may import either one directly — they go through internal/gitengine, so one
+// place decides which engine answers.
 func TestGoGitStaysBehindTheBoundary(t *testing.T) {
 	root := filepath.Join("..", "..")
 	imports := importsByDir(t, root)
 
+	requireGoGitOnlyInBackend(t, root, imports)
+	requireCanonicalGitStillRuns(t, imports, root)
+	requireOneEngineSelector(t, root, imports)
+}
+
+// requireGoGitOnlyInBackend allows go-git imports in one package only.
+func requireGoGitOnlyInBackend(t *testing.T, root string, imports map[string]map[string][]string) {
+	t.Helper()
 	found := false
 	for dir, modules := range imports {
 		files, ok := modules[goGitModule]
@@ -43,10 +57,12 @@ func TestGoGitStaysBehindTheBoundary(t *testing.T) {
 	if !found {
 		t.Fatalf("no package imports %s; the go-git backend is the point of the rule", goGitModule)
 	}
+}
 
-	// The other half of the rule: canonical git is still what runs. internal/gitx
-	// must reach real git through os/exec, and it must not have drifted onto the
-	// go-git backend for pack/index/fsck/upload-pack work.
+// requireCanonicalGitStillRuns keeps internal/gitx on real git: it must reach the
+// binary through os/exec and must not have drifted onto go-git.
+func requireCanonicalGitStillRuns(t *testing.T, imports map[string]map[string][]string, root string) {
+	t.Helper()
 	gitx := imports[filepath.Join(root, "internal", "gitx")]
 	if len(gitx) == 0 {
 		t.Fatalf("the walk found no imports for internal/gitx")
@@ -55,8 +71,46 @@ func TestGoGitStaysBehindTheBoundary(t *testing.T) {
 		t.Fatalf("internal/gitx no longer imports os/exec: canonical git is no longer the runner")
 	}
 	if mods, ok := gitx[goGitModule]; ok {
-		t.Fatalf("internal/gitx imports %s; pack/index/fsck/upload-pack stay on canonical git", mods)
+		t.Fatalf("internal/gitx imports %s; canonical git must not be answered by go-git", mods)
 	}
+}
+
+// requireOneEngineSelector is the M18 half: the two engines are interchangeable,
+// so no package above them may name one. internal/gitengine is the only chooser,
+// and test files may reach an engine directly to author a fixture.
+func requireOneEngineSelector(t *testing.T, root string, imports map[string]map[string][]string) {
+	t.Helper()
+	for dir, modules := range imports {
+		rel, err := filepath.Rel(root, dir)
+		if err != nil {
+			t.Fatalf("rel %s: %v", dir, err)
+		}
+		slash := filepath.ToSlash(rel)
+		if namesAnEngine(slash) {
+			continue
+		}
+		for _, engine := range []string{"internal/gitx", "internal/gitlocal"} {
+			mods := productionFiles(modules[modulePath+"/"+engine])
+			if len(mods) == 0 {
+				continue
+			}
+			t.Fatalf("%s imports %s (%v); the pipeline must go through internal/gitengine, "+
+				"or got grows a hard git dependency again", slash, engine, mods)
+		}
+	}
+}
+
+// namesAnEngine reports whether the package is allowed to name an engine.
+func namesAnEngine(slash string) bool {
+	switch slash {
+	case "cmd/got":
+		return true // the CLI reports which engine answered
+	case "internal/helper":
+		return true // the remote helper is upload-pack's client, canonical by definition
+	case "internal/gitengine":
+		return true // this is the one package allowed to name both engines
+	}
+	return false
 }
 
 // importsByDir maps a directory to the modules the Go files in it import.
@@ -81,6 +135,18 @@ func importsByDir(t *testing.T, root string) map[string]map[string][]string {
 	}
 	if err := filepath.WalkDir(root, walk); err != nil {
 		t.Fatalf("walk %s: %v", root, err)
+	}
+	return out
+}
+
+// productionFiles filters out _test.go files: tests may reach an engine
+// directly to author a fixture, only shipped code may not.
+func productionFiles(files []string) []string {
+	var out []string
+	for _, name := range files {
+		if !strings.HasSuffix(name, "_test.go") {
+			out = append(out, name)
+		}
 	}
 	return out
 }

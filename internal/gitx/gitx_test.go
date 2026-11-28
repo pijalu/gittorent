@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/gittest"
 )
 
@@ -23,7 +24,7 @@ func newRunner(t *testing.T) *Runner {
 	return r
 }
 
-func openRepo(t *testing.T, r *Runner, dir string) *Repo {
+func openRepo(t *testing.T, r *Runner, dir string) gitops.Repo {
 	t.Helper()
 	repo, err := r.Open(context.Background(), dir)
 	if err != nil {
@@ -69,11 +70,11 @@ func TestOpenWorktreeAndBare(t *testing.T) {
 	gittest.InitWorktree(t, work, "main")
 
 	repo := openRepo(t, r, work)
-	if repo.Bare {
+	if repo.Bare() {
 		t.Fatal("worktree reported as bare")
 	}
-	if !strings.HasSuffix(repo.GitDir, ".git") {
-		t.Fatalf("git dir %q does not look like a worktree .git", repo.GitDir)
+	if !strings.HasSuffix(repo.GitDir(), ".git") {
+		t.Fatalf("git dir %q does not look like a worktree .git", repo.GitDir())
 	}
 
 	bare := filepath.Join(dir, "bare.git")
@@ -81,7 +82,7 @@ func TestOpenWorktreeAndBare(t *testing.T) {
 		t.Fatalf("InitMirror: %v", err)
 	}
 	repo = openRepo(t, r, bare)
-	if !repo.Bare {
+	if !repo.Bare() {
 		t.Fatal("bare repository reported as non-bare")
 	}
 }
@@ -198,7 +199,7 @@ func publishAndClone(t *testing.T, r *Runner, src, mirror, clone string) string 
 		t.Fatalf("PublicRefs: %v", err)
 	}
 	packPath := filepath.Join(t.TempDir(), "export.pack")
-	packObjectsInto(t, r, repo.GitDir, sortedKeys(set.Refs), packPath)
+	packObjectsInto(t, r, repo.GitDir(), sortedKeys(set.Refs), packPath)
 	if err := r.InitMirror(ctx, mirror); err != nil {
 		t.Fatalf("InitMirror: %v", err)
 	}
@@ -274,7 +275,7 @@ func TestReconcileRefsDeletesExtrasAndRejectsBadNames(t *testing.T) {
 		t.Fatalf("PublicRefs: %v", err)
 	}
 	bundlePath := filepath.Join(dir, "export.pack")
-	packObjectsInto(t, r, repo.GitDir, []string{"refs/heads/main"}, bundlePath)
+	packObjectsInto(t, r, repo.GitDir(), []string{"refs/heads/main"}, bundlePath)
 	mirror := filepath.Join(dir, "mirror.git")
 	if err := r.InitMirror(ctx, mirror); err != nil {
 		t.Fatalf("InitMirror: %v", err)

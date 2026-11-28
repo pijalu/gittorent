@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitops"
 )
 
 // NamePrefix and NameSuffix bracket a chunk's content address, so a published
@@ -45,7 +45,7 @@ type Pack struct {
 // packs in plan order. Chunks whose bytes coincide collapse onto one pack: the
 // name is the content address, so the second rename simply replaces the first
 // with identical bytes.
-func Build(ctx context.Context, runner *gitx.Runner, repoDir, scratchDir string, chunks []Chunk) ([]Pack, error) {
+func Build(ctx context.Context, runner gitops.Ops, repoDir, scratchDir string, chunks []Chunk) ([]Pack, error) {
 	if err := os.MkdirAll(scratchDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create chunk scratch directory: %w", err)
 	}
@@ -67,7 +67,7 @@ func Build(ctx context.Context, runner *gitx.Runner, repoDir, scratchDir string,
 
 // buildOne writes one chunk pack and derives its content address from the bytes
 // Git actually produced.
-func buildOne(ctx context.Context, runner *gitx.Runner, repoDir, scratchDir string, index int, c Chunk) (Pack, error) {
+func buildOne(ctx context.Context, runner gitops.Ops, repoDir, scratchDir string, index int, c Chunk) (Pack, error) {
 	tmp, digest, size, err := writePack(ctx, runner, repoDir, scratchDir, index, c)
 	if err != nil {
 		return Pack{}, err
@@ -82,7 +82,7 @@ func buildOne(ctx context.Context, runner *gitx.Runner, repoDir, scratchDir stri
 }
 
 // writePack runs git pack-objects into a temporary file while hashing the stream.
-func writePack(ctx context.Context, runner *gitx.Runner, repoDir, scratchDir string, index int, c Chunk) (string, string, int64, error) {
+func writePack(ctx context.Context, runner gitops.Ops, repoDir, scratchDir string, index int, c Chunk) (string, string, int64, error) {
 	tmp := filepath.Join(scratchDir, fmt.Sprintf(".building-%d.pack", index))
 	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {

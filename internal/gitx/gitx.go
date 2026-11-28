@@ -1,9 +1,14 @@
 // Copyright (C) 2026 Pierre Poissinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package gitx runs canonical Git as a subprocess. Got never reimplements Git
-// object or pack semantics; every Git operation goes through this package with
+// Package gitx runs canonical Git as a subprocess: got's authoritative engine
+// when a `git` binary is on PATH. Every command goes through this package with
 // an argument array and no shell.
+//
+// Since M18 (plan.md §3.4) canonical git is no longer the only engine: when it
+// is absent, internal/gitlocal answers the same gitops.Ops contract on go-git.
+// Both engines satisfy gitops.Ops, which is what makes the transition invisible
+// to the pipeline above them.
 package gitx
 
 import (
@@ -15,8 +20,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/refs"
 )
+
+// Runner is got's canonical-git engine: it implements the same contract the
+// go-git backend implements, so callers never branch on which one they got.
+var _ gitops.Ops = (*Runner)(nil)
 
 // MinVersion is the oldest canonical Git this build supports.
 const MinVersion = "2.40.0"
@@ -167,14 +177,20 @@ func compareVersions(a, b string) int {
 // Repo is a discovered Git repository.
 type Repo struct {
 	Runner *Runner
-	// GitDir is the absolute Git directory (the repository itself when bare).
-	GitDir string
-	Bare   bool
+	// gitDir is the absolute Git directory (the repository itself when bare).
+	gitDir string
+	bare   bool
 }
+
+// GitDir is the absolute Git directory (the repository itself when bare).
+func (r *Repo) GitDir() string { return r.gitDir }
+
+// Bare reports whether the repository has no worktree.
+func (r *Repo) Bare() bool { return r.bare }
 
 // Open discovers the repository containing path and rejects unsupported
 // configurations.
-func (r *Runner) Open(ctx context.Context, path string) (*Repo, error) {
+func (r *Runner) Open(ctx context.Context, path string) (gitops.Repo, error) {
 	if path == "" {
 		path = "."
 	}
@@ -186,7 +202,7 @@ func (r *Runner) Open(ctx context.Context, path string) (*Repo, error) {
 	if len(lines) != 3 {
 		return nil, fmt.Errorf("unexpected rev-parse output %q", out)
 	}
-	repo := &Repo{Runner: r, GitDir: strings.TrimSpace(lines[0]), Bare: strings.TrimSpace(lines[1]) == "true"}
+	repo := &Repo{Runner: r, gitDir: strings.TrimSpace(lines[0]), bare: strings.TrimSpace(lines[1]) == "true"}
 	if format := strings.TrimSpace(lines[2]); format != "sha1" {
 		return nil, fmt.Errorf("%w: %q (got supports SHA-1 repositories only)", ErrUnsupportedObjectFormat, format)
 	}
@@ -194,16 +210,12 @@ func (r *Runner) Open(ctx context.Context, path string) (*Repo, error) {
 }
 
 // RefSet is the published ref state of a repository.
-type RefSet struct {
-	Head string
-	OID  string
-	Refs map[string]string
-}
+type RefSet = gitops.RefSet
 
 // PublicRefs reads refs inside the published namespaces and resolves HEAD to a
 // published branch.
 func (r *Repo) PublicRefs(ctx context.Context) (*RefSet, error) {
-	out, err := r.Runner.Output(ctx, r.GitDir, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/tags")
+	out, err := r.Runner.Output(ctx, r.gitDir, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/tags")
 	if err != nil {
 		return nil, fmt.Errorf("list refs: %w", err)
 	}
@@ -246,7 +258,7 @@ func (r *Repo) resolveHead(ctx context.Context, published map[string]string) (st
 
 // symbolicHead reports the ref HEAD points at, if it is symbolic.
 func (r *Repo) symbolicHead(ctx context.Context) (string, bool) {
-	out, err := r.Runner.Output(ctx, r.GitDir, "symbolic-ref", "-q", "HEAD")
+	out, err := r.Runner.Output(ctx, r.gitDir, "symbolic-ref", "-q", "HEAD")
 	if err != nil {
 		return "", false
 	}

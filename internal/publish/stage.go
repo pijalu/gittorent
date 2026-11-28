@@ -13,7 +13,7 @@ import (
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/chunk"
 	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/magnet"
 )
 
@@ -42,7 +42,7 @@ type stagedPublication struct {
 // stageChunks plans, builds, verifies and stages the publication's chunks. It runs
 // before the snapshot is signed: nothing may be signed that does not already
 // reconstruct the ref state being published.
-func stageChunks(ctx context.Context, runner *gitx.Runner, repo *gitx.Repo, refSet *gitx.RefSet,
+func stageChunks(ctx context.Context, runner gitops.Ops, repo gitops.Repo, refSet *gitops.RefSet,
 	stateDir string, sequence int64,
 ) (*stagedPublication, error) {
 	dataDir := DataDir(stateDir)

@@ -21,7 +21,8 @@ import (
 
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitengine"
+	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/snapshot"
@@ -382,7 +383,7 @@ func checkArtifactMetainfo(miBytes []byte, want snapshot.Artifact) (artifact.Inf
 func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirrorDir string,
 	chunks map[string]string,
 ) error {
-	runner, err := gitx.New(ctx)
+	runner, err := gitengine.Open(ctx)
 	if err != nil {
 		return err
 	}
@@ -418,7 +419,7 @@ func buildMirror(ctx context.Context, dir string, snap *snapshot.Snapshot, mirro
 // indexChunks installs every downloaded chunk into the staging mirror, checking
 // each file against the signed digest first: index-pack would happily accept a
 // well-formed pack that is not the one the snapshot signed.
-func indexChunks(ctx context.Context, runner *gitx.Runner, staging string, snap *snapshot.Snapshot,
+func indexChunks(ctx context.Context, runner gitops.Ops, staging string, snap *snapshot.Snapshot,
 	chunks map[string]string,
 ) error {
 	for _, want := range snap.Artifacts {

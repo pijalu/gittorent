@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/refs"
 )
 
@@ -43,15 +44,7 @@ var packSettings = []string{
 }
 
 // LoggedCommit is one commit plus the objects its first-parent diff introduced.
-type LoggedCommit struct {
-	// OID is the commit object id.
-	OID string
-	// Tree is the commit's root tree.
-	Tree string
-	// Objects lists the new-side object ids of the raw diff: trees along every
-	// changed path (including subdirectories) and changed blobs.
-	Objects []string
-}
+type LoggedCommit = gitops.LoggedCommit
 
 // LogIntroduced walks the commits reachable from revs in parents-before-children
 // order and reports, per commit, the objects its diff against its first parent

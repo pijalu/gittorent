@@ -22,7 +22,7 @@ import (
 
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitengine"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/pointer"
@@ -185,11 +185,12 @@ func recordIdentity(repo *gitlocal.Repo, user string) error {
 }
 
 // initPublisherKey mints the repository signing key `got publish` needs, and
-// reports both the repository ID and where the key lives. Canonical git resolves
-// the git dir, because that is the path the key's location is defined against.
+// reports both the repository ID and where the key lives. The selected engine
+// resolves the git dir, because that is the path the key's location is defined
+// against — the same answer whether git is installed or not.
 func initPublisherKey(repoPath string) error {
 	ctx := context.Background()
-	runner, err := gitx.New(ctx)
+	runner, err := gitengine.Open(ctx)
 	if err != nil {
 		return err
 	}
@@ -197,11 +198,11 @@ func initPublisherKey(repoPath string) error {
 	if err != nil {
 		return err
 	}
-	id, err := publish.Init(opened.GitDir)
+	id, err := publish.Init(opened.GitDir())
 	if err != nil {
 		return err
 	}
-	fmt.Printf("repository %s\nkey %s\n", id, filepath.Join(opened.GitDir, "got", publish.KeyPath))
+	fmt.Printf("repository %s\nkey %s\n", id, filepath.Join(opened.GitDir(), "got", publish.KeyPath))
 	return nil
 }
 
@@ -286,6 +287,11 @@ func runClone(args []string) error {
 	cacheRoot, err := fetch.DefaultCacheRoot()
 	if err != nil {
 		return err
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		// No canonical git: fetch the verified mirror and build the working copy
+		// from it with the local backend, so cloning a snapshot is a base feature.
+		return cloneWithoutGit(*pointerPath, *magnetURI, *repoID, location, target, cacheRoot, &flags)
 	}
 	helperDir, err := helperInstallDir()
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitops"
 )
 
 // Verify proves that the built chunks reconstruct exactly the ref state being
@@ -19,7 +19,7 @@ import (
 // This is the publisher-side twin of the consumer's build step, and it runs
 // before the snapshot is signed so a publication can never name chunks that do
 // not add up to a usable repository.
-func Verify(ctx context.Context, runner *gitx.Runner, scratchDir string, packs []Pack, headRef string, want map[string]string) error {
+func Verify(ctx context.Context, runner gitops.Ops, scratchDir string, packs []Pack, headRef string, want map[string]string) error {
 	mirror := filepath.Join(scratchDir, "verify.git")
 	if err := os.RemoveAll(mirror); err != nil {
 		return fmt.Errorf("clear verification mirror: %w", err)

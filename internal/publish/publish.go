@@ -27,7 +27,8 @@ import (
 	"time"
 
 	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitengine"
+	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/state"
@@ -78,7 +79,7 @@ func (r *Result) NewChunkCount() int { return len(r.Chunks) - r.ReusedChunks }
 // It refreshes the pointer's peer list, which is how a publisher that restarted
 // keeps serving the same immutable artifacts and the same magnet link.
 func Resume(ctx context.Context, opts Options) (*Result, error) {
-	runner, err := gitx.New(ctx)
+	runner, err := gitengine.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -86,12 +87,12 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := LoadKey(repo.GitDir)
+	key, err := LoadKey(repo.GitDir())
 	if err != nil {
 		return nil, err
 	}
-	stateDir := state.PublisherDir(repo.GitDir)
-	previous, err := loadPrevious(repo.GitDir, stateDir, key)
+	stateDir := state.PublisherDir(repo.GitDir())
+	previous, err := loadPrevious(repo.GitDir(), stateDir, key)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +199,7 @@ func LoadKey(gitDir string) (*identity.Key, error) {
 
 // Publish runs the full publication pipeline and returns the running seeder.
 func Publish(ctx context.Context, opts Options) (*Result, error) {
-	runner, err := gitx.New(ctx)
+	runner, err := gitengine.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +207,7 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := LoadKey(repo.GitDir)
+	key, err := LoadKey(repo.GitDir())
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +215,7 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	stateDir := state.PublisherDir(repo.GitDir)
+	stateDir := state.PublisherDir(repo.GitDir())
 	prev, err := loadPublisherState(stateDir, key)
 	if err != nil {
 		return nil, err
@@ -232,7 +233,7 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 
 // publishSnapshot signs the snapshot, stages it as its own torrent, seeds every
 // chunk plus the snapshot, and only then writes state and the pointer.
-func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSet *gitx.RefSet,
+func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSet *gitops.RefSet,
 	stateDir string, prev *state.Publisher, sequence int64, staged *stagedPublication,
 ) (*Result, error) {
 	snap, err := buildSnapshot(opts, key, refSet, prev, sequence, staged.Chunks)

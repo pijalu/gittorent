@@ -12,7 +12,7 @@ import (
 
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/state"
@@ -151,7 +151,7 @@ func loadSnapshotTorrent(stateDir string, record *state.Publisher) ([]byte, erro
 // buildSnapshot assembles and signs the snapshot record for this publication. The
 // chunk list is signed in plan order; the snapshot names no digest it has not
 // already staged and verified.
-func buildSnapshot(opts Options, key *identity.Key, refs *gitx.RefSet, prev *state.Publisher,
+func buildSnapshot(opts Options, key *identity.Key, refs *gitops.RefSet, prev *state.Publisher,
 	sequence int64, chunks []artifact.Descriptor,
 ) (*snapshot.Snapshot, error) {
 	now := time.Now

@@ -149,14 +149,46 @@ got remote add origin https://example.com/repo.git
 
 The repository it writes is an ordinary one: canonical `git` opens it without repair, and
 `git fsck --strict` stays clean — the interoperability requirement in
-[`docs/plan.md` §3.4](docs/plan.md). What still runs the reference implementation is exactly what
-`got` publishes or verifies: `pack-objects`, `index-pack`, `fsck --strict` and `upload-pack`.
+[`docs/plan.md` §3.4](docs/plan.md).
 
 `diff` with no revision is the worktree, `--cached` is the index, and two revisions compare history.
 `merge` is fast-forward only and refuses a diverged branch with the reason — merge commits are out
 of scope (plan.md §6). A repository `got` cannot serve is refused by name: SHA-256 object format,
 shallow history, and alternates. Run from a subdirectory, every command applies to the repository
 that contains it, as canonical git does.
+
+## Git is optional
+
+`got` is an all-in-one Git client, not a wrapper: nothing above needs a `git` binary, including
+`publish`, `resolve` and `clone`. If `git` is installed, `got` uses it — it is the reference
+implementation and the authoritative path — so on a machine with git the bytes and the checks are
+canonical git's. On a machine without git, the built-in [go-git](https://github.com/go-git/go-git)
+engine answers the same questions: pack assembly, pack indexing, ref reconciliation and a
+re-hash-based integrity check, in the same verification order, with the same refusals (a thin pack
+is still a thin pack).
+
+```sh
+$ PATH=/usr/bin:/bin got init --user "You <you@example.com>"   # no git in that PATH
+$ got add . && got commit -m "first commit" && got publish --pointer p.json
+$ got clone --pointer p.json ./copy                            # verified bare mirror, no git needed
+```
+
+Two consequences worth knowing, both stated in [`docs/plan.md` M18](docs/plan.md):
+
+- **Pack bytes are deterministic per engine, not across engines.** The same objects packed by
+  canonical git and by the built-in engine are both valid packs producing different chunk names,
+  so a publication's chunk info-hashes depend on the engine that built it. That is safe — the
+  snapshot signs the digests it produced and a consumer checks them — but a fork seeds its
+  upstream's chunks only when it publishes with the same engine.
+- **`git clone got://<repo>` still needs git**, because that client *is* git: the remote helper
+  serves the verified mirror through canonical `git upload-pack`. Cloning with `got clone` has no
+  such requirement.
+
+Without git, the integrity check is got's own re-hash walk (every object reachable from every ref
+decoded and hashed back to its id). It is what a git-less client can still run; the canonical
+`git fsck --strict` gate remains part of the test suite, so the interoperability claim stays
+checked by real git.
+
 
 ### Asking the binary
 

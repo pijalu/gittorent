@@ -14,7 +14,7 @@ import (
 
 	"github.com/pijalu/gittorent/internal/dhtx"
 	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitengine"
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/publish"
 	"github.com/pijalu/gittorent/internal/swarm"
@@ -214,7 +214,7 @@ func chunkHashes(result *publish.Result) []string {
 
 // gitDirFor resolves the git directory of a working tree path.
 func gitDirFor(repoPath string) (string, error) {
-	runner, err := gitx.New(context.Background())
+	runner, err := gitengine.Open(context.Background())
 	if err != nil {
 		return "", err
 	}
@@ -222,7 +222,7 @@ func gitDirFor(repoPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return opened.GitDir, nil
+	return opened.GitDir(), nil
 }
 
 // defaultCacheRoot resolves the client cache root.

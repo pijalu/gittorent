@@ -5,19 +5,30 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 
 ## Ground rules
 
-- **Two backends, one boundary (plan.md §3.4).** Local Git work — init, object/ref reading, the
-  index, the worktree, commit/branch/tag bookkeeping, status, log, diff, remote bookkeeping — is
-  done in-process with `go-git` through `internal/gitlocal`. Canonical Git stays the authority for the operations whose
-  bytes are published or verified: `pack-objects` and `index-pack` (`internal/gitx/pack.go`),
-  `fsck --strict` and `upload-pack` (`internal/gitx/repo.go`), plus bundle create/verify when M8
-  lands — all reached through `internal/gitx` with argument arrays, never a shell string. Never
-  reimplement pack/object/transport logic in either backend. Rationale:
-  `go-git` keeps `got` a self-contained single binary with no `git` on `PATH` for everyday use,
-  while the reference implementation still produces and checks the bytes a snapshot signs —
-  reimplementing those would put unverified object encoding under the trust anchor. This replaces
-  the earlier blanket "never `go-git` in the critical path" rule; the split is enforced by
-  `TestGoGitStaysBehindTheBoundary` (`internal/gitlocal/boundary_test.go`, run by `make check`),
-  not by memory.
+- **Git is optional; two engines, one contract (plan.md §3.4, M18).** `got` is an all-in-one Git
+  client: `init`, `add`/`commit`/`status`/`log`/`diff`/`show`/branch/`checkout`/`swap`/`tag`/`merge`/
+  `remote`, plus `publish`, `resolve` and `clone`, all work on a machine with **no `git` binary on
+  `PATH`**. Both engines implement the `gitops.Ops` contract (`internal/gitops`), so nothing above
+  them branches on which one it got. `internal/gitx` runs canonical Git as a subprocess and stays
+  the **authoritative, accelerated path** whenever it is usable: it is the reference
+  implementation, what interop tests judge with, and what produced the bytes existing publications
+  were named after. `internal/gitlocal` implements the same operations on `go-git` (pack assembly,
+  pack indexing, ref reconciliation, integrity checking) and is used when git is absent or older
+  than `MinVersion`. Never reimplement pack/object semantics outside these two engines. The
+  contract is enforced by `TestGoGitStaysBehindTheBoundary`
+  (`internal/gitlocal/boundary_test.go`, run by `make check`) plus the compile-time
+  `var _ gitops.Ops` assertions, not by memory.
+- **Canonical Git owns Git *semantics*; it does not own the *requirement*.** This replaces the
+  earlier ground rule "canonical git owns Git semantics, so `got` shells out for anything whose
+  bytes are published". The trust anchor never depended on the publisher owning a git binary: the
+  snapshot signs the digests of the chunks that were actually produced, and the consumer checks
+  signature → digest → rebuilt refs regardless of who packed them. What canonical git still owns
+  is the *reference* answer, and one operation it alone can perform: `upload-pack`, i.e. serving
+  `git clone got://…` to a canonical client (that client is git, so it is not a got dependency).
+  Byte-identity caveat: pack bytes are deterministic per engine, not across engines, so two
+  publishers of the same objects on different engines derive different chunk names. Both
+  publications are valid and self-verifying; a fork still seeds the chunks its upstream published
+  only when it packs with the same engine.
 - **Interop with canonical Git is a requirement, not a side effect.** A repository `got` writes
   through `internal/gitlocal` must be usable by canonical `git` without repair, and a repository
   canonical `git` writes — including a bare mirror materialised from verified chunks — must be
@@ -35,7 +46,7 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 - **Never publish a live `.git` directory.** Only content-addressed chunk packs built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
 - **Immutability first.** Artifacts are immutable content-addressed chunk packs (one self-contained Git pack per torrent, named after the SHA-256 of its bytes) and the signed snapshot is published as its own immutable torrent; the only mutable thing is the pointer. Freshness is `sequence`, never timestamps.
 - **Reuse is a requirement, not an optimisation.** A chunk's name is its content address, so two repositories holding the same objects must derive the same torrent info-hash. Never let local state (pack layout, compression config, ordering) leak into published chunk bytes; a fork must seed the packs it shares with its upstream (plan.md §3.2d).
-- **Verify before use, in this order:** signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size → `git index-pack` per chunk + `git fsck --strict` → applied refs equal the signed refs map.
+- **Verify before use, in this order:** signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size → pack indexing per chunk + repository integrity check → applied refs equal the signed refs map. With git on `PATH` that is `git index-pack` + `git fsck --strict --no-dangling`; without it, `internal/gitlocal`'s `IndexPack` (self-contained pack only) and `Fsck` (every reachable object re-hashed, refs must resolve). Same order, same refusals either way.
 - **Public, read-only.** `git push` fails with a clear message. No access-control claims.
 - **A locator is a hint.** A pointer or a magnet link only says *where* bytes are; the signature and the signed digests say *what* they are. Magnet v1 (plan.md §3.2c) must never be allowed to weaken that: reject unknown/unsupported URI parameters loudly instead of ignoring them.
 - **Every holder announces.** A process that has verified bytes serves them and, when discovery is
@@ -54,13 +65,16 @@ cmd/got/                CLI: init, publish/serve/seed, clone, resolve, version, 
                         Git vocabulary: add/status/commit/log/diff/show/branch/checkout/switch/
                         tag/merge/remote — every command with its own help topic
 cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
+internal/gitops/        the engine contract: Repo/RefSet/LoggedCommit types + Ops interface, no
+                        implementation, imported by both engines and by the pipeline above them
+internal/gitengine/     engine selection: canonical git when present and new enough, else go-git
 internal/gitx/          canonical git exec wrappers (rev-parse, refs, pack-objects, index-pack,
-                        fsck, upload-pack) — the bytes got publishes and verifies
-internal/gitlocal/      go-git backend for local repository operations: discovery (worktree, bare,
-                        subdirectory) with SHA-256/alternates/shallow refusal, init with
-                        branch/bare control, status, log, add/commit (amend), diff (revisions,
-                        index, worktree), show, branch/checkout/switch, fast-forward merge, tag,
-                        remote, local clone, identity; no pack, fsck or wire protocol
+                        fsck, upload-pack) — the authoritative/accelerated engine
+internal/gitlocal/      go-git engine: the local repository vocabulary (discovery with
+                        SHA-256/alternates/shallow refusal, init, status, log, add/commit (amend),
+                        diff, show, branch/checkout/switch, fast-forward merge, tag, remote, local
+                        clone, identity) and the same Ops pack/index/refs/fsck operations, used when
+                        git is absent; no wire protocol (upload-pack stays canonical)
 internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
 internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
 internal/chunk/         content-addressed chunk plan, pack bytes, publish-side verification
@@ -96,7 +110,8 @@ make e2e         # end-to-end clone/fetch/pull tests against real git (loopback 
                  # including the ID-only multi-seeder clone over a private DHT
 ```
 
-Requires: `go` ≥ 1.27, `git` ≥ 2.40 on `PATH`. Run `make tools` once per toolchain bump;
+Requires: `go` ≥ 1.27 and `git` ≥ 2.40 on `PATH` **for the test suite and the interop gate**, not for
+`got` itself: the binary runs every base feature with no git installed (M18). `make tools` once per toolchain bump;
 `make lint` (and therefore `make check`) fails with `run 'make tools'` if the pinned binaries
 are absent.
 

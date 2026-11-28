@@ -15,14 +15,14 @@
 // Git owns all object and pack semantics: chunk boundaries are decided over what
 // `git log --raw` says each commit introduced, and chunk bytes come from
 // `git pack-objects` with every source of local variation pinned (see
-// gitx.PackObjects).
+// gitops.Ops.PackObjects).
 package chunk
 
 import (
 	"fmt"
 	"sort"
 
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/gittorent/internal/gitops"
 )
 
 // Planning defaults. MinBytes is the size after which a commit boundary may end
@@ -87,7 +87,7 @@ type Chunk struct {
 // that appends commits therefore leaves every earlier chunk untouched instead of
 // shifting every boundary after the edit, which is exactly what a byte-offset
 // split would do.
-func PlanOfObjects(commits []gitx.LoggedCommit, published []string, sizes map[string]int64, opts Options) ([]Chunk, error) {
+func PlanOfObjects(commits []gitops.LoggedCommit, published []string, sizes map[string]int64, opts Options) ([]Chunk, error) {
 	opts = opts.withDefaults()
 	if len(commits) == 0 {
 		return nil, fmt.Errorf("plan chunks: no commits to publish")
@@ -133,7 +133,7 @@ type planner struct {
 // introducedBy returns the objects this commit contributes: the commit itself,
 // its root tree, and every new-side object of its first-parent diff that no
 // earlier commit in the walk already contributed.
-func (p *planner) introducedBy(commit gitx.LoggedCommit) ([]string, error) {
+func (p *planner) introducedBy(commit gitops.LoggedCommit) ([]string, error) {
 	candidates := make([]string, 0, len(commit.Objects)+2)
 	candidates = append(candidates, commit.OID, commit.Tree)
 	candidates = append(candidates, commit.Objects...)
