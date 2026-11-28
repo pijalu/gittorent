@@ -156,4 +156,8 @@ be polluted.
 - **A pin is reproducible, a follow is not.** A clone from a link is exactly the publication that
   was shared; `got::follow:` later moves it forward. Use the pinned form when you need to reproduce
   an exact state.
-- **Interop with third-party BitTorrent clients is unproven.** got's own peers are the tested path.
+- **Interop with third-party BitTorrent clients works for the torrent path, and that is the tested
+  boundary.** A mainstream client (aria2c) downloads a publication byte for byte when handed the
+  seeder's torrent files through a tracker (`make e2e-interop`, transcript in
+  [`platforms.md`](platforms.md)). Clients that would have to find the seeder by magnet or DHT in a
+  public swarm are untested, and so is scale beyond one host.

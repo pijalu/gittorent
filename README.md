@@ -191,12 +191,16 @@ against real `git`. These limits are deliberate scope, not bugs:
 
 - **Read-only.** No write path; `git push` fails with an explicit error.
 - **SHA-1 repositories only.** SHA-256 repositories are refused at init and at publish.
-- **Networking works, broad interoperability is not proven.** `got` listens on every interface by
-  default, advertises a routable address (a bound host, the host's outbound address, or the
-  router's external address over UPnP) and discovers peers through the DHT, so a publication is
-  consumable from another machine on the same network or through a router that supports port
-  mapping. Public-swarm scale, NAT hole punching in hostile networks and interoperability with
-  third-party BitTorrent clients are **not proven** yet.
+- **Networking works, and the proof has widened.** `got` listens on every interface by default,
+  advertises a routable address (a bound host, the host's outbound address, or the router's
+  external address over UPnP) and discovers peers through the DHT. Four things are now measured
+  rather than asserted: a clone that crosses a real NAT through a forwarded port (`make e2e-nat`),
+  a publisher behind a NAT becoming reachable through its own UPnP mapping with the consumer
+  holding nothing but a share string (same target), a mainstream third-party BitTorrent client
+  fetching a publication byte for byte (`make e2e-interop`), and three seeders serving two dozen
+  concurrent consumers without exceeding their peer cap. What is still **not proven**: real
+  internet scale, carrier-grade or symmetric NATs, and clients that speak only magnet/DHT. See
+  [`docs/platforms.md`](docs/platforms.md) for the transcripts and the exact boundary.
 - **Nothing is private.** Publishing exposes peer addresses; there is no access control.
 - **Refused loudly, never half-published:** shallow or partial repositories, alternates, symlinks
   inside artifacts, LFS payloads, oversized metainfo.

@@ -39,7 +39,12 @@
 
 ### 1.3 Residual risks carried into implementation
 
-- Public DHT / NAT / third-party-client interoperability remains unproven (spec §1 confidence boundary). MVP tests are loopback-deterministic; the DHT tests (M7) run over loopback UDP nodes and never dial the public routers.
+- Public DHT / NAT / third-party-client interoperability was unproven when this section was
+  written (spec §1 confidence boundary): MVP tests are loopback-deterministic and the DHT tests (M7)
+  run over loopback UDP nodes, never dialling the public routers. Since then NAT traversal, UPnP
+  port mapping, third-party client interop and two-dozen-consumer concurrency were measured and are
+  asserted by `make e2e-nat`, `make e2e-interop` and `make e2e`; the remaining risk is real-internet
+  scale and carrier-grade NAT. See [`platforms.md`](platforms.md).
 - Public torrents leak peer IPs and provide no access control (spec §7 High). Documented in README; no mitigation in MVP.
 - `got` name collides with Game of Trees (spec §7 Medium). `git-remote-got` is the unique helper name; install path never overwrites an existing `got`.
 

@@ -249,10 +249,13 @@ than recoverable-but-slow.
 | `GOT_DHT=off` air-gap switch | shipped (also `--offline`) | — |
 
 Name resolution and byte transfer both need no server, so describe `got` as **fully serverless
-distribution with a complete verification chain**. What is not proven is the hard network: NAT
-traversal across hostile or carrier-grade NATs, PEX at scale, and interoperability with third-party
-BitTorrent clients. Say that plainly — the difference between a spec and a claim is which of those
-two sentences you use.
+distribution with a complete verification chain**. What is genuinely not proven is the hostile
+network: carrier-grade or symmetric NATs, PEX at real-internet scale, and clients that speak only
+magnet/DHT. What is now proven, with transcripts in [`platforms.md`](platforms.md): traversal of a
+real NAT through a forwarded port (`make e2e-nat`), automatic port mapping over UPnP (same target),
+a mainstream third-party client fetching a publication byte for byte (`make e2e-interop`), and two
+dozen concurrent consumers served by three seeders within their peer cap. Say that plainly — the
+difference between a spec and a claim is which of those two sentences you use.
 
 ## 11. Common questions
 

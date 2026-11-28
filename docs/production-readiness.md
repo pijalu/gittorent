@@ -235,6 +235,14 @@ Worth stating so the list above is not mistaken for "nothing works":
 4. ~~[#10](https://github.com/pijalu/gittorent/issues/10) resource limits~~ — done.
 5. ~~[#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing~~ — done.
 6. ~~[#12](https://github.com/pijalu/gittorent/issues/12) self-dial~~ — done.
+7. ~~[#14](https://github.com/pijalu/gittorent/issues/14) NAT traversal~~, ~~[#15](https://github.com/pijalu/gittorent/issues/15) UPnP mapping~~, ~~[#16](https://github.com/pijalu/gittorent/issues/16) third-party client~~ — done, with `make e2e-nat` and `make e2e-interop`.
+8. ~~[#17](https://github.com/pijalu/gittorent/issues/17) a capped seeder starved consumers~~ — done, found by the swarm test.
+
+What the four new proofs changed about this page: the blanket reservation at the bottom (“NAT/hairpin
+and public-swarm scale unproven”) is gone. NAT traversal, UPnP port mapping and third-party client
+interop are now measured ([`platforms.md`](platforms.md)), and concurrency is asserted by a test that
+runs inside `make e2e`. What remains unproven is stated precisely instead of as a category:
+real-internet scale, carrier-grade or symmetric NATs, and magnet/DHT-only clients in a public swarm.
 
 Two things deliberately **not** on this list, because they are scope and not defects: a write path
 (`got` is read-only by design) and private repositories (BitTorrent has no access control; publishing

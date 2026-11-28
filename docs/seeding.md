@@ -96,9 +96,12 @@ to f99c428
 ```
 
 Peer hints are validated but no longer refused for being non-loopback: an address another machine
-can dial is accepted, including a DNS name. Hard NATs, CGNAT and peer-to-peer traversal across
-hostile networks are unproven, and interoperability with third-party BitTorrent clients is untested
-— see [`decentralization.md`](decentralization.md) for what is proven and what is not. Everything a
+can dial is accepted, including a DNS name. What is proven: a clone crossing a real NAT through a
+forwarded port, and a publisher behind a NAT becoming reachable through its own UPnP mapping, both
+in [`platforms.md`](platforms.md) (`make e2e-nat`). What is not: carrier-grade or symmetric NATs and
+peer-to-peer traversal across hostile networks. A mainstream third-party client fetches a
+publication byte for byte when given torrents and a tracker (`make e2e-interop`); magnet/DHT-only
+clients in a public swarm are untested. Everything a
 consumer accepts is verified regardless of who served it, so an unreachable peer costs time, never
 integrity.
 
@@ -637,8 +640,10 @@ The clone itself stays exactly what was shared.
 - A packed link pins one publication. If its peers have all gone and the repository cannot be
   resolved by name either, the link is as dead as the seeding: get a fresh `share` line from the
   publisher (`got serve` prints one again).
-- Public-swarm scale, NAT hole punching in hostile networks and interoperability with third-party
-  BitTorrent clients are not proven; see [`concepts.md`](concepts.md) for what is.
+- Public-swarm scale, carrier-grade NAT traversal and magnet/DHT-only clients remain untested. What
+  is proven — NAT traversal through a forwarded port, UPnP port mapping, a mainstream third-party
+  client, and three seeders serving two dozen concurrent consumers — is shown with transcripts in
+  [`platforms.md`](platforms.md); [`decentralization.md`](decentralization.md) states the boundary.
 
 ---
 

@@ -297,10 +297,15 @@ Proven: the vertical slice end to end against real `git` (`make e2e` drives real
 pull), interop in both directions with canonical git, rollback and equivocation refusal, forged
 signature and forged item refusal, path traversal and corrupt pack refusal, cross-machine transfer
 over a LAN address (publish on one cache, clone and pull on another with `git` absent from `PATH`),
-and the per-target build/test matrix in [`platforms.md`](platforms.md).
+a clone crossing a real NAT through a forwarded port (`make e2e-nat`), a publisher behind a NAT
+becoming reachable through its own UPnP mapping (`make e2e-nat`), a mainstream third-party
+BitTorrent client fetching a publication byte for byte (`make e2e-interop`), two dozen concurrent
+consumers served by three seeders within their peer cap (`make e2e`), and the per-target build/test
+matrix in [`platforms.md`](platforms.md).
 
-Not proven: public-swarm scale, NAT hole punching in hostile networks, and interoperability with
-third-party BitTorrent clients. `got` listens on every interface by default and advertises a
-routable address (the host it was told to bind, else the host's outbound address, else the router's
-external address over UPnP), so a publication is consumable from another machine on the same
-network, or through a router that maps ports — but nothing above that has been measured.
+Not proven: real-internet scale (thousands of peers across networks), carrier-grade or symmetric
+NAT traversal, and clients that would have to reach the seeder by magnet or DHT alone. `got` listens
+on every interface by default and advertises a routable address (the host it was told to bind, else
+the host's outbound address, else the router's external address over UPnP), so a publication is
+consumable from another machine on the same network, or through a router that maps ports — the
+transcripts for each of those claims are in [`platforms.md`](platforms.md).
