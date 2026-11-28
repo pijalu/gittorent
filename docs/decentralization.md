@@ -47,9 +47,9 @@ take your history away from you. That is the concrete meaning of "user freedom" 
 
 | Question | Answer | Status |
 |---|---|---|
-| How do I find the newest snapshot for an ID? | a signed BEP-44 record in the DHT, keyed by the repository key | shipped (M7) |
-| Who has the bytes? | DHT peer lookup per info-hash, plus `x.pe`/`--peer` hints | shipped for DHT + hints; PEX is M13 |
-| How do I reach any node at all? | any reachable DHT node as a bootstrap point (`--bootstrap`, `GOT_DHT_BOOTSTRAP`) | shipped (M7) |
+| How do I find the newest snapshot for an ID? | a signed BEP-44 record in the DHT, keyed by the repository key | shipped |
+| Who has the bytes? | DHT peer lookup per info-hash, PEX, plus `x.pe`/`--peer` hints | shipped |
+| How do I reach any node at all? | any reachable DHT node as a bootstrap point (`--bootstrap`, `GOT_DHT_BOOTSTRAP`) | shipped |
 
 `got clone got1…` and `got resolve --id got1…` use all three: look up the record, verify it against
 the repository key the ID encodes, ask `get_peers` for the snapshot's info-hash, fetch the snapshot
@@ -240,18 +240,19 @@ than recoverable-but-slow.
 | Signed snapshots, rollback protection, chunk digests | shipped | — |
 | Magnet link (snapshot-as-torrent) and pointer file | shipped | — |
 | Cache-only offline work, `cached true`, plain bare mirror | shipped | — |
-| Peers with real (non-loopback) addresses | blocked by a test restriction | M13 |
+| Peers with real (non-loopback) addresses | shipped: every interface is bound, DHT/PEX/uTP/IPv6 are on, UPnP/NAT-PMP maps the port, and any address another machine can dial is accepted | — |
 | Resolving a repository ID to its newest snapshot | shipped (signed DHT record) | — |
-| Peer discovery for an info-hash | shipped (`get_peers`/`announce_peer` per info-hash, so two seeders with disjoint chunk sets both serve); PEX is M13 | M13 |
+| Peer discovery for an info-hash | shipped (`get_peers`/`announce_peer` per info-hash, so two seeders with disjoint chunk sets both serve, plus PEX) | — |
 | `git clone got::<repoID>` | shipped (name resolution half) | — |
 | Announcing what a node holds | shipped (`got publish`, `got serve`, `got seed`; 30-minute cadence, deregistration on exit) | — |
 | Serving while downloading (client-seeder hybrid) | shipped (`internal/torrentx.Peer`, one hybrid peer per data directory) | — |
 | `GOT_DHT=off` air-gap switch | shipped (also `--offline`) | — |
 
-M7 has landed, so name resolution needs no server. M13 has not, so the *bytes* still travel
-between loopback peers: describe `got` as **local distribution with the full verification chain
-plus serverless name resolution**, not yet as a full serverless network. That sentence is a requirement of `plan.md` §9.10, and it is the
-difference between a spec and a claim.
+Name resolution and byte transfer both need no server, so describe `got` as **fully serverless
+distribution with a complete verification chain**. What is not proven is the hard network: NAT
+traversal across hostile or carrier-grade NATs, PEX at scale, and interoperability with third-party
+BitTorrent clients. Say that plainly — the difference between a spec and a claim is which of those
+two sentences you use.
 
 ## 11. Common questions
 

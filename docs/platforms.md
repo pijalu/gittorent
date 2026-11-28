@@ -79,7 +79,7 @@ These are real differences in what the platform can express, not bugs to be fixe
 - **Go ≥ 1.27** (declared in `go.mod`) to build; no C toolchain — every target builds with
   `CGO_ENABLED=0`, which is what `make cross` and the release workflow use.
 - **git ≥ 2.40** (`internal/gitx.MinVersion`) is a *test and interop* requirement, not a runtime
-  one: `got` runs its whole local vocabulary and `got clone` with no git on `PATH` (M18). The one
+  one: `got` runs its whole local vocabulary and `got clone` with no git on `PATH`. The one
   path that stays canonical-only is `upload-pack`, i.e. serving `git clone got://` to a third party.
 - Nothing else: no shell, no `bash`, no unix socket, no `/tmp` assumption — temporary files come from
   `os.MkdirTemp`/`t.TempDir()`, and every path is `filepath.Join`ed.
@@ -89,7 +89,7 @@ These are real differences in what the platform can express, not bugs to be fixe
 ```sh
 make cross        # compiles darwin/linux/windows on amd64+arm64, then vets windows (tests included)
 make check        # vet + lint + license + unit tests + cross (the gate)
-make e2e          # real git + loopback torrents (unix only for now)
+make e2e          # real git over local torrents (CI runs it on macOS, Ubuntu and Windows)
 ```
 
 On a non-Windows host, `make cross` is the strongest local statement about Windows: it compiles the

@@ -51,7 +51,7 @@ torrent and the same info-hash**, whatever repository they appear in. Publishing
 re-publishes only the chunks it actually added, and a peer that holds only the upstream's chunks
 can still serve most of a fork's clone.
 
-One caveat, stated in [`plan.md` M18](plan.md): pack bytes are deterministic per engine, not
+One caveat, stated in [`plan.md`](plan.md): pack bytes are deterministic per engine, not
 across engines. The same objects packed by canonical `git` and by the built-in go-git engine are
 both valid packs but produce different chunk names, so a publication's chunks depend on the engine
 that built it. That is safe — the snapshot signs the digests it produced — but a fork seeds its
@@ -217,7 +217,7 @@ carries everything except the addresses.
 
 `got publish` and `got serve` announce what they seed immediately, refresh every 30 minutes, and
 deregister on exit. A partial holder is useful: peers merge their sources per chunk, so the
-chunks you happen to have count. [`seeding.md` §7a](seeding.md) covers what a cache node serves
+chunks you happen to have count. [`seeding.md`](seeding.md) covers what a cache node serves
 and what it costs.
 
 ## Security model

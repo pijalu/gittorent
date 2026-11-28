@@ -30,7 +30,7 @@ Freshness is the snapshot **sequence**, never a timestamp. Every publish that fi
 commit produces sequence *n+1* and rewrites the pointer last — after the chunks are staged,
 verified and seeding. Chunks that did not change keep their content address, so their torrents
 are reused as-is; only the chunks holding new objects are new torrents. That is why a fork can
-seed the packs it shares with its upstream (§6a). Seeding is what makes the bytes reachable: `got
+seed the packs it shares with its upstream (see [Forking](#6a-forking-a-fork-seeds-its-upstreams-packs)). Seeding is what makes the bytes reachable: `got
 publish` and `got serve` stay in the foreground until you press ctrl-c.
 
 ---
@@ -58,6 +58,10 @@ Real output of `make install` and the resulting version:
 
 ```
 go install -ldflags "-X github.com/pijalu/gittorent/internal/version.stamped=v0.1.2" ./cmd/got ./cmd/git-remote-got
+```
+
+```console
+$ got version
 got v0.1.2
 ```
 
@@ -72,22 +76,29 @@ go: downloading github.com/pijalu/gittorent v0.1.2
 got v0.1.2
 ```
 
-### The one limit that matters before you plan a deployment
+### The limit that matters before you plan a deployment
 
-**This build only dials loopback peers.** Peer addresses in the pointer are validated, and a
-non-loopback address is rejected outright:
+**A publication is reachable as far as its announced address is reachable.** `got` listens on every
+interface and tells the swarm its dialable address; it asks the router to map the port over
+UPnP/NAT-PMP, and the DHT announces what the network sees. When that address is not reachable from
+where the consumer is, the publication is not either — a host on the same LAN, for example, usually
+cannot dial the publisher's own external address:
 
+```console
+$ got pull --id got1yyu5…
+waiting for metainfo …: context deadline exceeded (peers 81.164.148.85:53134)
+
+$ got pull --id got1yyu5… --peer 192.168.0.137:58594      # the address that works from here
+from 0a18d19
+to f99c428
 ```
-git-remote-got: peer address "0.0.0.0:6882" is not loopback; this build only dials loopback peers
-got: git clone got::/tmp/got-demo/p3.json: exit status 128
-```
 
-So today a publication is consumable **on the publishing machine only** (or anywhere the same
-files are visible at the same paths). A magnet link carries the same limit: its `x.pe` hints are
-validated by the same rule, so sharing the link off-host fails until the build can dial more than
-loopback. Cross-machine swarms still need non-loopback dialing (M13); name resolution itself is
-shipped through the BEP-44 DHT pointer (M7) — see [`plan.md`](plan.md) §milestones. Do not announce a public swarm that this build cannot
-serve.
+Peer hints are validated but no longer refused for being non-loopback: an address another machine
+can dial is accepted, including a DNS name. Hard NATs, CGNAT and peer-to-peer traversal across
+hostile networks are unproven, and interoperability with third-party BitTorrent clients is untested
+— see [`decentralization.md`](decentralization.md) for what is proven and what is not. Everything a
+consumer accepts is verified regardless of who served it, so an unreachable peer costs time, never
+integrity.
 
 ---
 
@@ -153,7 +164,7 @@ Reading it:
   `got resolve --pointer <pointer>`.
 - `magnet` — a link that carries everything a consumer needs: the snapshot torrent's own
   info-hash (`xt`), the file name (`dn`), its length (`xl`), and this process's address
-  (`x.pe`). See §8 for why that is enough.
+  (`x.pe`). See [Sharing what you published](#8-sharing-what-you-published) for why that is enough.
 - `pointer` — where the mutable pointer was written. Omit `--pointer` to use
   `<git-dir>/got/pointer.json`.
 - `seeders` — the address(es) this process is seeding on. Recorded in the pointer so consumers
@@ -290,7 +301,7 @@ Same repository ID, sequence +1, a **new magnet link** (a snapshot torrent is im
 sequence 2 is a different link from sequence 1) — but only **one new chunk**: the chunk holding
 the previous tip was extended by the new commit, and the other chunk kept its content address,
 its file, its torrent and its info-hash. Consumers that already have sequence 1 fast-forward; see
-§9. The pointer is rewritten only after the chunks are staged, verified and seeding, so an
+[Verifying your own publication](#9-verifying-your-own-publication). The pointer is rewritten only after the chunks are staged, verified and seeding, so an
 interrupted publish leaves the previous pointer intact.
 
 ---
@@ -396,7 +407,8 @@ Reading it:
 
 - `torrents` — how many torrents this cache can serve. Chunks live once in `<cache>/chunks` and
   are shared by every repository in the cache, so cloning a fork after its upstream serves both
-  from one copy (see §6a and [`plan.md`](plan.md) §3.2d).
+  from one copy (see [Forking](#6a-forking-a-fork-seeds-its-upstreams-packs) and
+  [`plan.md`](plan.md), the normative decisions).
 - `seeders` — the address this process is seeding on. Pass it to peers out of band (it is also
   what `--peer`/`x.pe` expect) or let the DHT announce it.
 - `torrent <info-hash>` — one line per torrent held, so you can check that the chunk your fork
@@ -803,6 +815,7 @@ Consequences for you as a publisher:
 - [`../README.md`](../README.md) — what `got` is, install, the command map, limits.
 - [`concepts.md`](concepts.md) — how a publication is built and verified: chunks, snapshots, cache layout, security model.
 - [`decentralization.md`](decentralization.md) — the no-server model, threat model, offline behaviour, and what is shipped versus specified.
-- [`plan.md`](plan.md) — normative protocol decisions, milestones (M7 = DHT pointer, M13 = decentralised operation).
+- [`git.md`](git.md) — using a publication from plain `git` through `git-remote-got`.
+- [`plan.md`](plan.md) — normative protocol decisions and the milestone history behind them.
 - [`feasibility.md`](feasibility.md) — evidence-backed spec (research output).
 - [`licensing.md`](licensing.md) — dependency-license audit.

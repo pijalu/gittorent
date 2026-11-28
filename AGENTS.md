@@ -5,7 +5,7 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 
 ## Ground rules
 
-- **Git is optional; two engines, one contract (plan.md §3.4, M18).** `got` is an all-in-one Git
+- **Git is optional; two engines, one contract (plan.md §3.4).** `got` is an all-in-one Git
   client: `init`, `add`/`commit`/`status`/`log`/`diff`/`show`/branch/`checkout`/`swap`/`tag`/`merge`/
   `remote`, plus `publish`, `resolve` and `clone`, all work on a machine with **no `git` binary on
   `PATH`**. Both engines implement the `gitops.Ops` contract (`internal/gitops`), so nothing above
@@ -112,7 +112,7 @@ make e2e         # end-to-end clone/fetch/pull tests against real git (loopback 
 ```
 
 Requires: `go` ≥ 1.27 and `git` ≥ 2.40 on `PATH` **for the test suite and the interop gate**, not for
-`got` itself: the binary runs every base feature with no git installed (M18). `make tools` once per toolchain bump;
+`got` itself: the binary runs every base feature with no git installed. `make tools` once per toolchain bump;
 `make lint` (and therefore `make check`) fails with `run 'make tools'` if the pinned binaries
 are absent.
 
@@ -247,6 +247,56 @@ drive `got` without rediscovering the flags and the failure modes. It is user-fa
 not part of the binary: update it in the same commit as any change to a command's flags, output
 fields, or error strings.
 
+## Documentation rules
+
+Docs are part of the product: the README and the site are the first thing a reader sees, and the
+agent skill is how an agent learns the tool. These rules exist because each one was broken once
+and cost a reader time.
+
+- **Write for two audiences, in that order.** README and site answer "what is this and can it do my
+  job"; `docs/concepts.md`, `docs/seeding.md` and `docs/git.md` answer "how, exactly". The high-level
+  page links to the deep dive rather than half-explaining it.
+- **Locality of information.** Never send a reader somewhere else for a fact they need *now*. State
+  it inline when it fits in a sentence ("the sequence must go up, so rollback is refused"), and
+  link out only for depth. A bare `§9.10` or "see plan.md" in the middle of a procedure is a bug.
+- **No internal shorthand in user-facing docs.** Milestone codes (`M7`, `M13`) and plan section
+  numbers are internal bookkeeping: they live in `docs/plan.md` and in commit messages, never in
+  README, the site, `concepts.md`, `seeding.md`, `git.md`, `platforms.md`, `decentralization.md` or
+  the agent skill. Say what is true instead ("shipped") or name the behaviour.
+- **Separate the command from the output.** A console block starts with `$ ` before what the user
+types; output lines have no prompt. Multi-step flows show the command, then its output, then one
+  line of interpretation — never a merged blob. Mark the parts that matter (a field name, a result)
+  the way the surrounding page does.
+- **Every console block is a real run.** Copy it from a terminal; never compose the output you expect.
+  When output changes, update every block that quotes it in the same commit (README, site, seeding,
+  `git.md`, skill). If a block cannot be reproduced, delete it rather than leaving it wrong.
+- **Every command leaves a usable repository with no `git` installed.** Documented flows must work
+  on a machine without `git`: if a step needs git, say so and give the `got` equivalent. A command
+  that leaves a half-built or unreadable repository is a defect, not a caveat.
+- **State limits plainly, with the remedy.** "Not proven: NAT traversal across carrier-grade NATs"
+  is useful; "limited support" is not. Each limit gets the command or flag that works around it.
+
+## Working a defect or a gap
+
+Every defect, regression or missing capability is tracked in a GitHub issue — including one you
+find yourself. The loop is fixed, and skipping a step is how a fix ships without a reason:
+
+1. **Log it.** `gh issue create` with: what happens (the command and its real output), why it
+   matters, and where the relevant code lives. A reproduction in the body beats a description of
+   one.
+2. **Review.** Read the code that produces the behaviour before deciding anything. The issue body
+   lists options; the fix chooses one and says why in the commit.
+3. **Plan.** Say what changes, what does not, and how it will be verified — which test fails now.
+4. **Fix.** Smallest change that addresses the issue. A second defect found on the way is its own
+   issue, not a silent bundle.
+5. **Test against the original reproduction**, not only against a new test that happens to pass. The
+   new test is added too, and it must fail before the fix.
+6. **Commit referencing the issue** (`Fixes #N` / `Refs #N`), run the full gate, push.
+7. **Close the issue** with the commit hash and what was verified: `gh issue close N -c "…"`.
+
+If a defect cannot be fixed in scope it stays open with the evidence that blocked it. Never
+document a defect away, and never leave a TODO where an issue belongs.
+
 ## Testing rules
 
 - Tests that claim Git/torrent compatibility must run the real `git` binary and real loopback torrent transfers. No mocks of Git, no fake object stores.
@@ -284,5 +334,7 @@ fields, or error strings.
 ## Repository hygiene
 
 - `research/` holds feasibility evidence (`sources/`, `poc/`, `work/`). `research/sources/` and `research/poc/work|bin/` are **git-ignored** (92 MB / large binaries). `research/poc/*.go` + `go.mod` are tracked as provenance; do not "fix up" the PoC — it is a snapshot of a completed experiment.
-- Commits: imperative subject ≤ 72 chars, body explains *why*, one logical change per commit. Reference `docs/plan.md` milestone (e.g. `M3`) when implementing planned work.
+- Commits: imperative subject ≤ 72 chars, body explains *why*, one logical change per commit.
+  Reference the `docs/plan.md` milestone (e.g. `M3`) in the *commit message* when implementing
+  planned work; milestone codes never appear in user-facing docs (see Documentation rules).
 - Update `docs/plan.md` when a normative decision changes (schema, verification order, layout). Spec (`docs/feasibility.md`) is research output — do not rewrite it; supersede it in the plan.
