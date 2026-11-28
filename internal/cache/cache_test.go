@@ -122,21 +122,23 @@ func TestPruneKeepsTheNewestAndDropsTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prune: %v", err)
 	}
-	if got := result.Kept[f.id]; len(got) != 2 || got[0] != 4 || got[1] != 5 {
-		t.Fatalf("kept %v, want sequences 4 and 5", got)
+	// keep=2 retains the newest two snapshots below the state record (3, 4) plus
+	// the record's own (5, which sits at the guard).
+	if got := result.Kept[f.id]; len(got) != 3 || got[0] != 3 || got[1] != 4 || got[2] != 5 {
+		t.Fatalf("kept %v, want sequences 3, 4 and 5", got)
 	}
 	if result.Bytes == 0 {
 		t.Fatal("prune reported zero bytes removed, so the accounting is wrong")
 	}
-	if got := packNames(t, f.root); len(got) != 2 {
-		t.Fatalf("chunk packs left %v, want the two the retained snapshots reference", got)
+	if got := packNames(t, f.root); len(got) != 3 {
+		t.Fatalf("chunk packs left %v, want the three the retained snapshots reference", got)
 	}
 	entries, err := os.ReadDir(filepath.Join(fetch.RepoDir(f.root, f.id), "snapshots"))
 	if err != nil {
 		t.Fatalf("read snapshots: %v", err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("%d snapshot files left, want 2", len(entries))
+	if len(entries) != 3 {
+		t.Fatalf("%d snapshot files left, want 3", len(entries))
 	}
 }
 
@@ -163,6 +165,81 @@ func TestDryRunChangesNothing(t *testing.T) {
 	}
 	if after.ChunkPacks != before.ChunkPacks {
 		t.Fatal("dry run removed chunk packs")
+	}
+}
+
+// TestPruneKeepsSnapshotsTheRecordCannotExplain is the disagreement case: a snapshot on
+// disk that outranks the state record means the record and the disk disagree, and pruning
+// is not the place to resolve that — everything at or above the record survives whatever
+// --keep says.
+func TestPruneKeepsSnapshotsTheRecordCannotExplain(t *testing.T) {
+	f := newFixture(t, 5)
+	dir := fetch.RepoDir(f.root, f.id)
+	// A sequence-6 snapshot on disk while the record still says 5: a fetch crashed
+	// between persisting the snapshot and saving the record.
+	document := snapshot.Snapshot{
+		Format:       snapshot.Format,
+		Repository:   f.id,
+		Sequence:     6,
+		ObjectFormat: "sha1",
+		Head:         snapshot.Head{OID: strings.Repeat("d", 40), Ref: "refs/heads/main"},
+		Refs:         map[string]string{"refs/heads/main": strings.Repeat("d", 40)},
+		Artifacts: []snapshot.Artifact{{
+			Kind:     "chunk",
+			Role:     "chunk",
+			InfoHash: strings.Repeat("e", 40),
+			SHA256:   fmt.Sprintf("%064d", 6),
+			Size:     1024,
+		}},
+		PublishedAt: "2026-11-28T00:00:00Z",
+	}
+	data, err := document.Encode()
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "snapshots", "6.json"), data, 0o600); err != nil {
+		t.Fatalf("write snapshot 6: %v", err)
+	}
+	result, err := cache.Prune(f.root, 1, false)
+	if err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	for _, gone := range []int64{1, 2, 3} {
+		if _, err := os.Stat(filepath.Join(dir, "snapshots", fmt.Sprintf("%d.json", gone))); !os.IsNotExist(err) {
+			t.Fatalf("snapshot %d survived a prune below the guard", gone)
+		}
+	}
+	for _, kept := range []int64{4, 5, 6} {
+		if _, err := os.Stat(filepath.Join(dir, "snapshots", fmt.Sprintf("%d.json", kept))); err != nil {
+			t.Fatalf("snapshot %d was removed although the record cannot explain it away: %v", kept, err)
+		}
+	}
+	if got := result.Kept[f.id]; len(got) != 3 || got[0] != 4 || got[1] != 5 || got[2] != 6 {
+		t.Fatalf("kept %v, want sequences 4, 5 and 6", got)
+	}
+}
+
+// TestPruneWithoutAStateRecordRemovesNothing is the same principle from the other side: no
+// record means nothing is explained, so nothing qualifies for removal.
+func TestPruneWithoutAStateRecordRemovesNothing(t *testing.T) {
+	f := newFixture(t, 4)
+	dir := fetch.RepoDir(f.root, f.id)
+	if err := os.Remove(filepath.Join(dir, state.ClientFile)); err != nil {
+		t.Fatalf("remove state record: %v", err)
+	}
+	result, err := cache.Prune(f.root, 1, false)
+	if err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if len(result.Removals) != 0 {
+		t.Fatalf("a cache with no state record had %d files removed", len(result.Removals))
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "snapshots"))
+	if err != nil {
+		t.Fatalf("read snapshots: %v", err)
+	}
+	if len(entries) != 4 {
+		t.Fatalf("%d snapshot files left, want all 4", len(entries))
 	}
 }
 

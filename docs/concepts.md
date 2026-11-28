@@ -198,6 +198,8 @@ failures, or the reverse.
 `$GOT_CACHE`, else `$XDG_CACHE_HOME/got`, else `~/.cache/got`, one directory per repository ID:
 
 ```
+~/.cache/got/cache.lock                    cache-root lock: shared by fetch and the serving
+                                           commands, exclusive for prune
 ~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
   mirror.git/                 verified bare mirror; upload-pack serves this
   snapshots/<sequence>.json   verified snapshot history
@@ -217,29 +219,36 @@ That layout only grows, by design: a verified snapshot stays so the clone keeps 
 so the guard keeps its evidence. A subscriber to an active repository therefore ends up holding every
 publication it ever saw, one cumulative chunk pack each. Two commands bound it:
 
-The numbers and paths below come from that measurement (edited for length):
+The numbers below come from a real five-publication cache (edited for length):
 
 ```console
 $ got cache info
-cache /home/you/.cache/got
-chunks 5 packs 3030055 bytes
-repositories 1 total 4270167 bytes
-repository got17c5n22kilztd6yutbsybkc7n3x3fgul3dx4nkyxcepfpjtqhunaq
+cache /tmp/gotdoc-cache
+chunks 5 packs 3619 bytes
+repositories 1 total 38292 bytes
+repository got1n7n2zlhlbrpxr6h3juvmpl6l44skcdj3dxrzsvestlgjzvysyrfq
   sequence 5
   snapshots 5 1,2,3,4,5
-  bytes 1240112
+  bytes 34673
 
 $ got cache prune --keep 2 --dry-run
-would remove /home/you/.cache/got/chunks/chunk-40cb6927….pack (305728 bytes): chunk pack no retained snapshot references
-…
-would remove 9 files 920225 bytes
-kept got17c5n22…. sequences [4 5]
+would remove …/repos/got1n7n2….json (801 bytes): got1n7n2… sequence 1: superseded, keep 2
+would remove …/repos/got1n7n2….json (863 bytes): got1n7n2… sequence 2: superseded, keep 2
+would remove …/chunks/chunk-38e5e2a1….pack (466 bytes): chunk pack no retained snapshot references
+would remove …/chunks/chunk-38e5e2a1….pack.torrent (161 bytes): chunk pack no retained snapshot references
+would remove …/chunks/chunk-c52ff433….pack (212 bytes): chunk pack no retained snapshot references
+would remove …/chunks/chunk-c52ff433….pack.torrent (161 bytes): chunk pack no retained snapshot references
+would remove 6 files 2664 bytes
+kept got1n7n2…. sequences [3 4 5]
 ```
 
-`prune` deletes snapshots beyond the newest `--keep` and every pack no retained snapshot references,
-with its torrent document. It never touches `state.json`, the mirror of the newest verified snapshot,
-or the torrent database, so the guard still refuses an older sequence and offline work still answers
-afterwards.
+`prune` keeps the newest `--keep` snapshots, every snapshot at or above the sequence the state
+record names, and every pack a retained snapshot references — and deletes the rest, with each
+deleted pack's torrent document. It never touches `state.json`, the mirror of the newest verified
+snapshot, or the torrent database, so the guard still refuses an older sequence and offline work
+still answers afterwards. A prune also waits for you: it takes the cache's exclusive lock, so it
+will not start while a clone, fetch, `got seed` or `got serve` is using the cache, and the
+serving commands hold that same lock so prune cannot delete a pack they have open.
 
 ## Git is optional
 

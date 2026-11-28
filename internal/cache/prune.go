@@ -31,7 +31,8 @@ type PruneResult struct {
 
 // Prune deletes what no retained snapshot references.
 //
-// Per repository it keeps the newest keep snapshots and drops the rest; then it drops every
+// Per repository it keeps the newest keep snapshots, every snapshot at or above the state
+// record's sequence, and drops the rest; then it drops every
 // chunk pack that no retained snapshot references. Three things are never touched, because
 // losing them would cost the user something real: the state record (the rollback guard),
 // the mirror of the newest verified snapshot (offline work), and the torrent database (the
@@ -43,6 +44,23 @@ func Prune(root string, keep int, dryRun bool) (PruneResult, error) {
 		return PruneResult{}, ErrKeep
 	}
 	info, err := Describe(root)
+	if err != nil {
+		return PruneResult{}, err
+	}
+	// Prune is the one cache-wide destructive pass, so it takes the cache root's
+	// exclusive lock: fetch and the serving commands hold a shared one for as long
+	// as they use the cache, and the request blocks until the last holder is done.
+	// Without this a prune could delete a pack a concurrent fetch is about to hand
+	// to index-pack, or a file a serving peer has open (which Windows refuses
+	// outright).
+	release, err := fetch.LockCache(root, true)
+	if err != nil {
+		return PruneResult{}, err
+	}
+	defer release()
+	// Describe again under the lock: the first pass only validated the cache
+	// before any holders were excluded, so what it saw may already be stale.
+	info, err = Describe(root)
 	if err != nil {
 		return PruneResult{}, err
 	}
@@ -67,7 +85,7 @@ func Prune(root string, keep int, dryRun bool) (PruneResult, error) {
 // referenced, so the shared pack store is only trimmed of what nothing needs any more.
 func pruneRepository(repo Repository, keep int, dryRun bool, result *PruneResult,
 	referenced map[string]struct{}) error {
-	remove, retained := splitSnapshots(repo.Snapshots, keep)
+	remove, retained := splitSnapshots(repo.Snapshots, keep, repo.Highest)
 	for _, file := range retained {
 		result.Kept[repo.ID] = append(result.Kept[repo.ID], file.Sequence)
 		for _, digest := range file.Chunks {
@@ -94,15 +112,23 @@ func pruneRepository(repo Repository, keep int, dryRun bool, result *PruneResult
 }
 
 // splitSnapshots divides a repository's snapshots into those to drop and those to keep. The
-// newest keep survive, and so does anything newer than the state record: a snapshot on disk
-// that outranks the guard would mean the two disagree, and pruning is not the place to
-// resolve that.
-func splitSnapshots(files []SnapshotFile, keep int) (remove, retained []SnapshotFile) {
-	if len(files) <= keep {
-		return nil, append(retained, files...)
+// newest keep survive, and so does every snapshot at or above guard, the sequence of the
+// state record: a snapshot on disk that outranks the guard would mean the two disagree, and
+// pruning is not the place to resolve that. A repository with no state record keeps
+// everything, for the same reason.
+func splitSnapshots(files []SnapshotFile, keep int, guard int64) (remove, retained []SnapshotFile) {
+	below := 0
+	for below < len(files) && files[below].Sequence < guard {
+		below++
 	}
-	cut := len(files) - keep
-	return append(remove, files[:cut]...), append(retained, files[cut:]...)
+	// Of the snapshots older than the guard, keep the newest keep.
+	old := files[:below]
+	if len(old) > keep {
+		remove = append(remove, old[:len(old)-keep]...)
+		old = old[len(old)-keep:]
+	}
+	retained = append(retained, old...)
+	return remove, append(retained, files[below:]...)
 }
 
 // pruneChunks deletes the packs no retained snapshot references, with their torrent

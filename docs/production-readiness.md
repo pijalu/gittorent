@@ -66,8 +66,9 @@ already use.
 ## 2. The cache only grows
 
 **Fixed.** `got cache info` reports the root, the repositories, their highest verified sequence and
-the bytes by category; `got cache prune [--keep N] [--dry-run]` drops snapshots beyond the newest N
-and every chunk pack (plus its torrent document) that no retained snapshot references. Three things
+the bytes by category; `got cache prune [--keep N] [--dry-run]` keeps the newest N snapshots, every
+snapshot at or above the sequence the state record names, and every chunk pack a retained snapshot
+references — and drops the rest, with each dropped pack's torrent document. Three things
 are never touched: the state record that enforces sequence monotonicity, the mirror of the newest
 verified snapshot, and the torrent database. On the cache measured below, `--keep 2` removed 6 files
 and 1.2 MB while the clone still pulled offline and the guard still refused the older sequence.

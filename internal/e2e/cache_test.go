@@ -16,8 +16,11 @@ import (
 )
 
 // TestE2ECachePruneBoundsARealCache is the acceptance test for the growth the readiness
-// review measured: publish, clone, publish again, pull, then prune to one snapshot and
-// check that the cache shrank while the clone still works offline afterwards.
+// review measured: publish, clone, publish again, pull, then prune and check that the cache
+// shrank while the clone still works offline afterwards. With only the record's own pair of
+// snapshots, prune removes nothing — everything is at or above the state record's sequence,
+// and pruning never resolves a disagreement in prune's favour — so a third publication
+// gives it something older than the guard to drop.
 func TestE2ECachePruneBoundsARealCache(t *testing.T) {
 	h := newHarness(t)
 	gittest.Commit(t, h.repoDir, "one.txt", "one\n", "first commit")
@@ -27,16 +30,30 @@ func TestE2ECachePruneBoundsARealCache(t *testing.T) {
 		t.Fatalf("clone: %v\n%s", err, out)
 	}
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
-	second := h.publish()
+	h.publish()
 	if out, err := runGot(t, gotOnlyEnv(h.cache), "pull", "--repo", cloneDir, "--pointer", h.pointer); err != nil {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}
 
 	expectCacheInfo(t, h, "snapshots 2 1,2")
-	expectDryRunChangesNothing(t, h)
+	// Both snapshots sit at or above the record: prune has nothing it may take. The
+	// report always carries a "would remove N files" summary, so look for a per-file
+	// removal line instead.
+	if dry := cacheCommand(t, h, "prune", "--keep", "1", "--dry-run"); strings.Contains(dry, "superseded") {
+		t.Fatalf("prune offered to remove snapshots the state record pins:\n%s", dry)
+	}
+	expectCacheInfo(t, h, "snapshots 2 1,2")
 
-	expectPrune(t, h, "1", "snapshots 1 2")
-	expectOfflineStillWorks(t, h, cloneDir, second)
+	gittest.Commit(t, h.repoDir, "three.txt", "three\n", "third commit")
+	third := h.publish()
+	if out, err := runGot(t, gotOnlyEnv(h.cache), "pull", "--repo", cloneDir, "--pointer", h.pointer); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	expectCacheInfo(t, h, "snapshots 3 1,2,3")
+
+	expectDryRunChangesNothing(t, h, "snapshots 3 1,2,3")
+	expectPrune(t, h, "1", "snapshots 2 2,3")
+	expectOfflineStillWorks(t, h, cloneDir, third)
 }
 
 // cacheCommand runs one `got cache` subcommand against the harness cache.
@@ -61,13 +78,13 @@ func expectCacheInfo(t *testing.T, h *harness, want string) string {
 
 // expectDryRunChangesNothing proves --dry-run is safe: it reports removals and leaves every
 // snapshot and pack in place.
-func expectDryRunChangesNothing(t *testing.T, h *harness) {
+func expectDryRunChangesNothing(t *testing.T, h *harness, wantInfo string) {
 	t.Helper()
 	dry := cacheCommand(t, h, "prune", "--keep", "1", "--dry-run")
 	if !strings.Contains(dry, "would remove") {
 		t.Fatalf("dry run reported nothing to do:\n%s", dry)
 	}
-	expectCacheInfo(t, h, "snapshots 2 1,2")
+	expectCacheInfo(t, h, wantInfo)
 }
 
 // expectPrune runs a real prune and asserts the report that follows.
