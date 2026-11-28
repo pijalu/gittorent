@@ -44,6 +44,8 @@ func run() error {
 		Stdin:     os.Stdin,
 		Stdout:    os.Stdout,
 		CacheRoot: cacheRoot,
-		Timeout:   10 * time.Minute,
+		// Git gives this process no flags, so the fetch bound is raised through
+		// GOT_FETCH_TIMEOUT when a publication needs more than the default.
+		Timeout: fetch.TimeoutFromEnv(10 * time.Minute),
 	})
 }

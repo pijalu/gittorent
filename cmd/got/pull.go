@@ -52,6 +52,11 @@ func runPull(args []string) error {
 	if err := applyDiscoveryFlags(&opts.discovery); err != nil {
 		return err
 	}
+	// The flag wins when given; otherwise GOT_FETCH_TIMEOUT names the bound,
+	// so one variable covers both this command and the remote helper.
+	if opts.timeout == 0 {
+		opts.timeout = fetch.TimeoutFromEnv(0)
+	}
 	repo, err := gitlocal.Open(opts.repo)
 	if err != nil {
 		return err

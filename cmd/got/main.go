@@ -288,6 +288,9 @@ func runResolve(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if *timeout == 0 {
+		*timeout = fetch.TimeoutFromEnv(0)
+	}
 	source, err := resolverFor(loc, &flags, *timeout)
 	if err != nil {
 		return err

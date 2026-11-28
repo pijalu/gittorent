@@ -99,6 +99,7 @@ down.
 | `GOT_DHT_LISTEN` | UDP address the DHT node binds (empty ⇒ every interface) | all interfaces |
 | `GOT_PEERS` | comma-separated peer addresses to dial, merged with whatever discovery answers | none |
 | `GOT_DEBUG` | `1` restores the torrent libraries' own logging, which is silent by default | unset |
+| `GOT_FETCH_TIMEOUT` | bound on one fetch run (`90s`, `10m`, `1h30m`); raises the helper's 10-minute default and `got pull --timeout` when no flag is given | 10m for `git fetch` via the helper |
 | `GOT_MAX_UPLOAD` | cap on what this node sends, e.g. `500k`, `2M` (plain bytes/s also accepted) | unlimited |
 | `GOT_MAX_DOWNLOAD` | cap on what this node receives | unlimited |
 | `GOT_MAX_PEERS` | established connections per torrent | the library's default |
@@ -108,6 +109,13 @@ cannot dial:
 
 ```console
 $ GOT_PEERS=192.168.0.137:58594 git fetch
+```
+
+A fetch that legitimately needs longer than the helper's ten-minute bound — a large publication
+over slow peers — is raised the same way, before `git fetch`:
+
+```console
+$ GOT_FETCH_TIMEOUT=1h30m git fetch
 ```
 
 Everything a `git` command does is verified before Git sees it: snapshot signature →
