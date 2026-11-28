@@ -78,6 +78,10 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 # repository under /e2e as "dubious ownership". The whole mount is this test's own work
 # directory in a throwaway container, so trusting it is the narrow claim being made.
 git config --global --add safe.directory '*'
+# Everything got touches lives on the container's own filesystem. /e2e is a bind mount from
+# the host: packs written through it can read back truncated, and the torrent database is
+# mmap'd, which faults outright. Only the binaries stay on the mount.
+cp -a /e2e/origin.git /tmp/origin.git || fail "copy the repository into the container"
 
 # --- topology ----------------------------------------------------------------
 ip netns add wan
@@ -123,24 +127,24 @@ note "lan reaches wan and is masqueraded"
 # a bind mount from the host (virtiofs) faults instead of reading. /e2e is only for
 # the binaries and the repository under test.
 ip netns exec lan env GOT_CACHE=/tmp/pubcache GOT_DHT=off \
-	/e2e/linux/got publish --repo /e2e/origin.git --listen 0.0.0.0:6881 --offline \
-	--pointer /e2e/pointer.json --torrent /e2e/repo.torrent > /e2e/pub.log 2>&1 &
+	/e2e/linux/got publish --repo /tmp/origin.git --listen 0.0.0.0:6881 --offline \
+	--pointer /tmp/pointer.json --torrent /tmp/repo.torrent > /tmp/pub.log 2>&1 &
 PUB=$!
 trap 'kill $PUB 2>/dev/null || true' EXIT INT TERM
 i=0
 while [ "$i" -lt 120 ]; do
-	grep -q '^serving;' /e2e/pub.log 2>/dev/null && break
+	grep -q '^serving;' /tmp/pub.log 2>/dev/null && break
 	# A publisher that died will never print its banner, and waiting two minutes to say so
 	# hides the reason it died.
 	kill -0 $PUB 2>/dev/null || break
 	i=$((i + 1))
 	sleep 1
 done
-grep -q '^serving;' /e2e/pub.log || { cat /e2e/pub.log; fail "publish did not start"; }
-sed -n '1,3p' /e2e/pub.log >&2
+grep -q '^serving;' /tmp/pub.log || { cat /tmp/pub.log; fail "publish did not start"; }
+sed -n '1,3p' /tmp/pub.log >&2
 
-PEER=$(sed -n 's/^seeders \[\(.*\)\]$/\1/p' /e2e/pub.log | head -1)
-[ -n "$PEER" ] || { cat /e2e/pub.log; fail "publish printed no seeder address"; }
+PEER=$(sed -n 's/^seeders \[\(.*\)\]$/\1/p' /tmp/pub.log | head -1)
+[ -n "$PEER" ] || { cat /tmp/pub.log; fail "publish printed no seeder address"; }
 note "announced seed address: $PEER"
 case "$PEER" in
 0.0.0.0:* | 127.* | \[::1\]* | "") fail "announced address $PEER is not dialable" ;;
@@ -169,22 +173,22 @@ note "no hairpin: the publisher cannot reach itself through the external address
 # --- clone from the other side of the NAT ------------------------------------
 note "cloning from wan through the forwarded port 198.51.100.1:7000"
 ip netns exec wan env GOT_CACHE=/tmp/clonecache GOT_DHT=off \
-	/e2e/linux/got clone --pointer /e2e/pointer.json --peer 198.51.100.1:7000 --offline \
-	/e2e/clone > /e2e/clone.log 2>&1 || { cat /e2e/clone.log; fail "clone through the NAT"; }
-sed -n '1,4p' /e2e/clone.log >&2
+	/e2e/linux/got clone --pointer /tmp/pointer.json --peer 198.51.100.1:7000 --offline \
+	/tmp/clone > /tmp/clone.log 2>&1 || { cat /tmp/clone.log; fail "clone through the NAT"; }
+sed -n '1,4p' /tmp/clone.log >&2
 
-[ -d /e2e/clone/.git ] || fail "clone produced no repository"
-git -C /e2e/clone fsck --strict --no-dangling || fail "fsck on the downloaded clone"
+[ -d /tmp/clone/.git ] || fail "clone produced no repository"
+git -C /tmp/clone fsck --strict --no-dangling || fail "fsck on the downloaded clone"
 
-got_refs=$(git -C /e2e/clone for-each-ref --format='%(refname) %(objectname)' \
+got_refs=$(git -C /tmp/clone for-each-ref --format='%(refname) %(objectname)' \
 	| grep -v '^refs/remotes/' | sort)
-want_refs=$(git -C /e2e/origin.git for-each-ref --format='%(refname) %(objectname)' | sort)
+want_refs=$(git -C /tmp/origin.git for-each-ref --format='%(refname) %(objectname)' | sort)
 [ "$got_refs" = "$want_refs" ] || {
 	printf 'downloaded:\n%s\nexpected:\n%s\n' "$got_refs" "$want_refs"
 	fail "downloaded refs differ from the published repository"
 }
-head=$(git -C /e2e/clone rev-parse --verify HEAD)
-want=$(git -C /e2e/origin.git rev-parse --verify HEAD)
+head=$(git -C /tmp/clone rev-parse --verify HEAD)
+want=$(git -C /tmp/origin.git rev-parse --verify HEAD)
 [ "$head" = "$want" ] || fail "HEAD $head is not $want"
 
 note "cache written by the download:"
@@ -210,47 +214,47 @@ trap - EXIT INT TERM
 ip netns exec router /e2e/linux/testigd --external-ip 198.51.100.1 \
 	--http 10.9.0.1:5000 --advertise-host 10.9.0.1 --ssdp-interface lan0 \
 	--nft-table nat --nft-chain pre --nft-in-interface wan0 --verbose \
-	> /e2e/igd.log 2>&1 &
+	> /tmp/igd.log 2>&1 &
 IGD=$!
 trap 'kill $IGD 2>/dev/null || true' EXIT INT TERM
 i=0
 while [ "$i" -lt 60 ]; do
-	grep -q '^testigd: external' /e2e/igd.log 2>/dev/null && break
+	grep -q '^testigd: external' /tmp/igd.log 2>/dev/null && break
 	i=$((i + 1))
 	sleep 1
 done
-grep -q '^testigd: external' /e2e/igd.log || { cat /e2e/igd.log; fail "testigd did not start"; }
-head -1 /e2e/igd.log >&2
+grep -q '^testigd: external' /tmp/igd.log || { cat /tmp/igd.log; fail "testigd did not start"; }
+head -1 /tmp/igd.log >&2
 
 # Publish again on a fresh port. Nothing forwards 6882 by hand: only the gateway can.
 ip netns exec lan env GOT_CACHE=/tmp/pubcache2 GOT_DHT=off \
-	/e2e/linux/got publish --repo /e2e/origin.git --listen 0.0.0.0:6882 --offline \
-	--pointer /e2e/pointer2.json > /e2e/pub2.log 2>&1 &
+	/e2e/linux/got publish --repo /tmp/origin.git --listen 0.0.0.0:6882 --offline \
+	--pointer /tmp/pointer2.json > /tmp/pub2.log 2>&1 &
 PUB2=$!
 trap 'kill $PUB2 $IGD 2>/dev/null || true' EXIT INT TERM
 i=0
 while [ "$i" -lt 120 ]; do
-	grep -q '^serving;' /e2e/pub2.log 2>/dev/null && break
+	grep -q '^serving;' /tmp/pub2.log 2>/dev/null && break
 	i=$((i + 1))
 	sleep 1
 done
-grep -q '^serving;' /e2e/pub2.log || { cat /e2e/pub2.log; cat /e2e/igd.log; fail "second publish did not start"; }
-PEERS2=$(sed -n 's/^seeders \[\(.*\)\]$/\1/p' /e2e/pub2.log | head -1)
-SHARE2=$(sed -n 's/^share \(.*\)$/\1/p' /e2e/pub2.log | head -1)
+grep -q '^serving;' /tmp/pub2.log || { cat /tmp/pub2.log; cat /tmp/igd.log; fail "second publish did not start"; }
+PEERS2=$(sed -n 's/^seeders \[\(.*\)\]$/\1/p' /tmp/pub2.log | head -1)
+SHARE2=$(sed -n 's/^share \(.*\)$/\1/p' /tmp/pub2.log | head -1)
 note "announced seed addresses: $PEERS2"
-[ -n "$SHARE2" ] || { cat /e2e/pub2.log; fail "second publish printed no share line"; }
+[ -n "$SHARE2" ] || { cat /tmp/pub2.log; fail "second publish printed no share line"; }
 
 # The gateway must have been asked, and must have reported the address it was told to.
-if ! grep -q 'mapped TCP 6882' /e2e/igd.log; then
-	cat /e2e/igd.log
+if ! grep -q 'mapped TCP 6882' /tmp/igd.log; then
+	cat /tmp/igd.log
 	fail "the publisher never asked the gateway to map its port"
 fi
 note "the gateway's own account of the exchange:"
-grep -E 'answered M-SEARCH|served the device description|mapped (TCP|UDP)' /e2e/igd.log \
+grep -E 'answered M-SEARCH|served the device description|mapped (TCP|UDP)' /tmp/igd.log \
 	| sed -n '1,6p' >&2
 case "$PEERS2" in
 *198.51.100.1:6882*) note "announce carries the gateway's external address 198.51.100.1:6882" ;;
-*) cat /e2e/pub2.log; fail "announce does not carry the external address: $PEERS2" ;;
+*) cat /tmp/pub2.log; fail "announce does not carry the external address: $PEERS2" ;;
 esac
 
 # Only the gateway's rule maps 6882, so a clone that succeeds used the mapping.
@@ -259,11 +263,11 @@ if ip netns exec wan nc -z -w2 10.9.0.2 6882 2>/dev/null; then
 fi
 note "cloning from wan with only the share string (no --peer, no address typed)"
 ip netns exec wan env GOT_CACHE=/tmp/clonecache2 GOT_DHT=off \
-	/e2e/linux/got clone "$SHARE2" --offline /e2e/clone2 > /e2e/clone2.log 2>&1 \
-	|| { cat /e2e/clone2.log; cat /e2e/igd.log; fail "clone through the UPnP mapping"; }
-sed -n '1,4p' /e2e/clone2.log >&2
-git -C /e2e/clone2 fsck --strict --no-dangling || fail "fsck on the UPnP-mapped clone"
-mapped_head=$(git -C /e2e/clone2 rev-parse --verify HEAD)
+	/e2e/linux/got clone "$SHARE2" --offline /tmp/clone2 > /tmp/clone2.log 2>&1 \
+	|| { cat /tmp/clone2.log; cat /tmp/igd.log; fail "clone through the UPnP mapping"; }
+sed -n '1,4p' /tmp/clone2.log >&2
+git -C /tmp/clone2 fsck --strict --no-dangling || fail "fsck on the UPnP-mapped clone"
+mapped_head=$(git -C /tmp/clone2 rev-parse --verify HEAD)
 [ "$mapped_head" = "$want" ] || fail "UPnP clone HEAD $mapped_head is not $want"
 note "OK: a publisher behind a NAT became reachable through its own UPnP mapping ($mapped_head)"
 INNER

@@ -199,13 +199,12 @@ nat: announce is the private LAN address, as a host behind a NAT should
 nat: private announced address 10.9.0.2:6881 is unreachable from wan, as expected
 nat: no hairpin: the publisher cannot reach itself through the external address
 nat: cloning from wan through the forwarded port 198.51.100.1:7000
-Cloning into '/e2e/clone'...
-remote origin got::follow:/e2e/pointer.json
+Cloning into '/tmp/clone'...
+remote origin got::follow:/tmp/pointer.json
 nat: cache written by the download:
 4960	/tmp/clonecache
-nat: port forward carried 13 packets
-nat: OK: cloned through a NAT and verified (a8307b24281c951fa8e3018d009209bf93d519ce, via 198.51.100.1:7000)
-nat: OK: NAT traversal verified
+nat: port forward carried 14 packets
+nat: OK: cloned through a NAT and verified (9d752a524f4976f95a56db42bd4f75f9089b2e7f, via 198.51.100.1:7000)
 ```
 
 Read it as four separate claims, each asserted rather than assumed:
@@ -219,11 +218,12 @@ Read it as four separate claims, each asserted rather than assumed:
   address, which is why a seeder must not dial the address it announces.
 - **a clone crosses the NAT and verifies.** Refs and HEAD land equal to the published repository,
   `git fsck --strict` is clean, and the forward's own packet counter confirms the bytes went
-  through it (13 packets) rather than arriving some shorter way.
+  through it (14 packets) rather than arriving some shorter way.
 
-The publisher's cache must live on the container's own filesystem: the torrent database is
-`mmap`'d, and a Docker Desktop bind mount faults with `SIGBUS` instead of reading it. The script
-keeps `/e2e` for binaries and the repository under test only.
+The script keeps the binaries on the host mount and everything `got` touches on the container's
+own filesystem: a pack written through a bind mount can read back truncated, and the torrent
+database is `mmap`'d, which faults outright. The repository is copied in at the start, which is
+also why the paths below `/tmp` are the ones in the transcript.
 
 What this still does not prove: a real ISP, real NAT implementations that differ from `nftables`
 (cone, symmetric, carrier-grade), and the automatic port mapping a home router is supposed to
@@ -253,7 +253,7 @@ testigd: soap: mapped UDP 6882 -> 10.9.0.2:6882
 testigd: soap: mapped TCP 6882 -> 10.9.0.2:6882
 nat: announce carries the gateway's external address 198.51.100.1:6882
 nat: cloning from wan with only the share string (no --peer, no address typed)
-Cloning into '/e2e/clone2'...
+Cloning into '/tmp/clone2'...
 remote origin got::follow:gotp1:AZzSYZqRtnrtzOyk2EfnXIi9qsZIyYMlPGHemwj5hLxAAvOFJ37oGY793jfF7sOIg3gZ8ppPAgQKCQACGuIExjNkARri
 nat: OK: a publisher behind a NAT became reachable through its own UPnP mapping (468b00aaef522190c3dd02f56e4afd163bef084b)
 ```
