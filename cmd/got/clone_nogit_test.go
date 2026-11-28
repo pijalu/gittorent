@@ -36,6 +36,11 @@ func TestCloneWithoutGitOnPath(t *testing.T) {
 		t.Fatalf("git is still reachable at %s; the test would prove nothing", found)
 	}
 
+	// resolve is the third base feature: it reads and verifies the signed
+	// snapshot without touching an engine at all, so it must work here too.
+	if out := captureRun(t, "resolve", "--pointer", pointerPath); !strings.Contains(out, "ref refs/heads/main "+head) {
+		t.Fatalf("got resolve without git = %q, want refs/heads/main at %s", out, head)
+	}
 	requireRun(t, "clone", "--pointer", pointerPath, target)
 	requireCloneContents(t, target, head)
 	requireCanonicalGitReads(t, gitBin, target)
