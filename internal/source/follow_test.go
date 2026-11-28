@@ -237,6 +237,30 @@ func TestFollowWrapsAPointerFile(t *testing.T) {
 	}
 }
 
+// TestFollowWarnsWhenDiscoveryCannotStart proves the other half of the contract: silence
+// is for a run that never asked for the network, and a discovery attempt that fails is
+// reported once, naming the fallback. Otherwise a user whose publisher moved on would see
+// an old checkout with no explanation.
+func TestFollowWarnsWhenDiscoveryCannotStart(t *testing.T) {
+	// Discovery is requested, and the listen address it needs cannot be bound, so the
+	// resolver fails before any query: this is the availability case, not the
+	// configuration case.
+	t.Setenv("GOT_DHT", "on")
+	t.Setenv("GOT_DHT_LISTEN", "127.0.0.1:not-a-port")
+	link := testPackedLink(t)
+	var warned []string
+	resolved, err := source.For(source.FollowPrefix+link, t.TempDir(), 0, func(line string) {
+		warned = append(warned, line)
+	})
+	if err != nil {
+		t.Fatalf("For(follow: <packed>) must degrade, not fail: %v", err)
+	}
+	defer closeSource(t, resolved)
+	if len(warned) != 1 || !strings.Contains(warned[0], "using the publication the origin pins") {
+		t.Fatalf("warnings %v, want exactly one line naming the pinned fallback", warned)
+	}
+}
+
 // TestForRejectsAnEmptyFollowTarget proves a bare marker is a locator error, not a
 // path that gets opened: the empty locator message has to win.
 func TestForRejectsAnEmptyFollowTarget(t *testing.T) {
