@@ -196,6 +196,9 @@ func (s *Seeder) Hashes() []string { return s.peer.Hashes() }
 // Uploaded reports the payload bytes this seeder has sent for one info-hash.
 func (s *Seeder) Uploaded(infoHash string) int64 { return s.peer.Uploaded(infoHash) }
 
+// ActivePeers reports how many peer connections one seeded torrent holds right now.
+func (s *Seeder) ActivePeers(infoHash string) int { return s.peer.ActivePeers(infoHash) }
+
 // Name returns the first seeded artifact's file name.
 func (s *Seeder) Name() string {
 	if len(s.names) == 0 {

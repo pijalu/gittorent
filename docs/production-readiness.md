@@ -33,6 +33,7 @@ guess about intent; each finding states the command, the output, and the consequ
 | 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | **fixed** |
 | 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | **fixed** |
 | 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | **fixed** |
+| 7 | A consumer arriving at a **seeder that is at its peer cap waits forever** instead of queueing | A capped seeder turns "busy" into "unreachable" for everyone who arrives later | [#17](https://github.com/pijalu/gittorent/issues/17) | **fixed** |
 
 ## 1. A pointer clone cannot move forward
 
@@ -174,6 +175,38 @@ got 23118 TCP 192.168.0.137:59764->81.164.148.85:59470 (SYN_SENT)
 `81.164.148.85` is the UPnP-reported external address of this host, and `59434/59541/59761` are the
 ports of its own earlier publications. The peer list contains this node, so the client tries to dial
 itself, and home routers do not hairpin.
+
+## 7. A capped seeder locked consumers out
+
+**Fixed.** The peer cap added for #10 protects the machine but had a consequence nobody had
+tested: a consumer that arrives while the seeder is full connects, is dropped, and never tries
+again. With three peers allowed per torrent and four consumers, one clone waited until its
+context expired — and a `got clone` with no timeout waits forever:
+
+```
+$ go test -tags e2e ./internal/e2e -run TestE2ESwarmServesManyLeechersAtOnce
+    seeders [192.168.0.137:59651], cap 3/torrent, 4 consumers
+panic: test timed out after 2m0s
+```
+
+With the cap raised to 8 the same four consumers verified in 855 ms, which is what identified
+saturation rather than concurrency as the cause. `internal/torrentx` now re-offers the hint peers
+whenever a transfer is incomplete with no active peer (`reofferWhileStarved`), so a consumer queues
+behind a full seeder instead of giving up. The same test at the original cap now finishes:
+
+```
+    swarm_test.go:71: 24 consumers verified in 1.737s
+    swarm_test.go:78: seeder 0 uploaded 1788799 bytes
+    swarm_test.go:78: seeder 1 uploaded 4270631 bytes
+    swarm_test.go:78: seeder 2 uploaded 3597906 bytes
+    swarm_test.go:86: peak concurrent peers per torrent stayed within 3
+```
+
+Three seeders, two dozen consumers, one host: every clone verified its refs, every seeder
+contributed bytes rather than one machine serving everyone, and no torrent ever held more than
+the configured three connections. That is the concurrency half of scale, and it is now asserted
+rather than assumed. The network half — peers behind different NATs, thousands of consumers — is
+not reproducible on one host and is stated as a limitation in [`platforms.md`](platforms.md).
 
 ## What is already production-shaped
 

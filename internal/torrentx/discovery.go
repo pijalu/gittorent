@@ -28,15 +28,22 @@ import (
 type discovery struct {
 	done   chan struct{}
 	cancel context.CancelFunc
+	hints  []torrent.PeerInfo
 	added  bool
 	mu     sync.Mutex
 }
 
-// startDiscovery runs the refresh loop. Without a Discover function the explicit
-// peer list is all there is and the loop does nothing.
-func startDiscovery(ctx context.Context, t *torrent.Torrent, spec FetchSpec) *discovery {
-	d := &discovery{done: make(chan struct{})}
-	if spec.Discover == nil {
+// startDiscovery runs the refresh loop over the peers the caller already has.
+//
+// The loop runs even when there is nothing to discover, because a hint peer is not a
+// connection: a seeder at its per-torrent cap drops an arriving consumer, and without a
+// retry that consumer waits forever instead of queueing for a slot. Re-offering the same
+// hints is harmless — the client ignores addresses it already has — and it is the only
+// thing that brings a starved transfer back once discovery is off (`--offline`) or was
+// never configured.
+func startDiscovery(ctx context.Context, t *torrent.Torrent, spec FetchSpec, hints []torrent.PeerInfo) *discovery {
+	d := &discovery{done: make(chan struct{}), hints: hints}
+	if spec.Discover == nil && len(hints) == 0 {
 		close(d.done)
 		return d
 	}
@@ -54,6 +61,7 @@ func (d *discovery) run(ctx context.Context, t *torrent.Torrent, spec FetchSpec)
 	defer ticker.Stop()
 	known := make(map[string]struct{})
 	for {
+		d.reoffer(t)
 		d.poll(ctx, t, spec, known)
 		select {
 		case <-ctx.Done():
@@ -65,8 +73,28 @@ func (d *discovery) run(ctx context.Context, t *torrent.Torrent, spec FetchSpec)
 	}
 }
 
+// reoffer hands the hint peers back to the client while the transfer has nobody to talk
+// to. A seeder that is at its peer cap refuses the connection, and a refusal that is
+// never retried is indistinguishable from a publisher that went away.
+func (d *discovery) reoffer(t *torrent.Torrent) {
+	if !reofferWhileStarved(t.Complete().Bool(), t.Stats().ActivePeers) {
+		return
+	}
+	t.AddPeers(d.hints)
+}
+
+// reofferWhileStarved is the retry condition, separated so it can be tested without a
+// swarm: an incomplete transfer with no active peer is the only state that needs a retry,
+// and retrying a complete one would keep dialling after the work is done.
+func reofferWhileStarved(complete bool, activePeers int) bool {
+	return !complete && activePeers == 0
+}
+
 // poll asks discovery once and dials whatever is new.
 func (d *discovery) poll(ctx context.Context, t *torrent.Torrent, spec FetchSpec, known map[string]struct{}) {
+	if spec.Discover == nil {
+		return
+	}
 	peers, err := spec.Discover(ctx)
 	if err != nil && spec.Warn != nil {
 		spec.Warn(fmt.Sprintf("discover peers for %s: %v", labelFor(spec, artifact.Info{}), err))

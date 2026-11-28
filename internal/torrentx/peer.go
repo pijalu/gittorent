@@ -150,6 +150,17 @@ func (p *Peer) Downloaded(infoHash string) int64 {
 	return stats.BytesReadData.Int64()
 }
 
+// ActivePeers reports how many peer connections this torrent holds right now. It exists
+// so a test can observe that a configured peer cap is actually enforced: the cap has no
+// other externally visible effect.
+func (p *Peer) ActivePeers(infoHash string) int {
+	t := p.torrentFor(infoHash)
+	if t == nil {
+		return 0
+	}
+	return t.Stats().ActivePeers
+}
+
 // torrentFor looks up a registered torrent by info-hash.
 func (p *Peer) torrentFor(infoHash string) *torrent.Torrent {
 	p.mu.Lock()
@@ -241,7 +252,7 @@ func (p *Peer) Fetch(ctx context.Context, spec FetchSpec) (string, error) {
 		return "", err
 	}
 	t.AddPeers(p.dropSelf(peers))
-	watch := startDiscovery(ctx, t, spec)
+	watch := startDiscovery(ctx, t, spec, p.dropSelf(peers))
 	defer watch.stop()
 	label := labelFor(spec, info)
 	if err := waitForInfo(ctx, t, label); err != nil {
@@ -311,7 +322,7 @@ func (p *Peer) Metadata(ctx context.Context, spec FetchSpec) (artifact.Info, []b
 		return artifact.Info{}, nil, err
 	}
 	t.AddPeers(p.dropSelf(peers))
-	watch := startDiscovery(ctx, t, spec)
+	watch := startDiscovery(ctx, t, spec, p.dropSelf(peers))
 	defer watch.stop()
 	if err := waitForInfo(ctx, t, spec.InfoHash); err != nil {
 		return artifact.Info{}, nil, watch.explain(err)
