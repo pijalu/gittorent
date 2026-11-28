@@ -159,7 +159,76 @@ e2e: OK: cross-machine clone verified (6ba8374650d9eccdb82832376699c12a3aa198c6)
 The two `192.168.0.137` lines are the point of the exercise: the publisher is bound to the
 wildcard and still tells the world an address a stranger can dial. What this cannot prove is that
 a host **outside** the LAN can reach it — that depends on the router forwarding the port, which no
-client can arrange for you. `docs/seeding.md` §2 states that limit.
+client can arrange for you. [`docs/seeding.md`](seeding.md) §2 states that limit, and
+`make e2e-nat` below is where the router gets involved.
+
+## Crossing a real NAT, not a directly-connected LAN
+
+The check above puts both ends on one flat LAN: no masquerading, no port forward, nothing between
+the publisher and the consumer. A home or office network is not flat, and the publisher's own
+announcement is the first casualty — behind a NAT the address it can honestly name is its private
+one, which no stranger can dial.
+
+```sh
+$ make e2e-nat
+```
+
+Three network namespaces inside a throwaway privileged container:
+
+```
+wan (198.51.100.2) ─── router (198.51.100.1 / 10.9.0.1) ─── lan (10.9.0.2)
+```
+
+The router masquerades outbound traffic, forwards TCP 7000 to the publisher at `10.9.0.2:6881`,
+drops private addresses arriving from outside, and deliberately **does not hairpin** — the
+condition behind [#12](https://github.com/pijalu/gittorrent/issues/12). Nothing on the host's
+network is touched: every interface lives inside the container's own kernel.
+
+```
+$ make e2e-nat
+nat: building got for the host (initialisation) and for linux/arm64 (the container)
+nat: preparing a bare copy of /Users/you/src/gittorrent
+nat: running the namespaces inside alpine:3.20 (privileged: namespaces, nftables, ip_forward)
+nat: router: masquerade on wan0, forward 7000 -> 10.9.0.2:6881, no hairpin
+nat: lan reaches wan and is masqueraded
+share gotp1:AYV5N_lBGSSM2PGXWlFreJKg01MnBD8hU2b9TCx_Dku1AQhGbV55pL3quPnHSuUOJCPXg7hFAQQKCQACGuE
+repository got1qv4tp6kbdesizwhrs5nfc23yskqnguzhaq7scu3g7vgcy7yojo2q
+sequence 1
+nat: announced seed address: 10.9.0.2:6881
+nat: announce is the private LAN address, as a host behind a NAT should
+nat: private announced address 10.9.0.2:6881 is unreachable from wan, as expected
+nat: no hairpin: the publisher cannot reach itself through the external address
+nat: cloning from wan through the forwarded port 198.51.100.1:7000
+Cloning into '/e2e/clone'...
+remote origin got::follow:/e2e/pointer.json
+nat: cache written by the download:
+4960	/tmp/clonecache
+nat: port forward carried 13 packets
+nat: OK: cloned through a NAT and verified (a8307b24281c951fa8e3018d009209bf93d519ce, via 198.51.100.1:7000)
+nat: OK: NAT traversal verified
+```
+
+Read it as four separate claims, each asserted rather than assumed:
+
+- **the announcement is honest, not optimistic.** Behind the NAT the publisher names
+  `10.9.0.2:6881`, its private address; it prints neither `0.0.0.0` nor a public address it does
+  not have.
+- **the private address is genuinely unreachable from outside.** The script dials it from the wan
+  side and requires failure, so the port forward cannot be decorative.
+- **the router does not hairpin.** The publisher cannot reach its own service through the external
+  address, which is why a seeder must not dial the address it announces.
+- **a clone crosses the NAT and verifies.** Refs and HEAD land equal to the published repository,
+  `git fsck --strict` is clean, and the forward's own packet counter confirms the bytes went
+  through it (13 packets) rather than arriving some shorter way.
+
+The publisher's cache must live on the container's own filesystem: the torrent database is
+`mmap`'d, and a Docker Desktop bind mount faults with `SIGBUS` instead of reading it. The script
+keeps `/e2e` for binaries and the repository under test only.
+
+What this still does not prove: a real ISP, real NAT implementations that differ from `nftables`
+(cone, symmetric, carrier-grade), and automatic port mapping over UPnP. The last of those is the
+remaining half of the claim, and it is tracked in
+[#15](https://github.com/pijalu/gittorrent/issues/15).
 
 ## Known gaps
 

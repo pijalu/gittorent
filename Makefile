@@ -129,5 +129,12 @@ e2e:
 e2e-network:
 	@sh scripts/e2e-network.sh
 
+# e2e-nat proves the tool across a real NAT rather than a directly-connected LAN: a
+# publisher behind a masquerading router that forwards one port and does not hairpin, a
+# consumer on the far side that clones through that forward. Needs docker (privileged,
+# for network namespaces); takes about fifteen seconds.
+e2e-nat:
+	@sh scripts/e2e-nat.sh
+
 clean:
 	rm -rf $(BIN)
