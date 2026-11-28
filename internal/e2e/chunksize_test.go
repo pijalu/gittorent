@@ -6,6 +6,7 @@
 package e2e
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -33,14 +34,21 @@ func TestE2EChunkBytesBoundsWhatAnUpdateCosts(t *testing.T) {
 		t.Fatalf("a 1.5 MB history planned %d chunk(s), so an update would rewrite all of it",
 			firstChunks)
 	}
+	before := stagedBytes(t, h.repoDir)
 	gittest.Commit(t, h.repoDir, "blob5.bin", incompressibleSalted(blob, 5), "commit 5")
 	total, fresh := publishWithChunks(t, h, filepath.Join(h.root, "second.json"), "")
 	if fresh >= total {
 		t.Fatalf("the second publication rebuilt %d of %d chunks, so an update costs the whole repository",
 			fresh, total)
 	}
-	t.Logf("update cost: %d of %d chunks rebuilt (%.0f%%)", fresh, total,
-		100*float64(fresh)/float64(total))
+	after := stagedBytes(t, h.repoDir)
+	added := after - before
+	if added <= 0 || added >= before {
+		t.Fatalf("the update added %d bytes to a %d-byte publication, so it did not transfer less "+
+			"than the whole repository", added, before)
+	}
+	t.Logf("update cost: %d of %d chunks rebuilt, %d bytes added to a %d-byte publication (%.0f%%)",
+		fresh, total, added, before, 100*float64(added)/float64(before))
 }
 
 // TestE2EChunkBytesFlagIsHonoured proves --chunk-bytes is the knob an operator turns when the
@@ -105,4 +113,28 @@ func parseChunkCounts(t *testing.T, line string) (total, fresh int) {
 		t.Fatalf("new chunk count %q: %v", fields[3], err)
 	}
 	return total, fresh
+}
+
+// stagedBytes sums the chunk packs a repository has staged for publishing, which is what a
+// consumer has to download: the byte-level cost of a publication.
+func stagedBytes(t *testing.T, repoDir string) int64 {
+	t.Helper()
+	var total int64
+	err := filepath.WalkDir(repoDir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".pack") ||
+			!strings.Contains(path, string(filepath.Separator)+"got"+string(filepath.Separator)) {
+			return nil
+		}
+		if info, infoErr := entry.Info(); infoErr == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("measure staged chunks: %v", err)
+	}
+	if total == 0 {
+		t.Fatal("no staged chunk packs found, so the measurement is meaningless")
+	}
+	return total
 }
