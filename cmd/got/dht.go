@@ -117,10 +117,15 @@ func startDiscovery(ctx context.Context, result *publish.Result, repoPath string
 		hashes:    publishedHashes(result),
 		announces: swarm.NewAnnounces(node, swarm.AnnounceInterval, warn),
 	}
+	// The item is the publication's name, so it is published and refreshed either
+	// way; only the torrent announces are optional (§9.3 "not announcing is
+	// legal").
 	d.publishItem(ctx)
-	d.announces.Hold(d.hashes, d.port)
 	go d.republishLoop(ctx)
-	go d.announces.Run(ctx)
+	if flags.announce {
+		d.announces.Hold(d.hashes, d.port)
+		go d.announces.Run(ctx)
+	}
 	return func() {
 		d.announces.Stop()
 		_ = node.Close()

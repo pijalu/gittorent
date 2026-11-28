@@ -60,7 +60,7 @@ func runSeedCache(args []string) error {
 	server, err := seed.Serve(ctx, seed.Options{
 		CacheRoot:  cacheRoot,
 		ListenAddr: *listen,
-		Announce:   announcer(node),
+		Announce:   announceTarget(node, flags.announce),
 		Warn:       warn,
 	})
 	if err != nil {
@@ -102,10 +102,11 @@ func announceNode(ctx context.Context, flags *dhtFlags) (*dhtx.Node, error) {
 	return node, nil
 }
 
-// announcer adapts a node to the announce interface without making a nil node a
-// typed nil trap.
-func announcer(node *dhtx.Node) swarm.Announcer {
-	if node == nil {
+// announceTarget adapts a node to the announce interface, and returns nil when
+// the user asked not to advertise: serving without announcing is legal, the node
+// is simply not findable (§9.3).
+func announceTarget(node *dhtx.Node, announce bool) swarm.Announcer {
+	if node == nil || !announce {
 		return nil
 	}
 	return node
