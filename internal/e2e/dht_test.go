@@ -47,6 +47,9 @@ func TestE2EDHTNameOnlyClone(t *testing.T) {
 	if err := h.waitForSequence(1, 90*time.Second); err != nil {
 		t.Fatalf("publish: %v\n%s", err, publisher.output())
 	}
+	// Sequence 1 proves the pointer; the clone below resolves by name, so the
+	// signed DHT item has to be there too.
+	waitForItem(t, relay.Addr(), h.pubKey, 1)
 	wantHead := strings.TrimSpace(h.mustGit(h.repoDir, "rev-parse", "HEAD"))
 
 	cloneDir := filepath.Join(h.root, "dht-clone")
@@ -85,6 +88,9 @@ func TestE2EDHTNameOnlyCLIClone(t *testing.T) {
 	if err := h.waitForSequence(1, 90*time.Second); err != nil {
 		t.Fatalf("publish: %v\n%s", err, publisher.output())
 	}
+	// Sequence 1 proves the pointer; the clone below resolves by name, so the
+	// signed DHT item has to be there too.
+	waitForItem(t, relay.Addr(), h.pubKey, 1)
 	wantHead := strings.TrimSpace(h.mustGit(h.repoDir, "rev-parse", "HEAD"))
 	cloneDir := filepath.Join(h.root, "positional-clone")
 	clone := startProcess(t, h.dhtEnv(relay.Addr()), filepath.Join(binaries, "got"),

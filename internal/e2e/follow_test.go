@@ -47,9 +47,11 @@ func TestE2EPullFollowsTheNewestPublicationFromAPackedOrigin(t *testing.T) {
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
 	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
-	// The share line is printed after the DHT item is published, so waiting for it is
-	// what makes the follow lookup below race-free.
+	// The share line is printed before discovery even starts dialing, so it says
+	// nothing about the DHT item; waiting for the item itself is what makes the
+	// follow lookup below race-free.
 	h.packedFrom(t, second)
+	waitForItem(t, relay.Addr(), h.pubKey, 2)
 
 	// No locator, no --id, no --peer: the origin carries everything, and discovery
 	// finds the newest publication through the same relay the publisher used.
@@ -90,9 +92,11 @@ func TestE2EPullFromAPointerOriginFollowsToo(t *testing.T) {
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
 	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
-	// The share line is printed after the DHT item is published, so waiting for it is
-	// what makes the follow lookup below race-free.
+	// The share line is printed before discovery even starts dialing, so it says
+	// nothing about the DHT item; waiting for the item itself is what makes the
+	// follow lookup below race-free.
 	h.packedFrom(t, second)
+	waitForItem(t, relay.Addr(), h.pubKey, 2)
 
 	out, err := runGot(t, h.dhtEnv(relay.Addr()), "pull", "--repo", cloneDir)
 	if err != nil {
@@ -121,9 +125,11 @@ func TestE2EGitPullFollowsTheNewestPublication(t *testing.T) {
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
 	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
-	// The share line is printed after the DHT item is published, so waiting for it is
-	// what makes the follow lookup below race-free.
+	// The share line is printed before discovery even starts dialing, so it says
+	// nothing about the DHT item; waiting for the item itself is what makes the
+	// follow lookup below race-free.
 	h.packedFrom(t, second)
+	waitForItem(t, relay.Addr(), h.pubKey, 2)
 
 	// git pulls through the helper, which reads the recorded origin.
 	if out, err := h.gitWithEnv(h.dhtEnv(relay.Addr()), cloneDir, "pull", "--ff-only"); err != nil {
@@ -179,9 +185,11 @@ func TestE2EPullFollowIsOptInForAnExplicitPin(t *testing.T) {
 	gittest.Commit(t, h.repoDir, "two.txt", "two\n", "second commit")
 	second := startProcess(t, envWith(h.gitEnv(), "GOT_DHT=on"), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--bootstrap", relay.Addr())
-	// The share line is printed after the DHT item is published, so waiting for it is
-	// what makes the follow lookup below race-free.
+	// The share line is printed before discovery even starts dialing, so it says
+	// nothing about the DHT item; waiting for the item itself is what makes the
+	// follow lookup below race-free.
 	h.packedFrom(t, second)
+	waitForItem(t, relay.Addr(), h.pubKey, 2)
 
 	// Without --follow the pinned origin is what gets pulled, and it says so.
 	pinned, err := runGot(t, env, "pull", "--repo", cloneDir)

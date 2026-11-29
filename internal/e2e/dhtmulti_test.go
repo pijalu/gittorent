@@ -114,12 +114,12 @@ func publishForkProcess(t *testing.T, h *harness, relay string) (dir, pointerPat
 		t.Fatalf("fork publish: %v\n%s", err, publisher.output())
 	}
 	doc = readPointer(t, pointerPath)
-	waitForItem(t, relay, doc.Repository)
+	waitForItem(t, relay, doc.Repository, 0)
 	return dir, pointerPath, doc, publisher
 }
 
 // waitForItem waits until a rendezvous target answers with a signed item.
-func waitForItem(t *testing.T, relay, repoID string) {
+func waitForItem(t *testing.T, relay, repoID string, wantSequence int64) {
 	t.Helper()
 	node, err := dhtx.New(dhtx.Config{Bootstrap: []string{relay}, Timeout: 5 * time.Second})
 	if err != nil {
@@ -128,12 +128,18 @@ func waitForItem(t *testing.T, relay, repoID string) {
 	defer func() { _ = node.Close() }()
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := node.Item(t.Context(), repoID); err == nil {
+		item, err := node.Item(t.Context(), repoID)
+		// A mutable item is keyed by repository, so an earlier publication's
+		// item answers too; the sequence tells them apart.
+		if err == nil && (wantSequence == 0 || item.Sequence == wantSequence) {
 			return
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	t.Fatalf("no signed dht item for %s appeared within 60s", repoID)
+	if wantSequence == 0 {
+		t.Fatalf("no signed dht item for %s appeared within 60s", repoID)
+	}
+	t.Fatalf("dht item for %s never reached sequence %d within 60s", repoID, wantSequence)
 }
 
 // fillCacheFromMagnet fills a cache by cloning through the fork's magnet link.
