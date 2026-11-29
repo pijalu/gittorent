@@ -71,6 +71,9 @@ type Ops interface {
 	CurrentRefs(ctx context.Context, repoDir string) (map[string]string, error)
 	// Fsck verifies object and ref integrity of a repository.
 	Fsck(ctx context.Context, repoDir string) error
+	// IsAncestor reports whether ancestor is contained in descendant's
+	// history in repoDir: true when the ref moved by adding commits only.
+	IsAncestor(ctx context.Context, repoDir, ancestor, descendant string) (bool, error)
 
 	// ReachableObjects lists every object reachable from revs.
 	ReachableObjects(ctx context.Context, repoDir string, revs []string) ([]string, error)

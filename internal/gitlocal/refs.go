@@ -72,6 +72,17 @@ func (r *Repo) BranchCommit(name string) (string, error) {
 	return ref.Hash().String(), nil
 }
 
+// ResolveCommit resolves any revision expression — branch, tag, remote-tracking
+// ref, full or abbreviated hash, HEAD~n — to the commit it names, as a hex id.
+// BranchCommit only names local branches; this is the general read side.
+func (r *Repo) ResolveCommit(rev string) (string, error) {
+	c, err := r.commit(rev)
+	if err != nil {
+		return "", err
+	}
+	return c.Hash.String(), nil
+}
+
 // Branches lists the local branches, sorted by name.
 func (r *Repo) Branches() ([]Branch, error) {
 	current, err := r.CurrentBranch()

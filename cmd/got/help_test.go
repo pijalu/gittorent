@@ -33,6 +33,20 @@ func TestEveryCommandHasAHelpTopic(t *testing.T) {
 			t.Errorf("help topic %q does not name a command run accepts", name)
 		}
 	}
+	// Routing is a second switch in dispatch, one the maps above cannot see: a
+	// command documented everywhere but missing from that switch answers with
+	// "unknown command". Asking each command for its own topic exercises the
+	// real route (`got COMMAND --help` goes through dispatch) and catches the
+	// half-added command before a user does.
+	for name := range dispatched {
+		if _, ok := helpTopics[name]; !ok {
+			continue
+		}
+		out := captureRun(t, name, "--help")
+		if !strings.HasPrefix(out, "got "+name) {
+			t.Errorf("got %s --help = %q, want the command's help topic — is %q routed in dispatch?", name, firstLine(out), name)
+		}
+	}
 }
 
 // TestHelpPrintsEveryTopic pins the content of each topic: the command name, a

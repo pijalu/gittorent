@@ -47,7 +47,8 @@ Keep the cache explicit in anything you script: `export GOT_CACHE=/tmp/got-cache
 | goal | command |
 | --- | --- |
 | create a repository + signing key | `got init --user "Name <email>"` (`--branch`, `--bare`) |
-| local Git, no `git` needed | `got add .` · `got commit -m "msg"` (also `-a`, `--amend`) · `got status` · `got log --oneline` · `got diff [--cached] [FROM TO]` · `got show REV` · `got branch` · `got checkout` · `got switch -c NAME` · `got merge NAME` (fast-forward only) · `got tag -m "msg" NAME` · `got remote add origin URL` |
+| local Git, no `git` needed | `got add .` · `got commit -m "msg"` (also `-a`, `--amend`) · `got status` · `got log --oneline` · `got diff [--cached] [FROM TO]` · `got show REV` · `got branch` · `got checkout` · `got switch -c NAME` · `got merge NAME` (fast-forward when possible, else a three-way merge commit; a path changed on both sides is refused — got merges whole files, not lines) · `got rebase [UPSTREAM]` (replay your commits onto an upstream tip; authors kept) · `got tag -m "msg" NAME` · `got remote add origin URL` |
+| fork workflow: track an upstream, publish your own | `got clone <upstream locator> fork/` · `got init --user "You <you@example.com>"` (gives the fork its own key and repository id) · commit · `got publish` — the fork serves its own chain; `got pull` keeps tracking the upstream. When they diverge, `got pull` refuses and names the two remedies: `got pull --merge` (a merge commit; existing clients keep fast-forwarding) or `got rebase` (your commits replayed onto the snapshot tip it recorded as `refs/remotes/origin/<branch>` — a rebase rewrites your public ref and strands clones made before it; publish warns you) |
 | publish + seed | `got publish --repo PATH --pointer P.json` (`--torrent OUT.torrent` also writes the publication as a torrent file) |
 | re-seed every recorded publication | `got serve --repo PATH --pointer P.json` |
 | serve everything in a cache | `got seed --cache DIR` |

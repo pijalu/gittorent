@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/pijalu/gittorent/internal/gitops"
 	"github.com/pijalu/gittorent/internal/refs"
@@ -138,6 +139,36 @@ func (b *Backend) CurrentRefs(ctx context.Context, repoDir string) (map[string]s
 		return nil, err
 	}
 	return publicRefs(repo.Storer)
+}
+
+// IsAncestor reports whether ancestor is contained in descendant's history.
+// It is the go-git counterpart of `git merge-base --is-ancestor`: used by the
+// publish pipeline to tell a fast-forward ref move from a rewritten one.
+func (b *Backend) IsAncestor(ctx context.Context, repoDir, ancestor, descendant string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	repo, err := openRepository(repoDir)
+	if err != nil {
+		return false, err
+	}
+	ancestorHash, err := resolveCommit(repo.Storer, ancestor)
+	if err != nil {
+		return false, fmt.Errorf("resolve %s in %s: %w", ancestor, repoDir, err)
+	}
+	descendantHash, err := resolveCommit(repo.Storer, descendant)
+	if err != nil {
+		return false, fmt.Errorf("resolve %s in %s: %w", descendant, repoDir, err)
+	}
+	ancestorCommit, err := object.GetCommit(repo.Storer, ancestorHash)
+	if err != nil {
+		return false, fmt.Errorf("read %s in %s: %w", ancestor, repoDir, err)
+	}
+	descendantCommit, err := object.GetCommit(repo.Storer, descendantHash)
+	if err != nil {
+		return false, fmt.Errorf("read %s in %s: %w", descendant, repoDir, err)
+	}
+	return ancestorCommit.IsAncestor(descendantCommit)
 }
 
 // ReconcileRefs makes the mirror's published refs exactly match want and points

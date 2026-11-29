@@ -7,7 +7,7 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 
 - **Git is optional; two engines, one contract (plan.md §3.4).** `got` is an all-in-one Git
   client: `init`, `add`/`commit`/`status`/`log`/`diff`/`show`/branch/`checkout`/`swap`/`tag`/`merge`/
-  `remote`, plus `publish`, `resolve` and `clone`, all work on a machine with **no `git` binary on
+  `rebase`/`remote`, plus `publish`, `resolve` and `clone`, all work on a machine with **no `git` binary on
   `PATH`**. Both engines implement the `gitops.Ops` contract (`internal/gitops`), so nothing above
   them branches on which one it got. `internal/gitx` runs canonical Git as a subprocess and stays
   the **authoritative, accelerated path** whenever it is usable: it is the reference
@@ -37,9 +37,12 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
   `internal/gitlocal/porcelain_test.go`, and any go-git compatibility gap that breaks a direction is
   a defect to fix or gate, not a footnote. The current set — `init` (with `--branch`/`--bare`),
   `add`, `status`, `commit` (with `--amend`), `log`, `diff` (worktree, `--cached`, revisions),
-  `show`, branch/`checkout`/`switch`, `merge` (fast-forward only), tag, remote, and `clone` of a
+  `show`, branch/`checkout`/`switch`, `merge` (fast-forward when possible, otherwise a three-way
+  merge commit — file-level granularity, conflicts and unrelated histories refused), `rebase`
+  (replay the branch's own commits onto an upstream tip, authors kept, already-applied commits
+  skipped), tag, remote, and `clone` of a
   local path — is reachable as `got init/add/status/commit/log/diff/show/branch/checkout/switch/
-  tag/merge/remote` (`cmd/got/local.go`), each with its own help topic (`cmd/got/help.go`), and a
+  tag/merge/rebase/remote` (`cmd/got/local.go`), each with its own help topic (`cmd/got/help.go`), and a
   round-trip `git clone`
   of a backend-built repository plus a published-and-cloned go-git-authored one
   (`internal/gitlocal/roundtrip_test.go`, `internal/fetch/gogit_author_test.go`) are part of the gate.
@@ -63,7 +66,7 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 ```
 cmd/got/                CLI: init, publish/serve/seed, clone, resolve, pull, cache, version, help,
                         and the local Git vocabulary: add/status/commit/log/diff/show/branch/
-                        checkout/switch/tag/merge/remote — every command with its own help topic
+                        checkout/switch/tag/merge/rebase/remote — every command with its own help topic
 cmd/git-remote-got/     Git remote helper (capabilities, option, connect git-upload-pack)
 internal/gitops/        the engine contract: Repo/RefSet/LoggedCommit types + Ops interface, no
                         implementation, imported by both engines and by the pipeline above them
@@ -72,8 +75,10 @@ internal/gitx/          canonical git exec wrappers (rev-parse, refs, pack-objec
                         fsck, upload-pack) — the authoritative/accelerated engine
 internal/gitlocal/      go-git engine: the local repository vocabulary (discovery with
                         SHA-256/alternates/shallow refusal, init, status, log, add/commit (amend),
-                        diff, show, branch/checkout/switch, fast-forward merge, tag, remote, local
-                        clone, identity) and the same Ops pack/index/refs/fsck operations, used when
+                        diff, show, branch/checkout/switch, merge (three-way merge commit when a
+                        fast-forward is impossible; conflicts refused), rebase (replay onto an
+                        upstream tip), tag, remote, local clone, identity) and the same Ops
+                        pack/index/refs/fsck operations, used when
                         git is absent; no wire protocol (upload-pack stays canonical)
 internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
 internal/refs/          ref name + OID validation under the publication allowlist (syntactic;

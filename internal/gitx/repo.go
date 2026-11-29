@@ -15,6 +15,25 @@ import (
 	"github.com/pijalu/gittorent/internal/refs"
 )
 
+// IsAncestor reports whether ancestor is contained in descendant, the way
+// `git merge-base --is-ancestor` does: true when the ref moved by adding
+// commits only, false when history was rewritten or the refs diverged. An
+// exit status of 1 is the answer "no", not a failure.
+func (r *Runner) IsAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, error) {
+	err := r.Run(ctx, dir, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err == nil {
+		return true, nil
+	}
+	var cmdErr *CommandError
+	if errors.As(err, &cmdErr) {
+		var exitErr *exec.ExitError
+		if errors.As(cmdErr.Err, &exitErr) && exitErr.ExitCode() == 1 {
+			return false, nil
+		}
+	}
+	return false, fmt.Errorf("compare %s and %s in %s: %w", ancestor, descendant, dir, err)
+}
+
 // InitMirror creates an empty bare mirror suitable for installing chunk packs.
 func (r *Runner) InitMirror(ctx context.Context, dir string) error {
 	if err := r.Run(ctx, "", "init", "-q", "--bare", dir); err != nil {

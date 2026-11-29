@@ -240,7 +240,7 @@ repealed for that question. The boundary moves, the authority does not.
 
 | Operation | Owner (package, file, symbol) | Why it cannot move |
 |---|---|---|
-| init, open, HEAD, ref bookkeeping, index, worktree, commit/branch/tag/checkout, status, log, diff, remote bookkeeping | `go-git` — `internal/gitlocal`: `Init`/`CreateIfMissing`/`Open` (`gitlocal.go`), `(*Repo).Head`/`Status`/`SetIdentity` (`gitlocal.go`), `(*Repo).Add`/`Commit` (`worktree.go`), `(*Repo).Log` (`log.go`), `(*Repo).Branches`/`CreateBranch`/`DeleteBranch`/`Checkout`/`CurrentBranch`/`Tags`/`CreateTag`/`DeleteTag` (`refs.go`), `(*Repo).Diff` (`diff.go`), `(*Repo).Remotes`/`AddRemote`/`RemoveRemote` (`remote.go`) | local-only: no published bytes, no signed digest, and doing it in-process is what makes `got` usable as a client |
+| init, open, HEAD, ref bookkeeping, index, worktree, commit/branch/tag/checkout, status, log, diff, remote bookkeeping, merge, rebase | `go-git` — `internal/gitlocal`: `Init`/`CreateIfMissing`/`Open` (`gitlocal.go`), `(*Repo).Head`/`Status`/`SetIdentity` (`gitlocal.go`), `(*Repo).Add`/`Commit` (`worktree.go`), `(*Repo).Log` (`log.go`), `(*Repo).Branches`/`CreateBranch`/`DeleteBranch`/`Checkout`/`CurrentBranch`/`Tags`/`CreateTag`/`DeleteTag` (`refs.go`), `(*Repo).Diff` (`diff.go`), `(*Repo).Remotes`/`AddRemote`/`RemoveRemote` (`remote.go`), `(*Repo).Merge`/`MergeFastForward`/`RecordOriginTip` (`merge.go`), `(*Repo).Rebase` (`rebase.go`), the tree merge (`threeway.go`) | local-only: no published bytes, no signed digest, and doing it in-process is what makes `got` usable as a client. Merge and rebase decide what a fork's *next* snapshot contains, which is a local decision about history — the published bytes are still packed by the engine row below |
 | `pack-objects` (chunk assembly) | `gitops.Ops.PackObjects` — canonical `git` (`internal/gitx/pack.go`) when present, go-git (`internal/gitlocal/backend_pack.go`) when it is not (M18) | chunk bytes *are* a signed content address (§3.2d), so the *producing* engine must be deterministic for a given object list. Canonical git is preferred because it is the reference compressor and because existing publications were named after its bytes; the go-git path exists so a publisher with no `git` installed can still publish. Pack bytes are deterministic per engine, not across engines (M18) |
 | `index-pack` | `gitops.Ops.IndexPack` — canonical `git` when present, go-git's pack parser (with a self-contained-pack requirement) when not | it is the acceptance gate for downloaded bytes (§3.1 step 5). The *claim* stays canonically checkable because interop tests still hand the mirror to real `git fsck --strict`; a client with no git can still verify, and a thin pack is refused either way |
 | integrity check | `gitops.Ops.Fsck` — canonical `git fsck --strict --no-dangling` when present, otherwise `internal/gitlocal`'s re-hash walk plus the strict content checks (`internal/gitlocal/fsck_strict.go`: tree ordering and raw-name duplicates, zero-padded modes, entry names that resolve to `.git`, commit header grammar, ident and date shape, tag grammar) | the integrity claim in §9.5 is phrased in terms of real `git`, which is why the canonical engine is preferred and why the interop test judges go-git-backed mirrors with real `git`; the built-in check matches git's verdicts — it refuses what `git fsck --strict` refuses and accepts what git accepts, including the shapes git only warns about (a parity test in `fsck_strict_test.go` runs every crafted case past both engines, and the cross-engine test in `crossengine_test.go` makes each engine verify the other's pack) |
@@ -280,10 +280,21 @@ Consequences that are the point of the rule:
   `Diff`/`DiffStaged`/`DiffWorktree`, `Show`, `Branches`, `CreateBranch`, `DeleteBranch`,
   `Checkout`, `CurrentBranch`, `MergeFastForward`, `Tags`, `CreateTag`, `DeleteTag`, `Remotes`,
   `AddRemote`, `RemoveRemote`, `Clone` (local paths), `SetIdentity`, and
-  `InitOptions{DefaultBranch, Bare}` (§4). The tests named: `porcelain_test.go` (staging, commits,
+  `InitOptions{DefaultBranch, Bare}` (§4). Shipped with the fork workflow — each judged by
+  canonical git in `merge_rebase_test.go` and end to end in `internal/e2e/fork_test.go`: `Merge`
+  (fast-forward when possible, otherwise a three-way merge commit — file-level granularity, so a
+  path changed on both sides is a conflict that is refused before anything moves; unrelated
+  histories are refused too), `Rebase` (replay of the branch's own commits onto an upstream tip,
+  authors and messages preserved, merge commits in the replayed range linearised away,
+  already-applied commits skipped, a conflicting replay stops before the branch moves),
+  `RecordOriginTip` (the remote-tracking ref a refused pull leaves behind so the rebase remedy
+  works immediately), `ResolveCommit`, and `IsAncestor` as a `gitops.Ops` method so publish can
+  detect a rewritten public ref. The tests named: `porcelain_test.go` (staging, commits,
   status, branches, checkout, tags, remotes, `.gitignore`), `diffworktree_test.go` (both uncommitted
   diff modes, `show`, amend), `merge_clone_test.go` (fast-forward and non-fast-forward, local and
-  bare clone), `open_test.go` (subdirectory discovery, SHA-256/alternates/shallow refusal),
+  bare clone), `merge_rebase_test.go` (merge commits, conflict refusals, rebase replay, skip and
+  stop, linearisation — every result handed to canonical git), `open_test.go` (subdirectory
+  discovery, SHA-256/alternates/shallow refusal),
   `roundtrip_test.go` (clone round trip), and `internal/fetch/gogit_author_test.go` (a
   go-git-authored repository published and cloned through the canonical-git path).
   Three compatibility gaps are named rather than papered over: go-git creates a branch ref but no
@@ -300,6 +311,26 @@ Consequences that are the point of the rule:
   consumer that needs one (`pointer.Resolver`, `fetch.Source` today); the CLI in M17 consumes
   `internal/gitlocal` directly and declares no new interface, because it needs the whole handle
   rather than a subset.
+- **A got repository is updatable by its clients, and a fork is a first-class publisher.** This
+  supersedes the earlier position that merge commits are out of scope (the M16 wording kept
+  `MergeFastForward` only). The workflow the verbs exist for: `got clone` an upstream, `got init`
+  to give the fork its own key and repository id, commit locally, `got publish` — the fork now
+  serves its own publication chain while `got pull` keeps tracking the upstream's. When the two
+  histories diverge, plain `got pull` refuses (a fast-forward-only update must never invent a
+  decision), and the refusal records the snapshot tip as `refs/remotes/origin/<branch>` so the
+  remedies work immediately: `got pull --merge` creates a three-way merge commit (ancestry
+  preserved, so every existing client keeps fast-forwarding), `got rebase` replays the fork's own
+  commits onto the snapshot tip (authors and messages preserved; merge commits in the replayed
+  range linearise away; already-applied commits are skipped). The trade-off is stated, not hidden:
+  a rebase rewrites the fork's public ref, which strands clients that cloned earlier — ancestry is
+  broken and no later content can repair it — so publish detects a non-fast-forward ref move
+  against the previous publication's refs (`IsAncestor`) and the publisher is warned before
+  sharing. Merging is the compatibility-preserving choice; rebasing is the history-shape choice.
+  The merge is file-level: got compares content addresses and never invents a line-level
+  resolution, so a path changed on both sides is refused with both sides named. Both engines keep
+  every refusal before any mutation, and every result is judged by canonical git (`git fsck
+  --strict`, parent order, subject and author agreement) in `merge_rebase_test.go` and end to end
+  in `internal/e2e/fork_test.go`.
 
 ## 4. Milestones
 

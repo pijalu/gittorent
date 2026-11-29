@@ -28,7 +28,11 @@ const localUsage = `  got add      [--repo PATH] [--] PATH...         stage chan
   got checkout [--repo PATH] [-b|-c] [-f] NAME    switch the worktree and HEAD
   got switch   [--repo PATH] [-c] [-f] NAME       same, spelled the newer way
   got tag      [--repo PATH] [-m MESSAGE] [NAME]  list, create or delete a tag
-  got merge    [--repo PATH] REF                  fast-forward only; refuses to diverge
+  got merge    [--repo PATH] REF                  merge a ref: fast-forward when possible,
+                [--merge]                           else a three-way merge commit; conflicts
+                                                    and unrelated histories are refused
+  got rebase   [--repo PATH] [UPSTREAM]           replay this branch onto UPSTREAM
+                (default refs/remotes/origin/<branch>, recorded by got pull)
   got remote   [--repo PATH] [add NAME URL]       list, add or remove a remote
                [--repo PATH] [remove NAME]
 `
@@ -46,6 +50,7 @@ var localCommands = map[string]func([]string) error{
 	"switch":   runCheckout,
 	"tag":      runTag,
 	"merge":    runMerge,
+	"rebase":   runRebase,
 	"remote":   runRemote,
 }
 
@@ -246,12 +251,20 @@ func runMerge(args []string) error {
 	}
 	ref := fs.Arg(0)
 	if ref == "" {
-		return errors.New("merge needs the branch or commit to fast-forward to")
+		return errors.New("merge needs the branch or commit to merge")
 	}
-	if err := repo.MergeFastForward(ref); err != nil {
+	result, err := repo.Merge(ref)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "fast-forwarded to %s\n", ref)
+	switch {
+	case result.UpToDate:
+		fmt.Fprintln(os.Stdout, "Already up to date.")
+	case result.FastForward:
+		fmt.Fprintf(os.Stdout, "fast-forwarded to %s\n", ref)
+	default:
+		fmt.Fprintf(os.Stdout, "merged %s as %s\n", ref, shortCommit(result.To))
+	}
 	return nil
 }
 

@@ -73,6 +73,8 @@ A normal Git workflow needs nothing but this binary:
   got tag -m "release" v1 && got publish --pointer /tmp/pointer.json --torrent /tmp/repo.torrent
   got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
   got clone --torrent /tmp/repo.torrent ./other-copy  # or the .torrent file itself
+  got pull                                            # in the clone; --merge if it diverged
+  got rebase                                          # replay your commits onto the snapshot
 `
 
 func main() {
@@ -111,7 +113,7 @@ func dispatch(command string, rest []string) error {
 	switch command {
 	case "init":
 		return runInit(rest)
-	case "add", "status", "commit", "log", "diff", "show", "branch", "checkout", "switch", "tag", "merge", "remote":
+	case "add", "status", "commit", "log", "diff", "show", "branch", "checkout", "switch", "tag", "merge", "rebase", "remote":
 		return runLocal(command, rest)
 	case "publish":
 		return runSeedCommand(rest, publish.Publish)
@@ -254,6 +256,13 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	defer result.Seeder.Close()
+	// A ref this publication rewrites (a rebase, an amend) is the one move an
+	// existing clone cannot fast-forward to; say so before anything else, so
+	// the publisher knows to tell consumers about `got pull --merge`.
+	for _, ref := range result.RewrittenRefs {
+		warnf("ref %s moved without a fast-forward in sequence %d: clones that hold the previous publication cannot fast-forward to this one; they will need 'got pull --merge' (or a re-clone)",
+			ref, result.Sequence)
+	}
 	// The shareable line comes first, before discovery even starts dialing: it is
 	// the answer to "how do I let someone else clone this?", and a 90-character
 	// link is short enough to paste anywhere. The rest of the output is diagnostic.

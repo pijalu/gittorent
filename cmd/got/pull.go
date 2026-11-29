@@ -27,6 +27,7 @@ type pullFlags struct {
 	repo      string
 	loc       locators
 	follow    bool
+	merge     bool
 	timeout   time.Duration
 	discovery dhtFlags
 }
@@ -44,6 +45,8 @@ func runPull(args []string) error {
 	opts.loc.register(fs)
 	fs.BoolVar(&opts.follow, "follow", false,
 		"follow the newest publication of the origin repository instead of the one it pins")
+	fs.BoolVar(&opts.merge, "merge", false,
+		"merge the snapshot into a diverged branch instead of refusing it (a merge commit the next publish distributes)")
 	fs.DurationVar(&opts.timeout, "timeout", 0, "bound on discovery and transfer (default 5m)")
 	opts.discovery.register(fs, false)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
@@ -88,7 +91,7 @@ func runPull(args []string) error {
 		return err
 	}
 	defer result.Close()
-	applied, err := applyMirror(ctx, result.MirrorDir, repo.Path())
+	applied, err := applyMirror(ctx, result.MirrorDir, repo.Path(), opts.merge)
 	if err != nil {
 		return err
 	}
@@ -172,6 +175,10 @@ func reportPull(applied applyResult) {
 	fmt.Printf("from %s\n", shortCommit(applied.From))
 	fmt.Printf("to %s\n", shortCommit(applied.To))
 	fmt.Printf("ref %s\n", applied.Ref)
+	if applied.Merged {
+		fmt.Printf("merged as %s\n", shortCommit(applied.To))
+		return
+	}
 	fmt.Printf("fast-forward %s..%s\n", shortCommit(applied.From), shortCommit(applied.To))
 }
 

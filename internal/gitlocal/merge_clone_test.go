@@ -29,8 +29,10 @@ func TestMergeFastForwardAgreesWithCanonicalGit(t *testing.T) {
 		t.Fatalf("checkout main: %v", err)
 	}
 
-	if err := repo.MergeFastForward("feature"); err != nil {
+	if result, err := repo.MergeFastForward("feature"); err != nil {
 		t.Fatalf("fast-forward: %v", err)
+	} else if result.FastForward != true || result.To != featureHead {
+		t.Fatalf("fast-forward result = %+v, want To = %s", result, featureHead)
 	}
 	if got := gittest.Head(t, dir); got != featureHead {
 		t.Fatalf("git HEAD = %s, want the feature commit %s", got, featureHead)
@@ -45,8 +47,12 @@ func TestMergeFastForwardAgreesWithCanonicalGit(t *testing.T) {
 	gittest.Git(t, dir, "fsck", "--strict", "--no-dangling")
 
 	// Merging the same ref again is up to date, not an error.
-	if err := repo.MergeFastForward("feature"); err != nil {
+	result, err := repo.MergeFastForward("feature")
+	if err != nil {
 		t.Fatalf("repeat fast-forward: %v", err)
+	}
+	if !result.UpToDate {
+		t.Fatalf("repeat fast-forward = %+v, want UpToDate: the tip is already contained", result)
 	}
 }
 
@@ -68,7 +74,7 @@ func TestMergeRefusesNonFastForward(t *testing.T) {
 	}
 	mainHead := commitWithFile(t, repo, "main.txt", "main\n", "diverging main commit")
 
-	err := repo.MergeFastForward("feature")
+	_, err := repo.MergeFastForward("feature")
 	if err == nil {
 		t.Fatal("merged a diverged branch")
 	}
@@ -88,10 +94,52 @@ func TestMergeRefusesDetachedHead(t *testing.T) {
 	if err := repo.Checkout(CheckoutOptions{Commit: head}); err != nil {
 		t.Fatalf("detach: %v", err)
 	}
-	err := repo.MergeFastForward("main")
+	_, err := repo.MergeFastForward("main")
 	if err == nil || !strings.Contains(err.Error(), "detached") {
 		t.Fatalf("error = %v, want a detached-HEAD refusal", err)
 	}
+}
+
+// TestMergeFastForwardReportsContainedAfterMerge pins the pull reporting case:
+// once a merge commit absorbs a tip, a plain fast-forward of that tip must
+// report UpToDate — nothing moved, so reporting a fast-forward would lie about
+// where the branch is.
+func TestMergeFastForwardReportsContainedAfterMerge(t *testing.T) {
+	repo := newGoGitRepo(t)
+	dir := repo.Path()
+	commitWithFile(t, repo, "base.txt", "base\n", "base")
+	if err := repo.CreateBranch("feature"); err != nil {
+		t.Fatalf("create branch: %v", err)
+	}
+	if err := repo.Checkout(CheckoutOptions{Branch: "feature"}); err != nil {
+		t.Fatalf("checkout feature: %v", err)
+	}
+	commitWithFile(t, repo, "feature.txt", "feature\n", "feature commit")
+	if err := repo.Checkout(CheckoutOptions{Branch: "main"}); err != nil {
+		t.Fatalf("checkout main: %v", err)
+	}
+	commitWithFile(t, repo, "main.txt", "main\n", "diverging main commit")
+
+	result, err := repo.Merge("feature")
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	if result.FastForward || result.UpToDate {
+		t.Fatalf("merge result = %+v, want a merge commit", result)
+	}
+	// The tip of feature is now contained in the merge commit on main.
+	contained, err := repo.MergeFastForward("feature")
+	if err != nil {
+		t.Fatalf("fast-forward of a contained tip: %v", err)
+	}
+	if !contained.UpToDate {
+		t.Fatalf("contained tip = %+v, want UpToDate", contained)
+	}
+	if contained.From != contained.To {
+		t.Fatalf("contained tip moved %s..%s, want no movement", contained.From, contained.To)
+	}
+	requireCleanInGit(t, dir)
+	gittest.Git(t, dir, "fsck", "--strict", "--no-dangling")
 }
 
 // TestCloneLocalRepositoryIsTheCanonicalLayout clones through go-git and hands the

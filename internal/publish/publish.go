@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/pijalu/gittorent/internal/artifact"
@@ -91,6 +92,9 @@ type Result struct {
 	TorrentPath      string
 	PointerPath      string
 	Seeder           *torrentx.Seeder
+	// RewrittenRefs lists the public refs this publication moved without a
+	// fast-forward (a rebase, an amend). Empty for a normal publication.
+	RewrittenRefs []string
 }
 
 // NewChunkCount reports how many chunks this publication added rather than reused.
@@ -339,17 +343,18 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 	if prev != nil {
 		sequence = prev.Sequence + 1
 	}
+	rewritten := rewrittenRefs(ctx, runner, repo, prev, refSet)
 	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence, opts.ChunkBytes)
 	if err != nil {
 		return nil, err
 	}
-	return publishSnapshot(ctx, opts, key, refSet, stateDir, prev, sequence, staged)
+	return publishSnapshot(ctx, opts, key, refSet, stateDir, prev, sequence, staged, rewritten)
 }
 
 // publishSnapshot signs the snapshot, stages it as its own torrent, seeds every
 // chunk plus the snapshot, and only then writes state and the pointer.
 func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSet *gitops.RefSet,
-	stateDir string, prev *state.Publisher, sequence int64, staged *stagedPublication,
+	stateDir string, prev *state.Publisher, sequence int64, staged *stagedPublication, rewritten []string,
 ) (*Result, error) {
 	snap, err := buildSnapshot(opts, key, refSet, prev, sequence, staged.Chunks)
 	if err != nil {
@@ -372,7 +377,7 @@ func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSe
 	if err != nil {
 		return nil, err
 	}
-	result, err := recordPublication(opts, key, snap, digest, stateDir, staged.Chunks, snapDesc, seeder)
+	result, err := recordPublication(opts, key, snap, digest, stateDir, staged.Chunks, snapDesc, seeder, rewritten)
 	if err != nil {
 		seeder.Close()
 		return nil, err
@@ -393,7 +398,7 @@ func chunkMetainfos(chunks []artifact.Descriptor, snapDesc artifact.Descriptor) 
 
 // recordPublication persists the publication and advertises it.
 func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot, digest, stateDir string,
-	chunks []artifact.Descriptor, snapDesc artifact.Descriptor, seeder *torrentx.Seeder,
+	chunks []artifact.Descriptor, snapDesc artifact.Descriptor, seeder *torrentx.Seeder, rewritten []string,
 ) (*Result, error) {
 	if err := savePublisherState(stateDir, key, snap, digest, chunks, snapDesc); err != nil {
 		return nil, err
@@ -420,6 +425,10 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 	return &Result{
 		Repository:       key.ID(),
 		Sequence:         snap.Sequence,
+		// Seeded lists every sequence this process is serving, ascending, newest
+		// last. Publish seeds exactly one; a resume seeds every recorded
+		// publication whose staged bytes are still present.
+		Seeded:           []int64{snap.Sequence},
 		Snapshot:         snap,
 		SnapshotPath:     filepath.Join(stateDir, snapshotRel(snap.Sequence)),
 		Digest:           digest,
@@ -430,7 +439,43 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 		TorrentPath:      torrentFile,
 		PointerPath:      pointerFile,
 		Seeder:           seeder,
+		RewrittenRefs:    rewritten,
 	}, nil
+}
+
+// rewrittenRefs names the public refs this publication moves without a
+// fast-forward: the ref existed in the previous publication and its new commit
+// does not contain the old one. That is legitimate — a rebase or an amended
+// branch is the publisher's decision — but it is the one move existing clients
+// cannot follow by fast-forward, so the CLI surfaces it as a warning.
+func rewrittenRefs(ctx context.Context, runner *gitengine.Engine, repo gitops.Repo, prev *state.Publisher, refSet *gitops.RefSet) []string {
+	if prev == nil || len(prev.Refs) == 0 {
+		return nil
+	}
+	previous := prev.Refs
+	current := refSet.Refs
+	names := make([]string, 0, len(current))
+	for name := range current {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var rewritten []string
+	for _, name := range names {
+		old, existed := previous[name]
+		if !existed || old == current[name] {
+			continue
+		}
+		descendant, err := runner.IsAncestor(ctx, repo.GitDir(), old, current[name])
+		if err != nil {
+			// An unreadable old commit (history gone from the object database)
+			// is not evidence of a rewrite; stay quiet rather than cry wolf.
+			continue
+		}
+		if !descendant {
+			rewritten = append(rewritten, name)
+		}
+	}
+	return rewritten
 }
 
 // loadPublisherState reads the previous publisher record and checks that it
