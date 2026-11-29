@@ -339,7 +339,7 @@ func TestResolveRejectsEquivocalItem(t *testing.T) {
 	server := func(value []byte) *Node {
 		var sig [64]byte
 		copy(sig[:], SignItem(key, sequence, value))
-		return hostileNode(t, krpc.Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(sequence)})
+		return hostileNode(t, krpc.Return{Bep44Return: krpc.Bep44Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(sequence)}})
 	}
 	one, two := server(first), server(second)
 	resolver := fx.resolver(t, logLine(t))
@@ -526,7 +526,7 @@ func TestResolveDoesNotFallBackOnForgedItem(t *testing.T) {
 	copy(key32[:], key.Public())
 	var sig [64]byte
 	copy(sig[:], SignItem(newKey(t), fx.result.Sequence, value))
-	hostile := hostileNode(t, krpc.Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(fx.result.Sequence)})
+	hostile := hostileNode(t, krpc.Return{Bep44Return: krpc.Bep44Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(fx.result.Sequence)}})
 	resolver := fx.resolver(t, func(string) {})
 	resolver.Node = newNode(t, Config{Bootstrap: []string{hostile.Addr()}})
 	if _, err := resolver.Resolve(testContext(t)); !errors.Is(err, ErrUnsigned) {

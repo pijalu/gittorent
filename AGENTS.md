@@ -133,7 +133,7 @@ make e2e         # end-to-end clone/fetch/pull tests against real git (loopback 
                  # including the ID-only multi-seeder clone over a private DHT
 ```
 
-Requires: `go` ≥ 1.27 and `git` ≥ 2.40 on `PATH` **for the test suite and the interop gate**, not for
+Requires: `go` ≥ 1.26 and `git` ≥ 2.40 on `PATH` **for the test suite and the interop gate**, not for
 `got` itself: the binary runs every base feature with no git installed. `make tools` once per toolchain bump;
 `make lint` (and therefore `make check`) fails with `run 'make tools'` if the pinned binaries
 are absent.

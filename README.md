@@ -128,7 +128,7 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
 
 ## Install
 
-Requires **Go ≥ 1.27** (and **git ≥ 2.40** for the test suite and for `git clone got://…`; the
+Requires **Go ≥ 1.26** (and **git ≥ 2.40** for the test suite and for `git clone got://…`; the
 `got` binary itself needs no git).
 
 ```sh

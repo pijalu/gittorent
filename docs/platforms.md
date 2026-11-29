@@ -77,7 +77,7 @@ These are real differences in what the platform can express, not bugs to be fixe
 
 ## Requirements per platform
 
-- **Go ≥ 1.27** (declared in `go.mod`) to build; no C toolchain — every target builds with
+- **Go ≥ 1.26** (declared in `go.mod`) to build; no C toolchain — every target builds with
   `CGO_ENABLED=0`, which is what `make cross` and the release workflow use.
 - **git ≥ 2.40** (`internal/gitx.MinVersion`) is a *test and interop* requirement, not a runtime
   one: `got` runs its whole local vocabulary and `got clone` with no git on `PATH`. The one

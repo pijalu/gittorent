@@ -46,7 +46,7 @@ go version go1.27.4 darwin/arm64
 git version 2.56.1
 ```
 
-`got` requires Go ≥ 1.27 (`go.mod`) and git ≥ 2.40 (`internal/gitx.MinVersion`). Install both
+`got` requires Go ≥ 1.26 (`go.mod`) and git ≥ 2.40 (`internal/gitx.MinVersion`). Install both
 binaries — `got` also needs `git-remote-got` next to it (or on `PATH`):
 
 ```sh

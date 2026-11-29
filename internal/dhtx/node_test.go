@@ -101,7 +101,7 @@ func TestItemRejectsUnsignedItem(t *testing.T) {
 	copy(key32[:], key.Public())
 	// A node can answer with anything; an item with no signature must never
 	// become a snapshot request (§9.4).
-	hostile := hostileNode(t, krpc.Return{V: bencode.MustMarshal(value), K: key32, Seq: ptrInt64(2)})
+	hostile := hostileNode(t, krpc.Return{Bep44Return: krpc.Bep44Return{V: bencode.MustMarshal(value), K: key32, Seq: ptrInt64(2)}})
 	client := newNode(t, Config{Bootstrap: []string{hostile.Addr()}})
 	if _, err := client.Item(testContext(t), key.ID()); !errors.Is(err, ErrUnsigned) {
 		t.Fatalf("Item(unsigned) = %v, want ErrUnsigned", err)
@@ -121,7 +121,7 @@ func TestItemRejectsForgedSignature(t *testing.T) {
 	copy(key32[:], key.Public())
 	// Signed by a foreign key while claiming the repository key: the rendezvous
 	// target matches, so only verification can tell (§9.10 criterion 2).
-	hostile := hostileNode(t, krpc.Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(2)})
+	hostile := hostileNode(t, krpc.Return{Bep44Return: krpc.Bep44Return{V: bencode.MustMarshal(value), K: key32, Sig: sig, Seq: ptrInt64(2)}})
 	client := newNode(t, Config{Bootstrap: []string{hostile.Addr()}})
 	if _, err := client.Item(testContext(t), key.ID()); !errors.Is(err, ErrUnsigned) {
 		t.Fatalf("Item(forged) = %v, want ErrUnsigned", err)
@@ -289,7 +289,7 @@ func TestItemRejectsOversizedValue(t *testing.T) {
 	var sig [64]byte
 	// Properly signed, so the value bound is what rejects it, not the signature.
 	copy(sig[:], SignItem(key, 2, huge))
-	hostile := hostileNode(t, krpc.Return{V: bencode.MustMarshal(huge), K: key32, Sig: sig, Seq: ptrInt64(2)})
+	hostile := hostileNode(t, krpc.Return{Bep44Return: krpc.Bep44Return{V: bencode.MustMarshal(huge), K: key32, Sig: sig, Seq: ptrInt64(2)}})
 	client := newNode(t, Config{Bootstrap: []string{hostile.Addr()}})
 	if _, err := client.Item(testContext(t), key.ID()); !errors.Is(err, ErrBadItem) {
 		t.Fatalf("Item(oversized) = %v, want ErrBadItem", err)
