@@ -77,6 +77,81 @@ Everything below then behaves like any other remote:
 A fetch is a contribution, not just a download: while the clone runs, this process serves and
 announces the chunks it verified, so the next consumer can get them from you.
 
+## A tour: publish with got, consume with git
+
+One publisher, one git client, and not a single `got` command on the client side. The publisher
+serves an existing checkout created with git alone — the whole run is in
+[`seeding.md`](seeding.md), the section *Serving a repository that already exists*; here it has
+just published that repository under `/tmp/got-docs/notes.pointer`.
+
+```console
+$ git clone "got::/tmp/got-docs/notes.pointer" client
+Cloning into 'client'...
+$ git -C client log --oneline
+28b85ea Record the first design decision
+e619a5b Initial notes
+```
+
+Cloning resolved the pointer, verified the snapshot against its signature, and served the mirror
+it built through `git upload-pack`; from here on the remote behaves like any other. The publisher
+then commits *"Sign the snapshots too"* and publishes sequence 2; the client catches up with
+ordinary git:
+
+```console
+$ git -C client fetch
+From got::/tmp/got-docs/notes.pointer
+   28b85ea..c41e34a  main       -> origin/main
+$ git -C client pull --ff-only
+Updating 28b85ea..c41e34a
+Fast-forward
+ DESIGN.md | 1 +
+ 1 file changed, 1 insertion(+)
+```
+
+`git pull --ff-only` is the shape to prefer: publications move forward, so the fast-forward is the
+honest update — and it is also the check that notices the one situation git clients need to know
+about.
+
+### When the snapshot rewrote a ref
+
+Publications are append-only by convention, not by force: a fork that rebased publishes a
+rewritten `main`, and the publish prints a warning when it does
+([`seeding.md`](seeding.md), the section *A fork is a clone that publishes*, walks through that
+run). A git client that cloned the fork before the rebase sees `origin/main` move without a
+fast-forward, and git refuses exactly as it would for any rewritten remote:
+
+```console
+$ git -C /tmp/got-docs/fork2client fetch
+From got::/tmp/got-docs/fork2.pointer
+ + 5a0b383...6ba7f48 main       -> origin/main  (forced update)
+$ git -C /tmp/got-docs/fork2client pull --ff-only
+hint: Diverging branches can't be fast-forwarded, you need to either:
+hint:
+hint: 	git merge --no-ff
+hint:
+hint: or:
+hint:
+hint: 	git rebase
+hint:
+hint: Disable this message with "git config set advice.diverging false"
+fatal: Not possible to fast-forward, aborting.
+```
+
+Nothing is corrupted: the client holds a publication the new one simply does not build on. Git's
+own merge resolves it locally, and the result is an ordinary clone of the fork:
+
+```console
+$ git -C /tmp/got-docs/fork2client merge origin/main
+Merge made by the 'ort' strategy.
+ FAQ.md | 3 +++
+ 1 file changed, 3 insertions(+)
+ create mode 100644 FAQ.md
+```
+
+A `got` clone in the same position is offered `got pull --merge` and `got rebase` instead of
+being left to figure it out — [`seeding.md`](seeding.md) §*Updating a clone* shows both. Which
+remedy a publisher prefers is the publisher's call, which is why the publish warns.
+
 ## What does not work: push
 
 `got` distributions are public and read-only, so `git push` is refused by name rather than

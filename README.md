@@ -123,7 +123,7 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
    repository name is resolved through the DHT. All of them are hints: the signature decides what
    is accepted.
 5. **Git is optional.** `got` is an all-in-one client: `init`, `add`, `commit`, `log`, `diff`,
-   `branch`, `merge`, `tag`, `publish`, `clone`, `fetch`, `pull` work with **no `git` binary on
+   `branch`, `merge`, `rebase`, `tag`, `publish`, `clone`, `pull` work with **no `git` binary on
    `PATH`**. When git is installed, `got` uses it as the authoritative engine.
 
 ## Install
@@ -158,14 +158,15 @@ got v0.1.2
 | serve everything this cache holds | `got seed` |
 | share it with someone | send them the `share gotp1:…` line `got publish` prints |
 | clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |
-| update a clone | `got pull` (in the clone) or `git pull` when git is installed |
+| update a clone | `got pull` (in the clone; add `--merge` when it diverged, or `got rebase`) · `git pull` when git is installed |
 | check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` · `got resolve --torrent repo.torrent` |
 | see what the cache holds, and bound it | `got cache info` · `got cache prune --keep 2` (add `--dry-run` first) |
 | read the manual | `got help`, `got help commit` |
 
 Notes that save an afternoon: flags are Go-style, so it is `got commit -a -m "msg"`, never
-`-am`; `got merge` fast-forwards or refuses (no merge commits); there is no `push`, `rebase`,
-`reset`, `stash` or `cherry-pick`; and running any command from a subdirectory applies it to the
+`-am`; `got merge` fast-forwards when it can, otherwise it makes a merge commit (whole files only
+— a path changed on both sides is refused); there is no `push`, `reset`, `stash` or
+`cherry-pick`; and running any command from a subdirectory applies it to the
 repository that contains it, as git does.
 
 ## Where to go next

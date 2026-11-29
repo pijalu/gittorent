@@ -271,7 +271,7 @@ serving commands hold that same lock so prune cannot delete a pack they have ope
 ## Git is optional
 
 `got` is an all-in-one Git client, not a wrapper: `init`, `add`, `commit`, `log`, `diff`, `show`,
-`branch`, `checkout`, `merge`, `tag`, `remote`, `publish`, `resolve` and `clone` all work with no
+`branch`, `checkout`, `merge`, `rebase`, `tag`, `remote`, `publish`, `resolve` and `clone` all work with no
 `git` binary on `PATH`. If git is installed it is used, because it is the reference implementation
 and the authoritative path; on a machine without git the built-in
 [go-git](https://github.com/go-git/go-git) engine answers the same questions — pack assembly, pack

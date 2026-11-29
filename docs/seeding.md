@@ -232,7 +232,11 @@ Local Git commands (in-process through go-git, no git binary needed):
   got checkout [--repo PATH] [-b|-c] [-f] NAME    switch the worktree and HEAD
   got switch   [--repo PATH] [-c] [-f] NAME       same, spelled the newer way
   got tag      [--repo PATH] [-m MESSAGE] [NAME]  list, create or delete a tag
-  got merge    [--repo PATH] REF                  fast-forward only; refuses to diverge
+  got merge    [--repo PATH] REF                  merge a ref: fast-forward when possible,
+                [--merge]                           else a three-way merge commit; conflicts
+                                                    and unrelated histories are refused
+  got rebase   [--repo PATH] [UPSTREAM]           replay this branch onto UPSTREAM
+                (default refs/remotes/origin/<branch>, recorded by got pull)
   got remote   [--repo PATH] [add NAME URL]       list, add or remove a remote
                [--repo PATH] [remove NAME]
 
@@ -248,10 +252,95 @@ A normal Git workflow needs nothing but this binary:
   got tag -m "release" v1 && got publish --pointer /tmp/pointer.json --torrent /tmp/repo.torrent
   got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
   got clone --torrent /tmp/repo.torrent ./other-copy  # or the .torrent file itself
+  got pull                                            # in the clone; --merge if it diverged
+  got rebase                                          # replay your commits onto the snapshot
 ```
 
 Defaults: `--repo .`, `--pointer <git-dir>/got/pointer.json`, `--listen 127.0.0.1:0` (random
 loopback port).
+
+---
+
+## 4a. Serving a repository that already exists
+
+Everything so far started from a repository `got` created. `got init` fits an existing checkout
+just as well — a project whose history was made entirely with plain `git`. Nothing in the
+repository is rewritten: `got` reads `refs/heads/*` and `refs/tags/*` as they are, packs them into
+chunks at publish time, and writes only under `.git/got/`.
+
+The transcripts in this section and in [§6b](#6b-updating-a-clone-fast-forwards-merges-rebases)
+come from a second run, with a repository at `/tmp/got-docs/notes`; substitute your own paths.
+The repository is created with git alone:
+
+```sh
+git init -q -b main /tmp/got-docs/notes
+cd /tmp/got-docs/notes
+git config user.name "Ada Lovelace"; git config user.email "ada@example.com"
+printf '# Notes\n\nScratch notes served over BitTorrent.\n' > README.md
+git add README.md && git commit -q -m "Initial notes"
+printf 'Design decisions\n================\n\n- chunks are content-addressed\n' > DESIGN.md
+git add DESIGN.md && git commit -q -m "Record the first design decision"
+```
+
+Hand the checkout to `got`. `--user` records the identity `got commit` puts on commits made from
+now on; the existing history keeps its authors:
+
+```sh
+got init --user "Ada Lovelace <ada@example.com>"
+```
+
+```
+repository got1bd6r42om3avhhztzykln3umfhtvqbr3ip5h5qvtz7ackwipueesa
+key /private/tmp/got-docs/notes/.git/got/keys/repository.ed25519
+```
+
+And publish exactly as in [§4](#4-first-publication):
+
+```sh
+got publish --pointer /tmp/got-docs/notes.pointer --listen 127.0.0.1:0
+```
+
+```
+share gotp1:AQj9HmnM2Cpz5nnClt3RhTzrAMdof0_YVnn4BKsh9CEkAYIpuXfbx3ZYTAbJWTpKwDecDDHHAQR_AAABzls
+repository got1bd6r42om3avhhztzykln3umfhtvqbr3ip5h5qvtz7ackwipueesa
+sequence 1
+chunks 1 (new 1, already staged 0)
+infohash 8229b977dbc776584c06c9593a4ac0379c0c31c7
+magnet magnet:?xt=urn:btih:8229b977dbc776584c06c9593a4ac0379c0c31c7&dn=got1bd6r42om3avhhztzykln3umfhtvqbr3ip5h5qvtz7ackwipueesa.1.snapshot.json&xl=801&x.pe=127.0.0.1:52827
+pointer /tmp/got-docs/notes.pointer
+seeders [127.0.0.1:52827]
+serving; press ctrl-c to stop
+```
+
+A git-made history is published like any other: one chunk, sequence 1, and consumers can clone
+from the `share` line alone ([§6b](#6b-updating-a-clone-fast-forwards-merges-rebases)). From here
+on the publisher needs no git binary either.
+
+### The next update needs no git
+
+The commit that moves the repository to sequence 2 can be made with `got` alone:
+
+```console
+$ printf 'Design decisions\n================\n\n- chunks are content-addressed\n- snapshots are signed\n' > DESIGN.md
+$ got status
+M DESIGN.md
+$ got add DESIGN.md
+$ got commit -m "Sign the snapshots too"
+c41e34ac001c9e44491243b6041163f0af0757ba
+$ got publish --pointer /tmp/got-docs/notes.pointer --listen 127.0.0.1:0
+share gotp1:AQj9HmnM2Cpz5nnClt3RhTzrAMdof0_YVnn4BKsh9CEkAklN55n3qj7CUyDc3rvt-RAdeDp3AQR_AAABzng
+repository got1bd6r42om3avhhztzykln3umfhtvqbr3ip5h5qvtz7ackwipueesa
+sequence 2
+chunks 1 (new 1, already staged 0)
+infohash 494de799f7aa3ec25320dcdebbedf9101d783a77
+magnet magnet:?xt=urn:btih:494de799f7aa3ec25320dcdebbedf9101d783a77&dn=got1bd6r42om3avhhztzykln3umfhtvqbr3ip5h5qvtz7ackwipueesa.2.snapshot.json&xl=863&x.pe=127.0.0.1:52856
+pointer /tmp/got-docs/notes.pointer
+seeders [127.0.0.1:52856]
+serving; press ctrl-c to stop
+```
+
+Sequence 2, one new chunk: the chunk holding the new commit is the unit a consumer downloads, and
+the previous chunk kept its content address ([§6](#6-publishing-an-update)).
 
 ---
 
@@ -301,7 +390,9 @@ publication is recorded.
 
 ## 6. Publishing an update
 
-Commit as usual, then publish again with the same pointer path:
+Commit as usual — with git, or with `got add`/`got commit` alone
+([§4a](#4a-serving-a-repository-that-already-exists) shows a full update made without git) — then
+publish again with the same pointer path:
 
 ```sh
 cd /tmp/got-g6/demo
@@ -376,6 +467,146 @@ byte.
 Something the fork cannot do: sign its own repository ID with the upstream's key. A fork is a
 *different* repository, so a consumer pins whichever ID it trusts (`got resolve --id`). Deciding
 that one repository supersedes another is not something the protocol claims.
+
+The fork is also a working copy: it tracks its upstream with `got pull` and reconciles divergence
+like any other clone — [§6b](#6b-updating-a-clone-fast-forwards-merges-rebases) walks through it,
+including what a rebase does to the fork's own published ref.
+
+---
+
+## 6b. Updating a clone: fast-forwards, merges, rebases
+
+A clone is a working copy, not a burned CD: commit to it, and pull the publisher's next snapshot
+on top. `got pull` is the update half of `got clone` — verify, move the branch, update the working
+files — and it needs no git either. The transcript continues [§4a](#4a-serving-a-repository-that-already-exists)'s
+repository; its publisher has meanwhile committed *"Add a glossary"* and published it as sequence 3.
+
+```console
+$ got clone gotp1:AQj9HmnM2Cpz5nnClt3RhTzrAMdof0_YVnn4BKsh9CEkAklN55n3qj7CUyDc3rvt-RAdeDp3AQR_AAABzng /tmp/got-docs/copy
+Cloning into '/tmp/got-docs/copy'...
+remote origin got::follow:gotp1:AQj9HmnM2Cpz5nnClt3RhTzrAMdof0_YVnn4BKsh9CEkAklN55n3qj7CUyDc3rvt-RAdeDp3AQR_AAABzng
+$ got pull --peer 127.0.0.1:52942
+from c41e34a
+to 46d8026
+ref refs/heads/main
+fast-forward c41e34a..46d8026
+```
+
+`--peer` names the address on the publisher's `seeders` line; [§2](#the-limit-that-matters-before-you-plan-a-deployment)
+explains when discovery needs it, and without it the pull first asks the DHT and falls back to the
+pinned publication, saying so ([§8](#8-sharing-what-you-published)). `from`/`to` are the branch
+tips before and after; the working files came with them. That is the normal update, and it is all
+a client needs.
+
+Now both sides work at once. The clone commits; the publisher commits and publishes sequence 5
+(*"Locate snapshots by magnet"*):
+
+```console
+$ got add NOTES-READER.md && got commit -m "Add a reader-side note"
+d66d7fcd40c3ce19c01ecf5a0564c6f7a698054d
+$ got pull --peer 127.0.0.1:52988
+got: main and the snapshot have diverged; run 'got pull --merge' to create a merge commit, or 'got rebase' to replay main onto it
+```
+
+The pull refuses: nothing moved, exit code 1. It did record the snapshot's tip at
+`refs/remotes/origin/main` — even a refused pull does that — which is what both remedies read.
+A merge keeps both sides' ancestry, so consumers of either side can still fast-forward:
+
+```console
+$ got pull --merge --peer 127.0.0.1:52988
+from d66d7fc
+to 2ee832b
+ref refs/heads/main
+merged as 2ee832b
+$ got log --oneline -n 5
+2ee832b Merge remote-tracking branch 'origin/main'
+d66d7fc Add a reader-side note
+b35a093 Locate snapshots by magnet
+46d8026 Add a glossary
+c41e34a Sign the snapshots too
+```
+
+This merge worked because the two sides touched different files. The same path changed on both
+sides is refused — `got` merges whole files, not lines:
+
+```console
+$ got pull --merge --peer 127.0.0.1:52988
+got: merge "refs/remotes/origin/main" in /private/tmp/got-docs/copy: 1 path(s) changed on both sides (GLOSSARY.md); got merges whole files, not lines — resolve by taking one side with git when it is installed, or replay your side onto the other with 'got rebase'
+```
+
+That refusal, too, leaves the branch exactly as it was. The other remedy trades the merge commit
+for a linear history: `got rebase` replays your commits onto the recorded snapshot tip, keeping
+authors and messages and skipping anything already contained upstream. Prefer it whenever the
+branch is yours to rewrite — a fork's branch, which is the case that matters most:
+
+### A fork is a clone that publishes
+
+Clone the upstream, give the fork its own identity, commit, publish — the fork serves its own
+chain while `got pull` keeps tracking the upstream it was cloned from:
+
+```console
+$ got clone --pointer /tmp/got-docs/notes.pointer /tmp/got-docs/fork2
+Cloning into '/tmp/got-docs/fork2'...
+remote origin got::follow:/tmp/got-docs/notes.pointer
+$ cd /tmp/got-docs/fork2
+$ got init --user "Fork Two <f2@example.com>"
+repository got1sswdrxxqupgeeuleltjwdw5uuahx2gu6qqqigjjjylyk252m72ia
+key /private/tmp/got-docs/fork2/.git/got/keys/repository.ed25519
+$ printf '# Fork two\n\nA second fork, for the git-client story.\n' > F2.md
+$ got add F2.md && got commit -m "Fork two's own note"
+5a0b383d89a4c850289e0b2a254b41d38b8af050
+$ got publish --pointer /tmp/got-docs/fork2.pointer --listen 127.0.0.1:0
+share gotp1:AZSsON7wo8xCUWRc02HbtKAPfRqehCCDJSnC8K13TP6QARsPG33ruCHeHRooIZLE3ItDNiHFAQR_AAAB0D0
+repository got1sswdrxxqupgeeuleltjwdw5uuahx2gu6qqqigjjjylyk252m72ia
+sequence 1
+chunks 1 (new 1, already staged 0)
+infohash 1b0f1b7debb821de1d1a282192c4dc8b433621c5
+magnet magnet:?xt=urn:btih:1b0f1b7debb821de1d1a282192c4dc8b433621c5&dn=got1sswdrxxqupgeeuleltjwdw5uuahx2gu6qqqigjjjylyk252m72ia.1.snapshot.json&xl=802&x.pe=127.0.0.1:53309
+pointer /tmp/got-docs/fork2.pointer
+seeders [127.0.0.1:53309]
+serving; press ctrl-c to stop
+```
+
+The upstream then published *"Add a FAQ"* while the fork had its own commit. The pull refuses as
+above; this fork takes the rebase remedy:
+
+```console
+$ got pull --peer 127.0.0.1:53324
+got: main and the snapshot have diverged; run 'got pull --merge' to create a merge commit, or 'got rebase' to replay main onto it
+$ got rebase
+rebased 1 commit(s) onto 6ba7f48
+$ got log --oneline -n 3
+6ba7f48 Fork two's own note
+14ec312 Add a FAQ
+fc57e3e Welcome forks
+```
+
+The branch is linear: the fork's note sits on top of the upstream's newest commit, its author and
+message intact — the replayed commit is still authored by `Fork Two <f2@example.com>`. But the
+fork's sequence 1 named the old tip, and a rebase rewrites: publishing the replayed branch moves
+`refs/heads/main` without a fast-forward, and `got publish` says so before sharing anything:
+
+```console
+$ got publish --pointer /tmp/got-docs/fork2.pointer --listen 127.0.0.1:0
+got: ref refs/heads/main moved without a fast-forward in sequence 2: clones that hold the previous publication cannot fast-forward to this one; they will need 'got pull --merge' (or a re-clone)
+share gotp1:AZSsON7wo8xCUWRc02HbtKAPfRqehCCDJSnC8K13TP6QAqp_DXRSegqPxzxu72DmQ_AAlVM9AQR_AAAB0Gg
+repository got1sswdrxxqupgeeuleltjwdw5uuahx2gu6qqqigjjjylyk252m72ia
+sequence 2
+chunks 1 (new 1, already staged 0)
+infohash aa7f0d74527a0a8fc73c6eef60e643f00095533d
+magnet magnet:?xt=urn:btih:aa7f0d74527a0a8fc73c6eef60e643f00095533d&dn=got1sswdrxxqupgeeuleltjwdw5uuahx2gu6qqqigjjjylyk252m72ia.2.snapshot.json&xl=864&x.pe=127.0.0.1:53352
+pointer /tmp/got-docs/fork2.pointer
+seeders [127.0.0.1:53352]
+serving; press ctrl-c to stop
+```
+
+The publication itself is valid — verified and seeded like any other. What changed is the
+audience: every clone holding the fork's sequence 1 is stranded, because their `main` cannot
+fast-forward to the replayed tip. A `got` clone in that position gets the same two remedies from
+`got pull`; a plain git client's `git pull --ff-only` refuses, and `git merge origin/main`
+resolves it locally ([`git.md`](git.md) shows the run). That is the trade: `got pull --merge`
+keeps every client fast-forwarding, `got rebase` keeps the history linear at the cost of one
+stranded generation. A fork that cares about its clones merges.
 
 ---
 
