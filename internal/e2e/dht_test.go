@@ -160,6 +160,12 @@ func TestE2EPeerlessMagnetClonesThroughDHT(t *testing.T) {
 	if err := h.waitForSequence(1, 90*time.Second); err != nil {
 		t.Fatalf("publish: %v\n%s", err, publisher.output())
 	}
+	// The share line is printed after the pointer is written but while discovery
+	// is still starting up, so wait for the line instead of reading the buffer
+	// once (the sequence alone does not prove the publisher has printed).
+	if err := h.waitForLine(publisher, "magnet magnet:", 90*time.Second); err != nil {
+		t.Fatalf("publisher never printed the magnet link: %v\n%s", err, publisher.output())
+	}
 	match := magnetHashRegexp.FindStringSubmatch(publisher.output())
 	if match == nil {
 		t.Fatalf("publisher output carries no magnet info-hash:\n%s", publisher.output())

@@ -254,14 +254,9 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	defer result.Seeder.Close()
-	stopDiscovery, err := startDiscovery(ctx, result, flags.repo, &flags.dht)
-	if err != nil {
-		return err
-	}
-	defer stopDiscovery()
-	// The shareable line comes first: it is the answer to "how do I let someone else
-	// clone this?", and a 90-character link is short enough to paste anywhere. The
-	// rest of the output is diagnostic.
+	// The shareable line comes first, before discovery even starts dialing: it is
+	// the answer to "how do I let someone else clone this?", and a 90-character
+	// link is short enough to paste anywhere. The rest of the output is diagnostic.
 	fmt.Printf("share %s\nrepository %s\nsequence %d\nchunks %d (new %d, already staged %d)\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
 		result.Packed, result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(),
 		result.ReusedChunks, result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
@@ -277,6 +272,11 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 	if !limits.Unlimited() {
 		fmt.Printf("limits %s\n", limits)
 	}
+	stopDiscovery, err := startDiscovery(ctx, result, flags.repo, &flags.dht)
+	if err != nil {
+		return err
+	}
+	defer stopDiscovery()
 	fmt.Println("serving; press ctrl-c to stop")
 	fmt.Println("to let someone else clone this repository, send them the line above starting with \"share\"")
 	watchUploads(ctx, []uploads{result.Seeder})
