@@ -406,6 +406,13 @@ func TestResumeSkipsAPublicationWhoseFilesAreGone(t *testing.T) {
 	gittest.Commit(t, f.repoDir, "second.txt", "second\n", "second commit")
 	second := f.publish(t)
 
+	// The two seeders are still running, and a seeding client keeps the staged
+	// bytes open. The removal below simulates the publisher being gone — files
+	// vanish when the process has stopped, not while it seeds — so stop both
+	// seeders first. Windows refuses to delete an open file outright.
+	first.Seeder.Close()
+	second.Seeder.Close()
+
 	// Remove one staged chunk the archived record names. The chunks the two
 	// publications share are content-addressed, so pick one the newest record
 	// does not reuse — the first snapshot document is unique to sequence 1.

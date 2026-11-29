@@ -134,8 +134,14 @@ func TestLockCacheExclusiveWaitsForShared(t *testing.T) {
 	shared()
 	exclusiveRelease := awaitRelease(exclusive, "the exclusive lock")
 
-	refuseShared(acquire(false), "a shared lock while prune held the exclusive")
+	// A shared request while prune holds the exclusive must wait — and it must
+	// not be abandoned: it lands the moment the exclusive holder leaves, and its
+	// open cache.lock handle has to be released (Windows refuses to delete an
+	// open file, so a leaked handle breaks the TempDir cleanup).
+	blockedShared := acquire(false)
+	refuseShared(blockedShared, "a shared lock while prune held the exclusive")
 
 	exclusiveRelease()
-	awaitRelease(acquire(false), "a shared lock")()
+	awaitRelease(blockedShared, "the blocked shared request")()
+	awaitRelease(acquire(false), "a fresh shared lock")()
 }

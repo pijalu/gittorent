@@ -84,6 +84,10 @@ func TestPeerlessSourceResolvesThroughSwarm(t *testing.T) {
 
 	fake := &fakeSwarm{peers: seeder.Addrs()}
 	source.AttachSwarm(fake, func(string) {})
+	// The swarm-held peer keeps the magnet cache's piece database open, and
+	// Windows refuses to delete an open file, so release it before the TempDir
+	// cleanup runs.
+	t.Cleanup(func() { _ = source.Close() })
 	got, err := source.Resolve(ctx)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -115,6 +119,10 @@ func TestPeerlessSourceMetainfoThroughSwarm(t *testing.T) {
 
 	fake := &fakeSwarm{peers: seeder.Addrs()}
 	source.AttachSwarm(fake, func(string) {})
+	// The swarm-held peer keeps the magnet cache's piece database open, and
+	// Windows refuses to delete an open file, so release it before the TempDir
+	// cleanup runs.
+	t.Cleanup(func() { _ = source.Close() })
 	miBytes, err := source.MetainfoFor(ctx, desc.InfoHash)
 	if err != nil {
 		t.Fatalf("MetainfoFor: %v", err)
