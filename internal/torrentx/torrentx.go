@@ -20,7 +20,9 @@ import (
 	"strconv"
 	"time"
 
+	g "github.com/anacrolix/generics"
 	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/storage"
 
 	"github.com/pijalu/gittorent/internal/logx"
 )
@@ -36,12 +38,32 @@ var (
 	ErrArtifactMismatch = errors.New("downloaded artifact does not match the expected digest")
 )
 
+// DirStorage is the storage every got peer uses for one directory: the
+// library's file storage over plain final files, with piece completion kept in
+// process memory. A got artifact is a single-file torrent whose bytes are
+// hashed against the metainfo before they are served, so completion is
+// re-established from the actual bytes every time a torrent is opened — no
+// per-directory state file, and therefore none of the cross-process locking
+// (the library's default sqlite piece-completion database) between a live
+// publisher and the daemon that takes its seed over (plan/daemon.md §4).
+// Part files are off, so the layout stays exactly what publish staged: <name>
+// and its <name>.torrent beside it, both human-editable.
+func DirStorage(dir string) storage.ClientImplCloser {
+	return storage.NewFileOpts(storage.NewFileClientOpts{
+		ClientBaseDir:   dir,
+		PieceCompletion: storage.NewMapPieceCompletion(),
+		UsePartFiles:    g.Some(false),
+		Logger:          logx.Slogger(),
+	})
+}
+
 // LoopbackConfig returns a client configuration that never leaves the host and
 // never talks to a tracker, DHT node, PEX peer, or uTP socket. Tests use it so a
 // transfer cannot depend on the network around the machine.
 func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	cfg := torrent.NewDefaultClientConfig()
 	cfg.DataDir = dataDir
+	cfg.DefaultStorage = DirStorage(dataDir)
 	cfg.ListenHost = torrent.LoopbackListenHost
 	cfg.ListenPort = 0
 	cfg.NoDHT = true
@@ -74,6 +96,7 @@ func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 func PublicConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	cfg := torrent.NewDefaultClientConfig()
 	cfg.DataDir = dataDir
+	cfg.DefaultStorage = DirStorage(dataDir)
 	cfg.ListenHost = func(string) string { return "" } // all interfaces
 	cfg.ListenPort = 0
 	cfg.DisableTrackers = true

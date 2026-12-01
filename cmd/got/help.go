@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // helpEntry is one command's help topic: `got help COMMAND` and `got COMMAND
@@ -20,6 +21,16 @@ type helpEntry struct {
 	notes   []string // paragraphs printed under the synopsis
 	flags   []string // flag reference lines, one per flag
 }
+
+// daemonFlagsHelp is the shared flag block for the daemon policy that
+// plan/daemon.md §8 gives every transfer/publication command plus
+// registration-only init. One variable keeps the six topics consistent.
+var daemonFlagsHelp = strings.Join([]string{
+	`--daemon MODE        daemon policy: auto, off, local, or remote (default "auto")`,
+	`--no-daemon          run direct, without starting or contacting a daemon`,
+	`--daemon-endpoint HOST:PORT  administer a remote daemon instead of the local one`,
+	`--daemon-state-dir DIR  daemon state root (isolates registry, cache, IPC, logs)`,
+}, "\n")
 
 // helpTopics is the single place a command is documented. Every command run
 // dispatches must have an entry: TestEveryCommandHasAHelpTopic fails otherwise,
@@ -47,6 +58,7 @@ var helpTopics = map[string]helpEntry{
 			`--branch NAME        default branch when a repository is created here (default "main")`,
 			`--bare               create a bare repository (no worktree)`,
 			`--user "Name <email>"  identity to record in the repository`,
+			daemonFlagsHelp,
 		},
 	},
 	"publish": {
@@ -69,6 +81,7 @@ var helpTopics = map[string]helpEntry{
 			`--pointer PATH       pointer file location (default <git-dir>/got/pointer.json)`,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--torrent PATH       also write the publication as a .torrent file at this path`,
+			daemonFlagsHelp,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
@@ -94,6 +107,7 @@ var helpTopics = map[string]helpEntry{
 		},
 		flags: []string{
 			`--repo PATH          path inside the repository to serve (default ".")`,
+			daemonFlagsHelp,
 			`--pointer PATH       pointer file to re-seed (default <git-dir>/got/pointer.json)`,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--torrent PATH       also write the publication as a .torrent file at this path`,
@@ -117,6 +131,7 @@ var helpTopics = map[string]helpEntry{
 		},
 		flags: []string{
 			`--cache DIR          cache root to serve (default GOT_CACHE or the XDG cache)`,
+			daemonFlagsHelp,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
@@ -190,6 +205,7 @@ var helpTopics = map[string]helpEntry{
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			daemonFlagsHelp,
 		},
 	},
 	"cache": {
@@ -260,6 +276,7 @@ var helpTopics = map[string]helpEntry{
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			daemonFlagsHelp,
 		},
 	},
 	"add": {

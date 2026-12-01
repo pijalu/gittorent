@@ -1,0 +1,150 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package transfer_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/gittorent/internal/transfer"
+)
+
+// engineTools builds the shipped got and git-remote-got binaries once for the
+// whole test binary, the way the e2e harness does. The acceptance test below
+// runs the real consumer CLI against an engine-seeded publication, which is
+// the loopback BitTorrent+Git gate the daemon must clear before anything
+// auto-starts (plan/daemon.md §11, M21).
+var engineTools = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "got-transfer-bin-*")
+	if err != nil {
+		return "", err
+	}
+	for _, cmd := range []string{"got", "git-remote-got"} {
+		build := exec.Command("go", "build", "-o", filepath.Join(dir, cmd), "./cmd/"+cmd)
+		build.Dir = "../.."
+		if out, err := build.CombinedOutput(); err != nil {
+			_ = os.RemoveAll(dir)
+			return "", errors.New(strings.TrimSpace(string(out)) + ": " + err.Error())
+		}
+	}
+	return dir, nil
+})
+
+// TestEngineServesGotCloneOverLoopback is the M21 acceptance test: a real
+// publication whose only seeder is the transfer engine serves a real `got
+// clone` through canonical git. The direct-mode seeder publish starts is
+// stopped first, so every byte the clone receives comes from the engine
+// seeding the publisher's staged artifacts in place from <git-dir>/got/data.
+func TestEngineServesGotCloneOverLoopback(t *testing.T) {
+	tools, err := engineTools()
+	if err != nil {
+		t.Fatalf("build got binaries: %v", err)
+	}
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	// A real repository with several commits and a nested file, so the clone
+	// exercises chunked transfer and a real checkout.
+	repoDir := filepath.Join(root, "source")
+	gittest.InitWorktree(t, repoDir, "main")
+	gitDir := strings.TrimSpace(gittest.Git(t, repoDir, "rev-parse", "--absolute-git-dir"))
+	if _, err := publish.Init(gitDir); err != nil {
+		t.Fatalf("publish.Init: %v", err)
+	}
+	gittest.Commit(t, repoDir, "hello.txt", "hello\n", "first")
+	gittest.Commit(t, repoDir, "docs/deep/nested.txt", strings.Repeat("nested bytes\n", 30), "second")
+	head := gittest.Head(t, repoDir)
+
+	pointer := filepath.Join(root, "pointer.json")
+	result := publishForEngine(t, ctx, repoDir, pointer, root)
+
+	// The engine seeds every staged artifact in place: chunks and the signed
+	// snapshot document, exactly what a daemon owns when it seeds a known
+	// repository. Direct mode steps aside first: the engine is the swarm.
+	result.Seeder.Close()
+	dataDir := publish.DataDir(state.PublisherDir(gitDir))
+	engine := seedPublication(t, ctx, root, dataDir, result)
+	defer func() { _ = engine.Close() }()
+
+	consumerClonesPointer(t, tools, root, pointer, engine.Addrs(), cloneDir(root))
+	if got := strings.TrimSpace(gittest.Git(t, cloneDir(root), "rev-parse", "HEAD")); got != head {
+		t.Fatalf("clone HEAD = %s, want %s", got, head)
+	}
+	data, err := os.ReadFile(filepath.Join(cloneDir(root), "docs", "deep", "nested.txt"))
+	if err != nil || string(data) != strings.Repeat("nested bytes\n", 30) {
+		t.Fatalf("the clone did not check out nested.txt correctly (read err %v)", err)
+	}
+}
+
+// cloneDir is where the consumer checks the publication out.
+func cloneDir(root string) string { return filepath.Join(root, "clone") }
+
+// publishForEngine publishes the current repository state with a pinned
+// timestamp.
+func publishForEngine(t *testing.T, ctx context.Context, repoDir, pointer, root string) *publish.Result {
+	t.Helper()
+	result, err := publish.Publish(ctx, publish.Options{
+		RepoPath:    repoDir,
+		PointerPath: pointer,
+		TorrentPath: filepath.Join(root, "publication.torrent"),
+		Now:         func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	return result
+}
+
+// seedPublication starts an engine and seeds every staged artifact in place
+// from dataDir.
+func seedPublication(t *testing.T, ctx context.Context, root, dataDir string, result *publish.Result) *transfer.Engine {
+	t.Helper()
+	engine, err := transfer.New(transfer.Config{
+		DataDir:    filepath.Join(root, "engine"),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatalf("transfer.New: %v", err)
+	}
+	for _, desc := range result.Chunks {
+		if _, err := engine.Seed(ctx, dataDir, desc.Metainfo); err != nil {
+			t.Fatalf("engine.Seed chunk %s: %v", desc.Name, err)
+		}
+	}
+	if _, err := engine.Seed(ctx, dataDir, result.SnapshotArtifact.Metainfo); err != nil {
+		t.Fatalf("engine.Seed snapshot: %v", err)
+	}
+	return engine
+}
+
+// consumerClonesPointer runs the real consumer CLI with only the engine's
+// addresses as peers.
+func consumerClonesPointer(t *testing.T, tools, root, pointer string, addrs []string, cloneDir string) {
+	t.Helper()
+	env := append(os.Environ(),
+		"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"GOT_CACHE="+filepath.Join(root, "consumer-cache"),
+		"GOT_DHT=off",
+		"GOT_PEERS="+strings.Join(addrs, ","),
+		"GIT_TERMINAL_PROMPT=0",
+		"LC_ALL=C",
+	)
+	clone := exec.Command(filepath.Join(tools, "got"), "clone", "--pointer", pointer, cloneDir)
+	clone.Dir = root
+	clone.Env = env
+	if out, err := clone.CombinedOutput(); err != nil {
+		t.Fatalf("got clone from an engine-seeded publication: %v\n%s", err, out)
+	}
+}

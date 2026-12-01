@@ -423,8 +423,8 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 		return nil, err
 	}
 	return &Result{
-		Repository:       key.ID(),
-		Sequence:         snap.Sequence,
+		Repository: key.ID(),
+		Sequence:   snap.Sequence,
 		// Seeded lists every sequence this process is serving, ascending, newest
 		// last. Publish seeds exactly one; a resume seeds every recorded
 		// publication whose staged bytes are still present.

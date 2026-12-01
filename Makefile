@@ -20,6 +20,21 @@ STATICCHECK_VERSION ?= v0.8.2
 GOCCOGNIT_VERSION ?= v1.3.0
 GOCYCLO_VERSION ?= v0.6.0
 
+# --- protobuf pipeline -----------------------------------------------------
+# The control protocol (proto/gotd/v1/daemon.proto) is compiled and generated
+# with pinned Go tools only: buf (compiler + lint), protoc-gen-go, and
+# protoc-gen-go-grpc. protoc-gen-go's version always matches the
+# google.golang.org/protobuf runtime in go.mod so the generated code and the
+# linked runtime agree. `make proto` regenerates internal/gotd/v1 from the
+# committed .proto; generated files are checked in.
+BUF_MOD := github.com/bufbuild/buf
+PROTOC_GEN_GO_MOD := google.golang.org/protobuf/cmd/protoc-gen-go
+PROTOC_GEN_GO_GRPC_MOD := google.golang.org/grpc/cmd/protoc-gen-go-grpc
+
+BUF_VERSION ?= v1.75.0
+PROTOC_GEN_GO_VERSION ?= v1.36.12
+PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
+
 # Install into GOBIN, falling back to GOPATH/bin exactly like the go command,
 # and invoke the tools by absolute path: a stray copy earlier on PATH must not
 # be able to satisfy the gate.
@@ -32,6 +47,10 @@ STATICCHECK := $(GOBIN)/staticcheck
 GOCCOGNIT := $(GOBIN)/gocognit
 GOCYCLO := $(GOBIN)/gocyclo
 
+BUF := $(GOBIN)/buf
+PROTOC_GEN_GO := $(GOBIN)/protoc-gen-go
+PROTOC_GEN_GO_GRPC := $(GOBIN)/protoc-gen-go-grpc
+
 # VERSION stamps the binaries so `got version` reports what was built. A tagged
 # build reports the tag; a working copy reports the nearest tag plus a dirty
 # marker. Binaries installed with `go install module@version` do not need this:
@@ -39,7 +58,7 @@ GOCYCLO := $(GOBIN)/gocyclo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
 LDFLAGS := -X github.com/pijalu/gittorent/internal/version.stamped=$(VERSION)
 
-.PHONY: all build cross install tools test check vet lint license loc e2e clean
+.PHONY: all build cross install tools test check vet lint license loc proto e2e clean
 
 all: check
 
@@ -85,6 +104,17 @@ tools:
 		$(GO) version -m "$$1" | awk -v bin="$$1" -v mod="$$2" -v ver="$$3" \
 			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {if (!found) {print "tool mismatch: " bin " (want " mod " " ver ")"; exit 1}}'; \
 	done
+	GOBIN=$(GOBIN) $(GO) install $(BUF_MOD)/cmd/buf@$(BUF_VERSION)
+	GOBIN=$(GOBIN) $(GO) install $(PROTOC_GEN_GO_MOD)@$(PROTOC_GEN_GO_VERSION)
+	GOBIN=$(GOBIN) $(GO) install $(PROTOC_GEN_GO_GRPC_MOD)@$(PROTOC_GEN_GO_GRPC_VERSION)
+	@set -e; for spec in \
+		"$(BUF) $(BUF_MOD)/cmd/buf $(BUF_VERSION)" \
+		"$(PROTOC_GEN_GO) $(PROTOC_GEN_GO_MOD) $(PROTOC_GEN_GO_VERSION)" \
+		"$(PROTOC_GEN_GO_GRPC) $(PROTOC_GEN_GO_GRPC_MOD) $(PROTOC_GEN_GO_GRPC_VERSION)"; do \
+		set -- $$spec; \
+		$(GO) version -m "$$1" | awk -v bin="$$1" -v mod="$$2" -v ver="$$3" \
+			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {if (!found) {print "tool mismatch: " bin " (want " mod " " ver ")"; exit 1}}'; \
+	done
 
 vet:
 	$(GO) vet ./...
@@ -118,6 +148,17 @@ license:
 	@sh scripts/license-check.sh
 
 check: vet lint license test cross
+
+# proto lints and regenerates the control protocol from proto/gotd/v1. It
+# uses the pinned tools from `make tools` and prepends the SPDX header to the
+# generated files so the license gate accepts them. Generated code is checked
+# in; a regeneration that changes checked-in files must be part of the change
+# that modifies daemon.proto.
+proto:
+	PATH="$(GOBIN):$(PATH)" $(BUF) lint --path proto/gotd/v1 .
+	PATH="$(GOBIN):$(PATH)" $(BUF) generate
+	sh scripts/add-generated-headers.sh internal/gotd/v1/*.pb.go
+	$(GO) fmt ./internal/gotd/...
 
 # end-to-end tests drive real git + loopback torrents; they are tagged e2e.
 e2e:

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pijalu/gittorent/internal/daemon"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/source"
@@ -30,6 +31,12 @@ import (
 // ErrReadOnly reports an attempted push. got repositories are public and
 // read-only in this release.
 var ErrReadOnly = errors.New("got repositories are read-only: git push is not supported")
+
+// ErrRemoteEndpoint reports a helper invocation that carries a remote daemon
+// endpoint: the helper's ordinary fetch works on the shared local verified
+// mirror, so remote-state administration is refused with a remedy instead of
+// silently downloading around it (plan/daemon.md §7).
+var ErrRemoteEndpoint = errors.New("git-remote-got works on the local verified mirror")
 
 // ErrUnsupportedCommand reports a helper command this build does not implement.
 var ErrUnsupportedCommand = errors.New("unsupported remote helper command")
@@ -49,6 +56,14 @@ type Options struct {
 // Serve runs the remote-helper loop for one Git invocation. The url argument is
 // the remote URL with the "got::" prefix removed.
 func Serve(ctx context.Context, url string, opts Options) error {
+	// A remote daemon endpoint administers remote state, and the helper's
+	// fetch is a local operation on the shared verified mirror: refuse the
+	// combination with the remedy instead of silently downloading directly
+	// (plan/daemon.md §7). GOT_NO_DAEMON=1 beside the endpoint is the
+	// documented escape hatch and keeps the direct path.
+	if endpoint, bypassed := daemon.RemoteEndpointRequest(); endpoint != "" && !bypassed {
+		return fmt.Errorf("%w: GOT_DAEMON_ENDPOINT=%s names a remote daemon; unset the endpoint or set GOT_NO_DAEMON=1 to fetch locally", ErrRemoteEndpoint, endpoint)
+	}
 	in := bufio.NewReader(opts.Stdin)
 	out := bufio.NewWriter(opts.Stdout)
 	for {

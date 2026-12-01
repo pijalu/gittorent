@@ -1,0 +1,17 @@
+# Copyright (C) 2026 Pierre Poissinger
+# SPDX-License-Identifier: GPL-3.0-or-later
+version: v2
+# The protobuf module root is proto/: the package gotd.v1 must live in a
+# gotd/v1 directory relative to its module root.
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+  except:
+    # `service Daemon` and the shared *Reply message names match the committed
+    # specification in docs/plan/daemon.md; the repository intentionally keeps
+    # the spec's naming instead of buf's one-response-per-RPC convention.
+    - SERVICE_SUFFIX
+    - RPC_REQUEST_RESPONSE_UNIQUE
+    - RPC_RESPONSE_STANDARD_NAME

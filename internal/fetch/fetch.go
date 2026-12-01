@@ -150,6 +150,14 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	if opts.CacheDir == "" {
 		return nil, fmt.Errorf("fetch: no cache directory configured")
 	}
+	// Explicit hints win; when the caller passed none, the environment's
+	// GOT_PEERS applies. The remote-helper route reads it that way already, so
+	// an in-process fetch (`got clone` with no git on PATH, whose --peer only
+	// exists as an env var by then) would otherwise drop the hint on the floor
+	// and starve with the pointer's own addresses dead.
+	if len(opts.Peers) == 0 {
+		opts.Peers = swarm.FromEnv()
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeoutOr(opts.Timeout))
 	defer cancel()
 	resolved, cacheUnlock, err := resolveLocked(ctx, opts)
