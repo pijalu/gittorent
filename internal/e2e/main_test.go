@@ -148,12 +148,26 @@ func (h *harness) git(dir string, args ...string) (string, error) {
 
 // mustGit runs git and fails the test on error.
 func (h *harness) mustGit(dir string, args ...string) string {
-	h.t.Helper()
 	out, err := h.git(dir, args...)
 	if err != nil {
 		h.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return out
+}
+
+// mustGitEnv is mustGit with an explicit environment, for git calls whose
+// helper child needs a bounded fetch (GOT_FETCH_TIMEOUT) or other settings the
+// shared gitEnv does not carry.
+func (h *harness) mustGitEnv(t *testing.T, env []string, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
 }
 
 // remote is the got:: URL for this harness's pointer.
