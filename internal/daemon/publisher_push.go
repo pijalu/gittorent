@@ -76,6 +76,17 @@ type artifactRecord struct {
 	Path     string `json:"path"`
 }
 
+// descriptor rebuilds the artifact identity for the publish pipeline.
+func (a artifactRecord) descriptor() artifact.Descriptor {
+	return artifact.Descriptor{
+		Name:     a.Name,
+		Path:     a.Path,
+		SHA256:   a.SHA256,
+		Size:     a.Size,
+		InfoHash: a.InfoHash,
+	}
+}
+
 const pushTransactionFormat = 1
 
 // push phases.
@@ -98,7 +109,13 @@ func (s *server) runPushPhases(ctx context.Context, work *pushWork) (string, err
 	}
 	locator, err := s.commitPush(ctx, work)
 	if err != nil {
-		s.abortPush(work, err)
+		// Before the commit point the push unwinds completely. Past it, the
+		// record owns the outcome: refs may already be moved, so nothing rolls
+		// back and reconciliation finishes the publication (§12.3) — in this
+		// session's wake or on the next start.
+		if work.record == nil || work.record.Phase == pushPhasePrepared {
+			s.abortPush(work, err)
+		}
 		return "", err
 	}
 	s.finishPush(work, locator)
@@ -385,11 +402,15 @@ func verifyExpectedRefs(work *pushWork) error {
 	return nil
 }
 
-// savePushPhase persists a phase transition on the transaction record.
+// savePushPhase persists a phase transition on the transaction record. The
+// in-memory phase only advances when the record is safely on disk, so an
+// error path always sees the last durable phase.
 func (s *server) savePushPhase(work *pushWork, phase string) error {
+	previous := work.record.Phase
 	work.record.Phase = phase
 	work.record.UpdatedAt = time.Now().Unix()
 	if err := s.savePushTransaction(work.record); err != nil {
+		work.record.Phase = previous
 		return status.Errorf(codes.Internal, "persist %s phase: %v", phase, err)
 	}
 	return nil
@@ -518,6 +539,11 @@ func (s *server) seedPushCandidate(ctx context.Context, work *pushWork) error {
 // step 7). It runs after the ref transaction: a failure here is recovery
 // work, never a rollback.
 func (s *server) finalizePush(work *pushWork) error {
+	if s.finalizeHook != nil {
+		if err := s.finalizeHook(); err != nil {
+			return err
+		}
+	}
 	sess := work.sess
 	s.addRecordSeeds(sess.repo.ID, work.seeded)
 	pointerFile := filepath.Join(sess.stateDir, "pointer.json")

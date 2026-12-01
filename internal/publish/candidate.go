@@ -128,7 +128,7 @@ func FinalizeRecorded(key *identity.Key, stateDir, pointerPath string, peers []s
 
 // stagedBytesPresent reports whether one artifact's data file and metainfo
 // still exist with the recorded content length.
-func stagedBytesPresent(desc artifact.Descriptor) bool {
+func StagedBytesPresent(desc artifact.Descriptor) bool {
 	info, err := os.Stat(desc.Path)
 	if err != nil || info.Size() != desc.Size {
 		return false
@@ -142,9 +142,9 @@ func stagedBytesPresent(desc artifact.Descriptor) bool {
 // crash reconciliation can finish or refuse a push (§12.3).
 func CandidateStagedComplete(candidate *PreparedCandidate) bool {
 	for _, desc := range candidate.Chunks {
-		if !stagedBytesPresent(desc) {
+		if !StagedBytesPresent(desc) {
 			return false
 		}
 	}
-	return stagedBytesPresent(candidate.SnapshotArtifact)
+	return StagedBytesPresent(candidate.SnapshotArtifact)
 }

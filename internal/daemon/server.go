@@ -278,6 +278,9 @@ type server struct {
 	pushSems *pushSessions
 	// pushPolicy is the resolved receive-pack write policy (§12.1).
 	pushPolicy pushPolicy
+	// finalizeHook, when set, fails the finalize phase of one push: recovery
+	// tests use it to crash a session exactly past the commit point. Test-only.
+	finalizeHook func() error
 }
 
 // serveOpts is the resolved Serve configuration; tests override pieces of it.
@@ -386,8 +389,22 @@ func (s *server) recoverState() error {
 	if err := reg.CheckSources(); err != nil {
 		return fmt.Errorf("check registered sources: %w", err)
 	}
+	if err := s.reconcileInterruptedPushes(); err != nil {
+		return err
+	}
 	for _, rec := range reg.List() {
 		s.recoverRecord(&rec)
+	}
+	return nil
+}
+
+// reconcileInterruptedPushes resolves records left behind by crashed
+// receive-pack sessions before anything re-seeds, so a half-finished push
+// either completes or degrades its repository before the swarm serves it
+// (§12.3).
+func (s *server) reconcileInterruptedPushes() error {
+	if err := s.reconcilePushTransactions(); err != nil {
+		return fmt.Errorf("reconcile interrupted pushes: %w", err)
 	}
 	return nil
 }
