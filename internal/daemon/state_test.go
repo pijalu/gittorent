@@ -1,0 +1,154 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package daemon
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLayoutNames(t *testing.T) {
+	root := t.TempDir()
+	l := NewLayout(root)
+	if l.Config != filepath.Join(root, "daemon.json") {
+		t.Fatalf("Config = %q", l.Config)
+	}
+	if l.Registry != filepath.Join(root, "registry.json") {
+		t.Fatalf("Registry = %q", l.Registry)
+	}
+	if l.PID != filepath.Join(root, "daemon.pid") {
+		t.Fatalf("PID = %q", l.PID)
+	}
+	if l.RemoteCache != filepath.Join(root, "remote", "cache") {
+		t.Fatalf("RemoteCache = %q", l.RemoteCache)
+	}
+	if l.Log != filepath.Join(root, "daemon.jsonl") {
+		t.Fatalf("Log = %q", l.Log)
+	}
+	if l.Socket == "" {
+		t.Fatal("Socket name empty; want platform endpoint")
+	}
+}
+
+func TestConfigRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	want := Config{
+		Format:       FormatVersion,
+		Protocol:     ProtocolVersion,
+		Version:      "test",
+		Listen:       "local",
+		StartedAt:    1759000000,
+		PID:          4242,
+		DownloadJobs: 4,
+		SeedLimit:    16,
+		RemoteOn:     false,
+	}
+	if err := SaveConfig(root, &want); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	got, err := LoadConfig(root)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if got != want {
+		t.Fatalf("round trip mismatch:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestLoadConfigMissingFile(t *testing.T) {
+	if _, err := LoadConfig(t.TempDir()); !errors.Is(err, ErrNoState) {
+		t.Fatalf("err = %v, want ErrNoState", err)
+	}
+}
+
+func TestLoadConfigRejectsUnknownFormat(t *testing.T) {
+	root := t.TempDir()
+	l := NewLayout(root)
+	if err := os.MkdirAll(filepath.Dir(l.Config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.Config, []byte(`{"format": 999}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(root); !errors.Is(err, ErrBadState) {
+		t.Fatalf("err = %v, want ErrBadState", err)
+	}
+}
+
+func TestLoadConfigRejectsGarbage(t *testing.T) {
+	root := t.TempDir()
+	l := NewLayout(root)
+	if err := os.MkdirAll(filepath.Dir(l.Config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.Config, []byte("not json at all"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(root); !errors.Is(err, ErrBadState) {
+		t.Fatalf("err = %v, want ErrBadState", err)
+	}
+}
+
+func TestSaveConfigIsAtomic(t *testing.T) {
+	// After SaveConfig the directory must contain no leftover temporary
+	// files: a crash during the rename window is the only allowed window, and
+	// WriteFileAtomic removes its own temporary on failure.
+	root := t.TempDir()
+	cfg := Config{Format: FormatVersion, Protocol: ProtocolVersion}
+	if err := SaveConfig(root, &cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) == ".tmp" {
+			t.Fatalf("temporary file left behind: %s", e.Name())
+		}
+	}
+}
+
+func TestPIDFileRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	if err := WritePID(root, 1234); err != nil {
+		t.Fatalf("WritePID: %v", err)
+	}
+	pid, err := ReadPID(root)
+	if err != nil {
+		t.Fatalf("ReadPID: %v", err)
+	}
+	if pid != 1234 {
+		t.Fatalf("pid = %d, want 1234", pid)
+	}
+	if err := ClearPID(root); err != nil {
+		t.Fatalf("ClearPID: %v", err)
+	}
+	if _, err := ReadPID(root); !errors.Is(err, ErrNoState) {
+		t.Fatalf("err after clear = %v, want ErrNoState", err)
+	}
+}
+
+func TestPrepareStateCreatesLayout(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "nested", "state")
+	l, err := PrepareState(root)
+	if err != nil {
+		t.Fatalf("PrepareState: %v", err)
+	}
+	for _, dir := range []string{root, filepath.Dir(l.Log), l.RemoteCache} {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			t.Fatalf("directory %s not created (%v)", dir, err)
+		}
+	}
+	// User-only state: the daemon socket and registry live here.
+	fi, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+		t.Fatalf("state root perm = %o, want no group/other access", perm)
+	}
+}
