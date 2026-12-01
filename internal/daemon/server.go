@@ -276,6 +276,9 @@ type server struct {
 	// pushSems bounds concurrent receive-pack sessions per repository and
 	// globally (§12.2).
 	pushSems *pushSessions
+
+	nowMu sync.Mutex
+	now   func() time.Time
 }
 
 // serveOpts is the resolved Serve configuration; tests override pieces of it.

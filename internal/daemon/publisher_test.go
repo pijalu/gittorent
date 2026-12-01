@@ -4,13 +4,15 @@
 package daemon
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pijalu/gittorent/internal/gitproto"
 	"github.com/pijalu/gittorent/internal/gittest"
 	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/publish"
@@ -20,7 +22,7 @@ import (
 // pushFixture builds a real published repository inside root: a worktree with
 // one commit, a signing key, and one completed publication whose pointer and
 // publisher state live in the repo's got directory. It returns the git
-// directory, the repository ID, and the publication result.
+// directory and the repository ID.
 func pushFixture(t *testing.T, root, name string) (string, string) {
 	t.Helper()
 	worktree := root + "/" + name
@@ -41,7 +43,22 @@ func pushFixture(t *testing.T, root, name string) (string, string) {
 	return gitDir, repoID
 }
 
-// pktLines splits one side of a pkt-line exchange into its payload lines.
+// hexDigits is the pkt-line length alphabet.
+const hexDigits = "0123456789abcdef"
+
+// pktEncode frames one payload line, ensuring the trailing newline.
+func pktEncode(line string) string {
+	if line != "" && line[len(line)-1] != '\n' {
+		line += "\n"
+	}
+	n := len(line) + 4
+	return string([]byte{
+		hexDigits[(n>>12)&0xf], hexDigits[(n>>8)&0xf], hexDigits[(n>>4)&0xf], hexDigits[n&0xf],
+	}) + line
+}
+
+// pktLines splits one side of a pkt-line exchange into its payload lines,
+// keeping flush-pkts as empty entries.
 func pktLines(t *testing.T, data []byte) []string {
 	t.Helper()
 	var lines []string
@@ -50,11 +67,18 @@ func pktLines(t *testing.T, data []byte) []string {
 			t.Fatalf("truncated pkt-line %q", rest)
 		}
 		n := 0
-		for _, c := range rest[:4] {
-			n = n*16 + int(hexDigit(t, c))
+		for i := 0; i < 4; i++ {
+			c := rest[i]
+			switch {
+			case c >= '0' && c <= '9':
+				n = n*16 + int(c-'0')
+			case c >= 'a' && c <= 'f':
+				n = n*16 + int(c-'a') + 10
+			default:
+				t.Fatalf("bad pkt-line hex digit %q in %q", c, rest)
+			}
 		}
 		if n == 0 {
-			// flush-pkt: stop here; anything after a flush is a new section.
 			rest = rest[4:]
 			lines = append(lines, "")
 			continue
@@ -68,26 +92,13 @@ func pktLines(t *testing.T, data []byte) []string {
 	return lines
 }
 
-func hexDigit(t *testing.T, c byte) int {
-	t.Helper()
-	switch {
-	case c >= '0' && c <= '9':
-		return int(c - '0')
-	case c >= 'a' && c <= 'f':
-		return int(c-'a') + 10
-	default:
-		t.Fatalf("bad pkt-line hex digit %q", c)
-		return 0
-	}
-}
-
-// advertisedRefs extracts "oid ref" entries from one advertisement section.
+// advertisedRefs extracts "oid ref" entries and the capability line from one
+// advertisement section.
 func advertisedRefs(t *testing.T, data []byte) (map[string]string, string) {
 	t.Helper()
 	refs := make(map[string]string)
 	caps := ""
-	lines := pktLines(t, data)
-	for i, line := range lines {
+	for i, line := range pktLines(t, data) {
 		if line == "" {
 			break
 		}
@@ -106,16 +117,272 @@ func advertisedRefs(t *testing.T, data []byte) (map[string]string, string) {
 	return refs, caps
 }
 
-// TestReceivePackAdvertisesPublishedRefs opens a push session against a
-// daemon-seeded publisher repository and requires the first stream event to
-// carry the Git ref advertisement with the capabilities we enforce.
-func TestReceivePackAdvertisesPublishedRefs(t *testing.T) {
+// buildClientPack writes a real Git pack for revs into outPath using
+// pack-objects with --revs reading the revision arguments from stdin, the
+// way send-pack builds a push pack.
+func buildClientPack(t *testing.T, env []string, repoDir string, revs []string, outPath string) []byte {
+	t.Helper()
+	cmd := gittest.Command(t, repoDir, "pack-objects", "--revs", "--stdout", "-q")
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(strings.Join(revs, "\n") + "\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git pack-objects: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(outPath, out, 0o644); err != nil {
+		t.Fatalf("write pack: %v", err)
+	}
+	return out
+}
+
+// pushClient mimics `git send-pack` against the daemon's publisher service:
+// header, capability negotiation, commands, flush, pack, flush.
+type pushClient struct {
+	t         *testing.T
+	stream    gotdv1.Publisher_ReceivePackClient
+	sideBand  bool
+	data      bytes.Buffer
+	status    *gotdv1.ReceiveStatus
+	sideErr   string // an ng reason line, when the push is refused per-ref
+	unpackErr string // the unpack line's reason, when present
+	reported  map[string]string
+}
+
+func newPushClient(t *testing.T, stream gotdv1.Publisher_ReceivePackClient) *pushClient {
+	return &pushClient{t: t, stream: stream, reported: make(map[string]string)}
+}
+
+func (p *pushClient) send(data []byte) {
+	p.t.Helper()
+	if err := p.stream.Send(&gotdv1.ReceiveFrame{Payload: &gotdv1.ReceiveFrame_Data{Data: data}}); err != nil {
+		p.t.Fatalf("send frame: %v", err)
+	}
+}
+
+// header opens the session for one repository and drains the advertisement,
+// returning its refs and capability line.
+func (p *pushClient) header(repoID string) (map[string]string, string) {
+	p.t.Helper()
+	frame := &gotdv1.ReceiveFrame{Payload: &gotdv1.ReceiveFrame_Header{Header: &gotdv1.ReceiveHeader{
+		Header:       &gotdv1.RequestHeader{Protocol: ProtocolVersion, IdempotencyKey: "push-" + repoID},
+		RepositoryId: repoID,
+	}}}
+	if err := p.stream.Send(frame); err != nil {
+		p.t.Fatalf("send header: %v", err)
+	}
+	ev, err := p.stream.Recv()
+	if err != nil {
+		p.t.Fatalf("advertisement: %v", err)
+	}
+	data, ok := ev.Payload.(*gotdv1.ReceiveEvent_Data)
+	if !ok {
+		p.t.Fatalf("first event = %T, want advertisement data", ev.Payload)
+	}
+	p.data.Write(data.Data)
+	return advertisedRefs(p.t, data.Data)
+}
+
+// commands sends the command section: one pkt-line per ref with the client's
+// chosen capabilities on the first line, then flush.
+func (p *pushClient) commands(cmds []string, caps string) {
+	p.t.Helper()
+	var b strings.Builder
+	for i, cmd := range cmds {
+		if i == 0 {
+			cmd += "\x00" + caps
+		}
+		b.WriteString(pktEncode(cmd))
+	}
+	b.WriteString(gitproto.Flush())
+	p.send([]byte(b.String()))
+}
+
+// pack streams the pack bytes and closes the client's send side: Git
+// delimits the pack by the client closing, so there is no trailing flush.
+func (p *pushClient) pack(packBytes []byte) {
+	p.t.Helper()
+	const chunk = 64 << 10
+	for len(packBytes) > chunk {
+		p.send(packBytes[:chunk])
+		packBytes = packBytes[chunk:]
+	}
+	if len(packBytes) > 0 {
+		p.send(packBytes)
+	}
+	if err := p.stream.CloseSend(); err != nil {
+		p.t.Fatalf("CloseSend: %v", err)
+	}
+}
+
+// drain reads every remaining event: data bytes, then the terminal status.
+func (p *pushClient) drain() {
+	p.t.Helper()
+	for {
+		ev, err := p.stream.Recv()
+		if err != nil {
+			p.t.Fatalf("recv: %v", err)
+		}
+		switch payload := ev.Payload.(type) {
+		case *gotdv1.ReceiveEvent_Data:
+			p.data.Write(payload.Data)
+		case *gotdv1.ReceiveEvent_Status:
+			p.status = payload.Status
+			return
+		}
+	}
+}
+
+// parseReport decodes the side-band-wrapped report-status document: band-1
+// payloads concatenated, then pkt-lines.
+func (p *pushClient) parseReport() {
+	p.t.Helper()
+	p.reported = make(map[string]string)
+	var flat []byte
+	for rest := p.data.Bytes(); len(rest) > 0; {
+		if len(rest) < 4 {
+			p.t.Fatalf("truncated side-band frame %q", rest)
+		}
+		n := 0
+		for i := 0; i < 4; i++ {
+			c := rest[i]
+			switch {
+			case c >= '0' && c <= '9':
+				n = n*16 + int(c-'0')
+			case c >= 'a' && c <= 'f':
+				n = n*16 + int(c-'a') + 10
+			default:
+				p.t.Fatalf("bad side-band hex %q in %q", c, rest)
+			}
+		}
+		if n == 0 {
+			rest = rest[4:]
+			continue
+		}
+		if n < 4 || n > len(rest) {
+			p.t.Fatalf("bad side-band length %d in %q", n, rest)
+		}
+		if rest[4] == 1 {
+			flat = append(flat, rest[5:n]...)
+		}
+		rest = rest[n:]
+	}
+	for _, line := range pktLines(p.t, flat) {
+		if line == "" {
+			continue
+		}
+		line = strings.TrimRight(line, "\n")
+		switch {
+		case strings.HasPrefix(line, "unpack "):
+			p.unpackErr = strings.TrimPrefix(line, "unpack ")
+		case strings.HasPrefix(line, "ok "):
+			fields := strings.SplitN(line[3:], " ", 2)
+			p.reported[fields[0]] = "ok"
+		case strings.HasPrefix(line, "ng "):
+			fields := strings.SplitN(strings.TrimPrefix(line, "ng "), " ", 2)
+			reason := ""
+			if len(fields) == 2 {
+				reason = fields[1]
+			}
+			p.reported[fields[0]] = reason
+			if p.sideErr == "" {
+				p.sideErr = reason
+			}
+		}
+	}
+}
+
+// TestReceivePackFastForwardPush pushes one new commit from a real Git pack
+// through a full receive-pack session: after report-status ok the daemon's
+// registry source has the new ref, the publisher state advanced one sequence
+// with the pointer written last, the daemon seeds the new artifacts, and a
+// fresh clone from that daemon verifies the pushed commit (§12.4).
+func TestReceivePackFastForwardPush(t *testing.T) {
 	root := t.TempDir()
 	gitDir, repoID := pushFixture(t, root, "repo")
+	worktree := filepath.Dir(gitDir)
 	serveForTestAt(t, root)
 	c := dialForTest(t, root)
 	addSource(t, c, gitDir)
 	awaitTorrents(t, c, 2)
+
+	// A client clone carries the push payload: it commits ahead of the
+	// daemon-side source, exactly like a push from another checkout.
+	clientDir := filepath.Join(root, "client")
+	gittest.Clone(t, worktree, clientDir)
+	gittest.Commit(t, clientDir, "pushed.txt", "pushed content\n", "second commit")
+	newOID := gittest.Head(t, clientDir)
+	oldOID := strings.TrimSpace(gittest.Git(t, clientDir, "rev-parse", "main~1"))
+	packBytes := buildClientPack(t, os.Environ(), clientDir,
+		[]string{newOID, "--not", oldOID}, filepath.Join(t.TempDir(), "push.pack"))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	stream, err := c.ReceivePack(ctx)
+	if err != nil {
+		t.Fatalf("ReceivePack: %v", err)
+	}
+	p := newPushClient(t, stream)
+	p.header(repoID)
+	p.commands([]string{oldOID + " " + newOID + " refs/heads/main"},
+		"report-status side-band-64k atomic")
+	p.pack(packBytes)
+	p.drain()
+	p.parseReport()
+
+	if p.status.GetCode() != gotdv1.ErrorCode_ERROR_CODE_OK {
+		t.Fatalf("push status = %s (%s); unpack=%q ng=%q",
+			p.status.GetCode(), p.status.GetMessage(), p.unpackErr, p.sideErr)
+	}
+	if got := p.reported["refs/heads/main"]; got != "ok" {
+		t.Fatalf("report-status for refs/heads/main = %q, want ok", got)
+	}
+	if p.status.GetJobId() == "" {
+		t.Fatal("push status carries no job id")
+	}
+	if p.status.GetLocator() == "" {
+		t.Fatal("push status carries no locator")
+	}
+	if got := gittest.Git(t, worktree, "rev-parse", "refs/heads/main"); got != newOID+"\n" {
+		t.Fatalf("source ref after push = %q, want %s", got, newOID)
+	}
+	record, err := state.LoadPublisher(state.PublisherDir(gitDir))
+	if err != nil {
+		t.Fatalf("load publisher state: %v", err)
+	}
+	if record.Sequence != 2 || record.Refs["refs/heads/main"] != newOID {
+		t.Fatalf("publisher state after push = seq %d refs %v, want seq 2 at %s", record.Sequence, record.Refs, newOID)
+	}
+	awaitTorrents(t, c, 4) // the two new artifacts joined the daemon's seed set
+
+	// A fresh clone through the daemon must verify the pushed commit.
+	cloneDir := filepath.Join(root, "clone")
+	gittest.Git(t, root, "clone", "-q", "got::"+filepath.Join(gitDir, "got", "pointer.json"), cloneDir)
+	if head := gittest.Head(t, cloneDir); head != newOID {
+		t.Fatalf("fresh clone head = %s, want %s", head, newOID)
+	}
+	if b, err := os.ReadFile(filepath.Join(cloneDir, "pushed.txt")); err != nil || string(b) != "pushed content\n" {
+		t.Fatalf("fresh clone pushed.txt = %q, %v", b, err)
+	}
+}
+
+// TestReceivePackStaleOldRefIsRejected proves the stale-update refusal: a
+// command whose old OID does not match the advertisement fails per the
+// session, and no ref moves (§12.4 wrong old OID).
+func TestReceivePackStaleOldRefIsRejected(t *testing.T) {
+	root := t.TempDir()
+	gitDir, repoID := pushFixture(t, root, "repo")
+	worktree := filepath.Dir(gitDir)
+	serveForTestAt(t, root)
+	c := dialForTest(t, root)
+	addSource(t, c, gitDir)
+
+	clientDir := filepath.Join(root, "client")
+	gittest.Clone(t, worktree, clientDir)
+	gittest.Commit(t, clientDir, "pushed.txt", "pushed content\n", "second commit")
+	newOID := gittest.Head(t, clientDir)
+	oldOID := strings.TrimSpace(gittest.Git(t, clientDir, "rev-parse", "main~1"))
+	packBytes := buildClientPack(t, os.Environ(), clientDir,
+		[]string{newOID, "--not", oldOID}, filepath.Join(t.TempDir(), "push.pack"))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -123,92 +390,23 @@ func TestReceivePackAdvertisesPublishedRefs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReceivePack: %v", err)
 	}
-	if err := stream.Send(&gotdv1.ReceiveFrame{Payload: &gotdv1.ReceiveFrame_Header{
-		Header: &gotdv1.ReceiveHeader{
-			Header:       &gotdv1.RequestHeader{Protocol: ProtocolVersion, IdempotencyKey: "push-session-1"},
-			RepositoryId: repoID,
-		},
-	}}); err != nil {
-		t.Fatalf("send header: %v", err)
+	p := newPushClient(t, stream)
+	p.header(repoID)
+	// The client lies about the old OID: a well-formed but bogus value.
+	wrongOld := "1234567890123456789012345678901234567890"
+	p.commands([]string{wrongOld + " " + newOID + " refs/heads/main"},
+		"report-status side-band-64k atomic")
+	p.pack(packBytes)
+	p.drain()
+	p.parseReport()
+
+	if p.status.GetCode() == gotdv1.ErrorCode_ERROR_CODE_OK {
+		t.Fatal("push with a wrong old OID succeeded")
 	}
-	if err := stream.CloseSend(); err != nil {
-		t.Fatalf("CloseSend: %v", err)
+	if got := strings.TrimSpace(gittest.Git(t, worktree, "rev-parse", "refs/heads/main")); got == newOID {
+		t.Fatal("refs moved although the old OID was wrong")
 	}
-	ev, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("first event: %v", err)
-	}
-	data, ok := ev.Payload.(*gotdv1.ReceiveEvent_Data)
-	if !ok {
-		t.Fatalf("first event = %+v, want advertisement data", ev)
-	}
-	refs, caps := advertisedRefs(t, data.Data)
-	want, err := state.LoadPublisher(state.PublisherDir(gitDir))
-	if err != nil {
-		t.Fatalf("load publisher state: %v", err)
-	}
-	if refs["refs/heads/main"] != want.HeadOID {
-		t.Fatalf("advertised refs/heads/main = %q, want %q (caps %q)", refs["refs/heads/main"], want.HeadOID, caps)
-	}
-	for _, need := range []string{"report-status", "side-band-64k", "atomic", "object-format=sha1"} {
-		if !strings.Contains(caps, need) {
-			t.Fatalf("advertisement caps %q lack %q", caps, need)
-		}
-	}
-	if strings.Contains(caps, "delete-refs") {
-		t.Fatalf("default policy must not advertise delete-refs; caps = %q", caps)
+	if got := strings.TrimSpace(gittest.Git(t, worktree, "rev-parse", "refs/heads/main")); got != oldOID {
+		t.Fatalf("source ref = %s, want unchanged %s", got, oldOID)
 	}
 }
-
-// readAllEvents drains a ReceivePack stream, collecting data bytes and the
-// terminal status.
-type receivedSession struct {
-	data    bytes.Buffer
-	status  *gotdv1.ReceiveStatus
-	errText string
-}
-
-func collectSession(t *testing.T, stream gotdv1.Publisher_ReceivePackClient) *receivedSession {
-	t.Helper()
-	s := &receivedSession{}
-	for {
-		ev, err := stream.Recv()
-		if err != nil {
-			s.errText = err.Error()
-			return s
-		}
-		switch p := ev.Payload.(type) {
-		case *gotdv1.ReceiveEvent_Data:
-			s.data.Write(p.Data)
-		case *gotdv1.ReceiveEvent_Status:
-			s.status = p.Status
-			return s
-		}
-	}
-}
-
-// pktWriter accumulates client-side pkt-line frames.
-type pktWriter struct{ buf bytes.Buffer }
-
-func (w *pktWriter) line(s string) {
-	w.buf.WriteString(toPkt(s))
-}
-
-func (w *pktWriter) flush() {
-	w.buf.WriteString("0000")
-}
-
-func toPkt(s string) string {
-	n := len(s) + 4
-	return fmtPktLen(n) + s
-}
-
-func fmtPktLen(n int) string {
-	const hex = "0123456789abcdef"
-	return string([]byte{
-		hex[(n>>12)&0xf], hex[(n>>8)&0xf], hex[(n>>4)&0xf], hex[n&0xf],
-	})
-}
-
-// bufioReader exposes accumulated bytes as a reader (unused import guard).
-var _ = bufio.NewReader

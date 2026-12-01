@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -158,6 +159,10 @@ type pushSession struct {
 	decoder      *gitproto.Decoder
 	packBytes    int64
 	totalBytes   int64
+	// quarantine is the push's private object directory, set once pack data
+	// starts arriving; lockRelease frees the per-repository update lock.
+	quarantine  string
+	lockRelease func()
 }
 
 // openPushSession reads and validates the header frame and claims a session
@@ -240,10 +245,32 @@ func (s *server) runPushSession(ctx context.Context, sess *pushSession, stream g
 	if len(sess.commands) == 0 {
 		return s.sendPushStatus(stream, sess, codes.OK, "no ref updates requested", "", "")
 	}
-	// The pack phases arrive with their own RED tests (§12.4); until they
-	// land the session fails closed with no ref movement.
-	return s.sendPushStatus(stream, sess, codes.Unimplemented,
-		"receive-pack pack handling is not enabled in this build; the push was refused", "", "")
+	work := &pushWork{
+		sess:     sess,
+		stream:   stream,
+		runner:   runner,
+		txDir:    s.pushTxDir(sess.id),
+		lockPath: pushLockFile(s.root, sess.repo.ID),
+	}
+	if err := s.openPushWork(ctx, work); err != nil {
+		return err
+	}
+	locator, err := s.runPushPhases(ctx, work)
+	if err != nil {
+		return s.sendPushStatus(stream, sess, status.Code(err), status.Convert(err).Message(), sess.id, "")
+	}
+	return s.sendPushStatus(stream, sess, codes.OK, "", sess.id, locator)
+}
+
+// openPushWork loads the session's signing key and fails fast when the
+// engine cannot serve receive-pack at all.
+func (s *server) openPushWork(ctx context.Context, work *pushWork) error {
+	key, err := publish.LoadKey(work.sess.gitDir)
+	if err != nil {
+		return status.Errorf(codes.PermissionDenied, "repository %s has no usable signing key", work.sess.repo.ID)
+	}
+	work.key = key
+	return nil
 }
 
 // sendAdvertisement writes Git's ref advertisement: one line per published
@@ -378,6 +405,23 @@ func (sess *pushSession) checkCommand(cmd pushCommand) error {
 // recvFrame reads one ReceivePack frame under an idle deadline so a stalled
 // client holds no server state for long (§12.2).
 func recvFrame(ctx context.Context, stream gotdv1.Publisher_ReceivePackServer, idle time.Duration) (*gotdv1.ReceiveFrame, error) {
+	frame, err := recvPackFrame(ctx, stream)
+	if err != nil {
+		return nil, err
+	}
+	if frame == nil {
+		return nil, status.Errorf(codes.InvalidArgument, "the session ended before the protocol section completed")
+	}
+	if data := frame.GetData(); len(data) > maxPushFrameBytes {
+		return nil, status.Errorf(codes.InvalidArgument, "receive-pack frame of %d bytes exceeds the %d byte frame limit", len(data), maxPushFrameBytes)
+	}
+	return frame, nil
+}
+
+// recvPackFrame reads one frame, returning (nil, nil) at the client's clean
+// end of stream: the pack phase's delimiter, exactly as Git delimits the
+// pack by the client closing its side.
+func recvPackFrame(ctx context.Context, stream gotdv1.Publisher_ReceivePackServer) (*gotdv1.ReceiveFrame, error) {
 	type result struct {
 		frame *gotdv1.ReceiveFrame
 		err   error
@@ -387,19 +431,19 @@ func recvFrame(ctx context.Context, stream gotdv1.Publisher_ReceivePackServer, i
 		frame, err := stream.Recv()
 		ch <- result{frame, err}
 	}()
-	timer := time.NewTimer(idle)
+	timer := time.NewTimer(pushIdleTimeout)
 	defer timer.Stop()
 	select {
 	case r := <-ch:
 		if r.err != nil {
+			if errors.Is(r.err, io.EOF) {
+				return nil, nil
+			}
 			return nil, status.Errorf(codes.Unknown, "receive-pack stream: %v", r.err)
-		}
-		if data := r.frame.GetData(); len(data) > maxPushFrameBytes {
-			return nil, status.Errorf(codes.InvalidArgument, "receive-pack frame of %d bytes exceeds the %d byte frame limit", len(data), maxPushFrameBytes)
 		}
 		return r.frame, nil
 	case <-timer.C:
-		return nil, status.Errorf(codes.DeadlineExceeded, "receive-pack idle timeout after %s", idle)
+		return nil, status.Errorf(codes.DeadlineExceeded, "receive-pack idle timeout after %s", pushIdleTimeout)
 	case <-ctx.Done():
 		return nil, status.Errorf(codes.Canceled, "receive-pack session canceled")
 	}
