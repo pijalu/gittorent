@@ -120,7 +120,7 @@ func FinalizeRecorded(key *identity.Key, stateDir, pointerPath string, peers []s
 		Head:     snapshot.Head{Ref: in.HeadRef, OID: in.HeadOID},
 		Refs:     in.Refs,
 	}
-	if err := savePublisherState(stateDir, key, snap, in.Digest, in.Chunks, in.SnapshotArtifact); err != nil {
+	if err := savePublisherState(stateDir, key, snap, in.Digest, in.Chunks, in.SnapshotArtifact, pointerPath); err != nil {
 		return err
 	}
 	return writePointer(pointerPath, stateDir, key, in.Sequence, in.Digest, in.Chunks, peers)

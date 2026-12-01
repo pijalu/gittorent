@@ -203,7 +203,7 @@ func artifactEntries(chunks []artifact.Descriptor, sequence int64) []snapshot.Ar
 // restart. The record this publication supersedes is archived first, so the
 // restart re-seeds every pinned publication, not only the newest.
 func savePublisherState(stateDir string, key *identity.Key, snap *snapshot.Snapshot,
-	digest string, chunks []artifact.Descriptor, snapDesc artifact.Descriptor,
+	digest string, chunks []artifact.Descriptor, snapDesc artifact.Descriptor, pointerPath string,
 ) error {
 	superseded, err := state.LoadPublisher(stateDir)
 	if err != nil {
@@ -235,6 +235,7 @@ func savePublisherState(stateDir string, key *identity.Key, snap *snapshot.Snaps
 		HeadOID:          snap.Head.OID,
 		Refs:             snap.Refs,
 		Artifacts:        records,
+		PointerPath:      pointerPath,
 	}
 	return record.Save(stateDir)
 }

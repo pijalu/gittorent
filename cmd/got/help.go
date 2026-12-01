@@ -279,6 +279,30 @@ var helpTopics = map[string]helpEntry{
 			daemonFlagsHelp,
 		},
 	},
+	"push": {
+		summary: "push commits to a got repository through the daemon's receive-pack",
+		usage: []string{
+			"got push [--] [<repository> [<refspec>…]]",
+		},
+		notes: []string{
+			"Runs `git push` with the got remote helper in front of it, so a push to a `got::` remote",
+			"rides the daemon's authenticated receive-pack: the daemon checks the update against the",
+			"push policy, commits it atomically, publishes the next sequence, and seeds it right away.",
+			"The pointer at the recorded location is rewritten, so consumers holding it see the push.",
+			"",
+			"Everything else is canonical git — refspecs, --force, upstream setup and progress behave",
+			"exactly as `git push` documents them. The push target is the repository's own pointer",
+			"file, `got::<git-dir>/got/pointer.json`, which `got clone` records as `origin`.",
+			"",
+			"A push needs the daemon that holds the signing key: the local one for the repository,",
+			"or a remote daemon with administrator credentials (GOT_REMOTE_CA, GOT_REMOTE_USER,",
+			"GOT_DAEMON_PASSWORD). Deletes, non-fast-forward updates and unpublished refs are denied",
+			"by the default push policy (plan/daemon.md §12).",
+		},
+		flags: []string{
+			"All other arguments are passed through to `git push` unchanged.",
+		},
+	},
 	"add": {
 		summary: "stage changes (all of them by default)",
 		usage: []string{

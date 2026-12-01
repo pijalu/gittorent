@@ -546,7 +546,7 @@ func (s *server) finalizePush(work *pushWork) error {
 	}
 	sess := work.sess
 	s.addRecordSeeds(sess.repo.ID, work.seeded)
-	pointerFile := filepath.Join(sess.stateDir, "pointer.json")
+	pointerFile := recordedPointerPath(sess.stateDir)
 	input := publish.FinalizeInput{
 		Sequence:         work.record.Sequence,
 		Digest:           work.record.Digest,
@@ -763,4 +763,14 @@ func firstLine(s string) string {
 		return strings.TrimSpace(s[:i])
 	}
 	return strings.TrimSpace(s)
+}
+
+// recordedPointerPath returns the pointer location the publisher recorded in
+// its state, falling back to the default <git-dir>/got/pointer.json. A push
+// must advance the pointer copy consumers actually hold (§12.3 step 7).
+func recordedPointerPath(stateDir string) string {
+	if rec, err := state.LoadPublisher(stateDir); err == nil && rec.PointerPath != "" {
+		return rec.PointerPath
+	}
+	return filepath.Join(stateDir, "pointer.json")
 }

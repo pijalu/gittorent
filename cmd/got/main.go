@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -57,6 +58,7 @@ Usage:
   got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
   got pull    --follow                            follow the newest publication of the origin
+  got push    [ARGS…]                             git push through the got remote helper
   got cache   info | prune [--keep N] [--dry-run] inspect the cache, drop unreferenced packs
   got daemon  start [--foreground]                 seed everything got knows
               stop | status [--json] | statistics [--json]
@@ -145,6 +147,7 @@ func dispatchTable() map[string]func([]string) error {
 		"resolve": runResolve,
 		"clone":   runClone,
 		"pull":    runPull,
+		"push":    runPush,
 		"cache":   runCache,
 		"daemon":  runDaemon,
 	}
@@ -488,23 +491,41 @@ func followOrigin(location string) string {
 	return source.FollowPrefix + location
 }
 
+// helperBinaryNames lists the helper's file name per platform build, so the
+// beside-the-executable lookup works on Windows where Go appends .exe.
+func helperBinaryNames() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"git-remote-got.exe", "git-remote-got"}
+	}
+	return []string{"git-remote-got"}
+}
+
+// helperDirBeside returns the directory holding the helper next to this
+// executable, or "" when it is not there.
+func helperDirBeside() string {
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Dir(self)
+	for _, name := range helperBinaryNames() {
+		if _, statErr := os.Stat(filepath.Join(dir, name)); statErr == nil {
+			return dir
+		}
+	}
+	return ""
+}
+
 // helperInstallDir finds the directory holding git-remote-got so a clone works
 // without a global install. The binary sitting next to this `got` wins: got and
 // its helper are one protocol implementation, and picking a stale copy from PATH
 // would silently mix two versions of it.
 func helperInstallDir() (string, error) {
-	self, err := os.Executable()
-	if err == nil {
-		dir := filepath.Dir(self)
-		if _, statErr := os.Stat(filepath.Join(dir, "git-remote-got")); statErr == nil {
-			return dir, nil
-		}
+	if dir := helperDirBeside(); dir != "" {
+		return dir, nil
 	}
 	if path, lookErr := exec.LookPath("git-remote-got"); lookErr == nil {
 		return filepath.Dir(path), nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("locate got executable: %w", err)
 	}
 	dir := filepath.Dir(os.Args[0])
 	return "", fmt.Errorf("git-remote-got not found next to got in %s or on PATH; run `make build` or `make install` first", dir)

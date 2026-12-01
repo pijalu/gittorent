@@ -172,7 +172,7 @@ func (s *server) finalizeInterruptedPush(rec *pushTransaction) error {
 	if err != nil {
 		return fmt.Errorf("load signing key: %w", err)
 	}
-	pointerFile := filepath.Join(rec.StateDir, "pointer.json")
+	pointerFile := recordedPointerPath(rec.StateDir)
 	input := publish.FinalizeInput{
 		Sequence:         rec.Sequence,
 		Digest:           rec.Digest,

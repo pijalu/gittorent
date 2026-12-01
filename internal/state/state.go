@@ -72,6 +72,11 @@ type Publisher struct {
 	HeadOID         string            `json:"headOid"`
 	Refs            map[string]string `json:"refs"`
 	Artifacts       []ArtifactRecord  `json:"artifacts"`
+	// PointerPath is where the signed pointer for the newest sequence lives.
+	// Empty means the default <git-dir>/got/pointer.json. Every later push
+	// rewrites the pointer at this recorded location, so the copy consumers
+	// hold advances with each sequence (plan/daemon.md §12.3).
+	PointerPath string `json:"pointerPath,omitempty"`
 }
 
 // PublisherDir returns the publisher state directory for a git directory.
