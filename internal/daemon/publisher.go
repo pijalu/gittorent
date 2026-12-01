@@ -6,10 +6,7 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -170,6 +167,37 @@ type pushSession struct {
 // step 1).
 func (s *server) openPushSession(stream gotdv1.Publisher_ReceivePackServer) (*pushSession, error) {
 	ctx := stream.Context()
+	hdr, err := readPushHeader(ctx, stream)
+	if err != nil {
+		return nil, err
+	}
+	repoID := hdr.GetRepositoryId()
+	rec, err := s.resolveWritableRepository(repoID)
+	if err != nil {
+		return nil, err
+	}
+	if err := authorizePushCaller(ctx, repoID); err != nil {
+		return nil, err
+	}
+	gitDir := rec.Source
+	if _, err := publish.LoadKey(gitDir); err != nil {
+		return nil, status.Errorf(codes.PermissionDenied, "repository %s is not writable through receive-pack", repoID)
+	}
+	if !s.pushSems.begin(repoID) {
+		return nil, status.Errorf(codes.ResourceExhausted, "a push to %s is already in progress", repoID)
+	}
+	return &pushSession{
+		id:       hdr.GetHeader().GetIdempotencyKey(),
+		repo:     rec,
+		gitDir:   gitDir,
+		stateDir: state.PublisherDir(gitDir),
+		policy:   s.pushPolicy,
+		decoder:  gitproto.NewDecoder(nil),
+	}, nil
+}
+
+// readPushHeader reads and validates the session-opening frame.
+func readPushHeader(ctx context.Context, stream gotdv1.Publisher_ReceivePackServer) (*gotdv1.ReceiveHeader, error) {
 	frame, err := recvFrame(ctx, stream, pushIdleTimeout)
 	if err != nil {
 		return nil, err
@@ -181,44 +209,41 @@ func (s *server) openPushSession(stream gotdv1.Publisher_ReceivePackServer) (*pu
 	if err := checkVersion(hdr.Header); err != nil {
 		return nil, err
 	}
-	repoID := hdr.GetRepositoryId()
-	if repoID == "" {
+	if hdr.GetRepositoryId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "repository_id is required")
 	}
+	return hdr, nil
+}
+
+// resolveWritableRepository looks the repository up in the registry and
+// refuses unknown, non-publisher, disabled, and degraded targets. The refusal
+// is identical for unknown and non-writable targets so the endpoint cannot
+// enumerate repositories (§12.1).
+func (s *server) resolveWritableRepository(repoID string) (Repository, error) {
 	rec, ok := s.reg.Get(repoID)
 	if !ok || rec.Kind != KindPublisher {
-		// The refusal is identical for unknown and non-writable targets so
-		// the endpoint cannot enumerate repositories (§12.1).
-		return nil, status.Errorf(codes.PermissionDenied, "repository %s is not writable through receive-pack", repoID)
+		return Repository{}, status.Errorf(codes.PermissionDenied, "repository %s is not writable through receive-pack", repoID)
 	}
 	if !rec.Enabled {
-		return nil, status.Errorf(codes.FailedPrecondition, "repository %s is disabled", repoID)
+		return Repository{}, status.Errorf(codes.FailedPrecondition, "repository %s is disabled", repoID)
 	}
 	if rec.Degraded {
-		return nil, status.Errorf(codes.FailedPrecondition, "repository %s is degraded and needs operator recovery", repoID)
+		return Repository{}, status.Errorf(codes.FailedPrecondition, "repository %s is degraded and needs operator recovery", repoID)
 	}
-	if callerIsRemote(ctx) {
-		user, _ := ctx.Value(remoteUserKey{}).(remoteUser)
-		if !user.admin {
-			return nil, status.Errorf(codes.PermissionDenied, "receive-pack on %s requires an administrator account", repoID)
-		}
+	return rec, nil
+}
+
+// authorizePushCaller refuses remote (TLS-plane) callers without the
+// administrator flag; local-plane callers are the daemon's own user (§12.1).
+func authorizePushCaller(ctx context.Context, repoID string) error {
+	if !callerIsRemote(ctx) {
+		return nil
 	}
-	gitDir := rec.Source
-	if _, err := publish.LoadKey(gitDir); err != nil {
-		return nil, status.Errorf(codes.PermissionDenied, "repository %s is not writable through receive-pack", repoID)
+	user, _ := ctx.Value(remoteUserKey{}).(remoteUser)
+	if !user.admin {
+		return status.Errorf(codes.PermissionDenied, "receive-pack on %s requires an administrator account", repoID)
 	}
-	if !s.pushSems.begin(repoID) {
-		return nil, status.Errorf(codes.ResourceExhausted, "a push to %s is already in progress", repoID)
-	}
-	sess := &pushSession{
-		id:       hdr.GetHeader().GetIdempotencyKey(),
-		repo:     rec,
-		gitDir:   gitDir,
-		stateDir: state.PublisherDir(gitDir),
-		policy:   defaultPushPolicy(),
-		decoder:  gitproto.NewDecoder(nil),
-	}
-	return sess, nil
+	return nil
 }
 
 func (s *server) closePushSession(sess *pushSession) {
@@ -339,37 +364,47 @@ func (sess *pushSession) readCommands(ctx context.Context, stream gotdv1.Publish
 // any capability outside the enforced whitelist, and records what the client
 // selected. Unknown required capabilities fail before pack acceptance (§12.2).
 func (sess *pushSession) parseClientCapabilities(line string) string {
-	if idx := strings.IndexByte(line, 0); idx >= 0 {
-		for _, cap := range strings.Fields(line[idx+1:]) {
-			name, value, _ := strings.Cut(cap, "=")
-			if !supportedClientCapabilities[name] {
-				return refuseCapability(name)
-			}
-			switch name {
-			case "side-band-64k":
-				sess.sideBand = true
-			case "report-status":
-				sess.reportStatus = true
-			case "atomic":
-				sess.atomic = true
-			case "delete-refs":
-				if !sess.policy.AllowDeletes {
-					return refuseCapability("delete-refs")
-				}
-			case "object-format":
-				if value != "sha1" {
-					return refuseCapability("object-format=" + value)
-				}
-			}
-		}
-		line = line[:idx]
+	idx := strings.IndexByte(line, 0)
+	if idx < 0 {
+		return line
 	}
-	return line
+	for _, capability := range strings.Fields(line[idx+1:]) {
+		name, value, _ := strings.Cut(capability, "=")
+		if err := sess.applyClientCapability(name, value); err != nil {
+			return "\x00unsupported-capability:" + name
+		}
+	}
+	return line[:idx]
 }
 
-func refuseCapability(name string) string {
-	return "\x00unsupported-capability:" + name
+// applyClientCapability records one negotiated capability and checks it
+// against the session's write policy.
+func (sess *pushSession) applyClientCapability(name, value string) error {
+	if !supportedClientCapabilities[name] {
+		return errUnsupportedCapability
+	}
+	switch name {
+	case "side-band-64k":
+		sess.sideBand = true
+	case "report-status":
+		sess.reportStatus = true
+	case "atomic":
+		sess.atomic = true
+	case "delete-refs":
+		if !sess.policy.AllowDeletes {
+			return errUnsupportedCapability
+		}
+	case "object-format":
+		if value != "sha1" {
+			return errUnsupportedCapability
+		}
+	}
+	return nil
 }
+
+// errUnsupportedCapability marks a capability the server refuses to
+// negotiate; the refusal rides the malformed-command path (§12.2).
+var errUnsupportedCapability = errors.New("unsupported capability")
 
 // parsePushCommand reads one "<old> <new> <ref>" line.
 func parsePushCommand(line string) (pushCommand, bool) {
@@ -545,12 +580,3 @@ func wrapSideBand(band byte, payload []byte) []byte {
 	}
 	return out
 }
-
-// Unused today; the pack phases use them (slice 2).
-var (
-	_ = errors.New
-	_ = os.MkdirAll
-	_ = filepath.Join
-	_ = fmt.Errorf
-	_ = time.Now
-)

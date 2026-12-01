@@ -111,53 +111,23 @@ func (s *server) runPushPhases(ctx context.Context, work *pushWork) (string, err
 // push sends no pack. Bytes already buffered behind the command flush count
 // first, because send-pack pipelines the pack behind the commands.
 func (sess *pushSession) receivePackData(work *pushWork) error {
-	needPack := false
-	for _, cmd := range sess.commands {
-		if !cmd.isDelete() {
-			needPack = true
-			break
-		}
-	}
 	// Whatever the decoder buffered beyond the command flush is the pack's
 	// head; the decoder's pkt-line duty ends here.
-	var pack []byte
-	pack = append(pack, sess.decoder.Rest()...)
-	if !needPack {
+	pack := append([]byte(nil), sess.decoder.Rest()...)
+	if !needPackFor(sess.commands) {
 		if len(pack) != 0 {
 			return status.Errorf(codes.InvalidArgument, "delete-only pushes carry no pack")
 		}
 		return nil
 	}
-	quarantine := filepath.Join(work.txDir, "quarantine")
-	for _, dir := range []string{
-		filepath.Join(quarantine, "pack"),
-		filepath.Join(quarantine, "info"),
-	} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return status.Errorf(codes.Internal, "create quarantine: %v", err)
-		}
+	quarantine, err := makeQuarantine(work.txDir)
+	if err != nil {
+		return err
 	}
 	sess.quarantine = quarantine
-	packLimit := sess.policy.MaxPackBytes
-	for {
-		frame, err := recvPackFrame(work.stream.Context(), work.stream)
-		if err != nil {
-			return err
-		}
-		if frame == nil {
-			break // the client closed its side: the pack is complete
-		}
-		data := frame.GetData()
-		sess.totalBytes += int64(len(data))
-		sess.packBytes += int64(len(data))
-		if sess.packBytes > packLimit {
-			return status.Errorf(codes.ResourceExhausted, "pack of %d bytes exceeds the %d byte policy limit",
-				sess.packBytes, packLimit)
-		}
-		if sess.totalBytes > maxPushTotalBytes {
-			return status.Errorf(codes.ResourceExhausted, "push exceeds the %d byte session limit", maxPushTotalBytes)
-		}
-		pack = append(pack, data...)
+	pack, err = sess.readPackFrames(work.stream.Context(), work, pack)
+	if err != nil {
+		return err
 	}
 	if len(pack) == 0 {
 		return status.Errorf(codes.InvalidArgument, "no pack data arrived for a ref update")
@@ -166,6 +136,60 @@ func (sess *pushSession) receivePackData(work *pushWork) error {
 		return err
 	}
 	return sess.checkProposedUpdates(work)
+}
+
+// needPackFor reports whether any command carries objects: delete-only
+// pushes send no pack.
+func needPackFor(cmds []pushCommand) bool {
+	for _, cmd := range cmds {
+		if !cmd.isDelete() {
+			return true
+		}
+	}
+	return false
+}
+
+// makeQuarantine creates the push's quarantine object directory (§12.3
+// step 3): index-pack installs the pack there before it is trusted.
+func makeQuarantine(txDir string) (string, error) {
+	quarantine := filepath.Join(txDir, "quarantine")
+	for _, dir := range []string{
+		filepath.Join(quarantine, "pack"),
+		filepath.Join(quarantine, "info"),
+	} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", status.Errorf(codes.Internal, "create quarantine: %v", err)
+		}
+	}
+	return quarantine, nil
+}
+
+// readPackFrames appends the raw pack frames to head until the client closes
+// its send side, enforcing the policy pack bound and the session byte bound
+// (§12.1, §12.2).
+func (sess *pushSession) readPackFrames(ctx context.Context, work *pushWork, head []byte) ([]byte, error) {
+	packLimit := sess.policy.MaxPackBytes
+	pack := head
+	for {
+		frame, err := recvPackFrame(ctx, work.stream)
+		if err != nil {
+			return nil, err
+		}
+		if frame == nil {
+			return pack, nil // the client closed its side: the pack is complete
+		}
+		data := frame.GetData()
+		sess.totalBytes += int64(len(data))
+		sess.packBytes += int64(len(data))
+		if sess.packBytes > packLimit {
+			return nil, status.Errorf(codes.ResourceExhausted, "pack of %d bytes exceeds the %d byte policy limit",
+				sess.packBytes, packLimit)
+		}
+		if sess.totalBytes > maxPushTotalBytes {
+			return nil, status.Errorf(codes.ResourceExhausted, "push exceeds the %d byte session limit", maxPushTotalBytes)
+		}
+		pack = append(pack, data...)
+	}
 }
 
 // indexQuarantinePack installs the pack into the quarantine object directory
@@ -177,7 +201,7 @@ func (sess *pushSession) indexQuarantinePack(work *pushWork, pack []byte) error 
 	if err != nil {
 		return status.Errorf(codes.FailedPrecondition, "%v", err)
 	}
-	env := append(gitxEnv(),
+	env := append(gitengine.ExecEnv(),
 		"GIT_OBJECT_DIRECTORY="+sess.quarantine,
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES="+filepath.Join(sess.gitDir, "objects"),
 	)
@@ -205,31 +229,48 @@ func (sess *pushSession) checkProposedUpdates(work *pushWork) error {
 		if cmd.isDelete() {
 			continue
 		}
-		// Connectivity: rev-list walks the proposed commit through the
-		// quarantine plus live objects; a missing object fails here.
-		args := []string{"rev-list", "--objects", "--quiet", cmd.New, "--not"}
-		for _, oid := range current {
-			args = append(args, oid)
+		if err := sess.checkProposedUpdate(work, env, cmd, current); err != nil {
+			return err
 		}
-		if out, err := runGitEnv(work.runner, sess.gitDir, env, args...); err != nil {
-			return status.Errorf(codes.InvalidArgument, "ref %s does not resolve inside the pushed history: %s",
-				cmd.Ref, firstLine(out))
+	}
+	return nil
+}
+
+// checkProposedUpdate proves one proposed update against the quarantined
+// objects: the new value must resolve inside the pushed history, a non-create
+// update must stay fast-forward unless policy allows otherwise, and the old
+// OID must still be current (§12.3 step 3).
+func (sess *pushSession) checkProposedUpdate(work *pushWork, env []string, cmd pushCommand, current map[string]string) error {
+	if err := sess.resolvesInPush(work, env, cmd, current); err != nil {
+		return err
+	}
+	if !cmd.isCreate() && !sess.policy.AllowNonFastForward {
+		ancestor, err := isAncestorEnv(work.runner, sess.gitDir, env, cmd.Old, cmd.New)
+		if err != nil {
+			return status.Errorf(codes.InvalidArgument, "cannot check fast-forward for %s: %s", cmd.Ref, firstLine(err.Error()))
 		}
-		// Refuse a non-fast-forward update unless policy allows it (§12.1).
-		if !cmd.isCreate() && !sess.policy.AllowNonFastForward {
-			ancestor, err := isAncestorEnv(work.runner, sess.gitDir, env, cmd.Old, cmd.New)
-			if err != nil {
-				return status.Errorf(codes.InvalidArgument, "cannot check fast-forward for %s: %s", cmd.Ref, firstLine(err.Error()))
-			}
-			if !ancestor {
-				return status.Errorf(codes.PermissionDenied,
-					"updating %s would discard history (non-fast-forward), which policy denies", cmd.Ref)
-			}
+		if !ancestor {
+			return status.Errorf(codes.PermissionDenied,
+				"updating %s would discard history (non-fast-forward), which policy denies", cmd.Ref)
 		}
-		if current, exists := current[cmd.Ref]; exists && current != cmd.Old {
-			return status.Errorf(codes.InvalidArgument, "stale ref info for %s: advertised %s, sent %s; fetch first",
-				cmd.Ref, current, cmd.Old)
-		}
+	}
+	if now, exists := current[cmd.Ref]; exists && now != cmd.Old {
+		return status.Errorf(codes.InvalidArgument, "stale ref info for %s: advertised %s, sent %s; fetch first",
+			cmd.Ref, now, cmd.Old)
+	}
+	return nil
+}
+
+// resolvesInPush walks the proposed commit through the quarantine plus live
+// objects; a missing object fails here (§12.3 step 3).
+func (sess *pushSession) resolvesInPush(work *pushWork, env []string, cmd pushCommand, current map[string]string) error {
+	args := []string{"rev-list", "--objects", "--quiet", cmd.New, "--not"}
+	for _, oid := range current {
+		args = append(args, oid)
+	}
+	if out, err := runGitEnv(work.runner, sess.gitDir, env, args...); err != nil {
+		return status.Errorf(codes.InvalidArgument, "ref %s does not resolve inside the pushed history: %s",
+			cmd.Ref, firstLine(out))
 	}
 	return nil
 }
@@ -243,7 +284,7 @@ func (s *server) beginPushTransaction(work *pushWork) error {
 		return status.Errorf(codes.ResourceExhausted, "repository %s is locked by another push: %v", sess.repo.ID, err)
 	}
 	sess.lockRelease = lock
-	current, err := currentRefsEnv(work.runner, sess.gitDir, gitxEnv())
+	current, err := currentRefsEnv(work.runner, sess.gitDir, gitengine.ExecEnv())
 	if err != nil {
 		return status.Errorf(codes.Internal, "read refs: %v", err)
 	}
@@ -296,54 +337,77 @@ func (s *server) beginPushTransaction(work *pushWork) error {
 // ref transaction (§12.3 steps 5–6). Everything before the ref transaction
 // aborts cleanly; afterwards, failures finish the publication on recovery.
 func (s *server) commitPush(ctx context.Context, work *pushWork) (string, error) {
-	sess := work.sess
 	if err := s.preparePushCandidate(ctx, work); err != nil {
 		return "", err
 	}
 	if err := s.seedPushCandidate(ctx, work); err != nil {
 		return "", err
 	}
-	// Re-read every old OID under the update lock (§12.3 step 6).
-	current, err := currentRefsEnv(work.runner, sess.gitDir, gitxEnv())
+	if err := verifyExpectedRefs(work); err != nil {
+		return "", err
+	}
+	if err := s.savePushPhase(work, pushPhaseCommitting); err != nil {
+		return "", err
+	}
+	// Past this point the push never rolls back (§12.3): migrating the
+	// quarantined objects and the atomic ref transaction are the commit.
+	if err := executeCommit(work); err != nil {
+		return "", err
+	}
+	if err := s.finalizePush(work); err != nil {
+		return "", err
+	}
+	if err := s.savePushPhase(work, pushPhaseCommitted); err != nil {
+		return "", err
+	}
+	return work.record.Locator, nil
+}
+
+// verifyExpectedRefs re-reads every old OID under the update lock and aborts
+// when the repository moved underneath the push (§12.3 step 6).
+func verifyExpectedRefs(work *pushWork) error {
+	current, err := currentRefsEnv(work.runner, work.sess.gitDir, gitengine.ExecEnv())
 	if err != nil {
-		return "", status.Errorf(codes.Internal, "re-read refs: %v", err)
+		return status.Errorf(codes.Internal, "re-read refs: %v", err)
 	}
 	for ref, old := range work.record.Expected {
 		now, exists := current[ref]
 		if old == "" {
 			if exists {
-				return "", status.Errorf(codes.Aborted, "ref %s appeared during the push; retry", ref)
+				return status.Errorf(codes.Aborted, "ref %s appeared during the push; retry", ref)
 			}
 			continue
 		}
 		if !exists || now != old {
-			return "", status.Errorf(codes.Aborted, "ref %s moved during the push; retry", ref)
+			return status.Errorf(codes.Aborted, "ref %s moved during the push; retry", ref)
 		}
 	}
-	work.record.Phase = pushPhaseCommitting
+	return nil
+}
+
+// savePushPhase persists a phase transition on the transaction record.
+func (s *server) savePushPhase(work *pushWork, phase string) error {
+	work.record.Phase = phase
 	work.record.UpdatedAt = time.Now().Unix()
 	if err := s.savePushTransaction(work.record); err != nil {
-		return "", status.Errorf(codes.Internal, "persist commit phase: %v", err)
+		return status.Errorf(codes.Internal, "persist %s phase: %v", phase, err)
 	}
-	// Past this point the push never rolls back (§12.3): migrating the
-	// quarantined objects and the atomic ref transaction are the commit.
+	return nil
+}
+
+// executeCommit performs the commit point: quarantined objects migrate into
+// the live object database, then the refs move in one atomic transaction.
+func executeCommit(work *pushWork) error {
+	sess := work.sess
 	if sess.quarantine != "" {
 		if err := migrateQuarantine(sess.quarantine, filepath.Join(sess.gitDir, "objects")); err != nil {
-			return "", status.Errorf(codes.Internal, "migrate quarantined objects: %v", err)
+			return status.Errorf(codes.Internal, "migrate quarantined objects: %v", err)
 		}
 	}
 	if err := atomicRefUpdate(work.runner, sess.gitDir, work.record.Proposed, work.record.Expected); err != nil {
-		return "", status.Errorf(codes.Internal, "ref transaction failed: %v", err)
+		return status.Errorf(codes.Internal, "ref transaction failed: %v", err)
 	}
-	if err := s.finalizePush(work); err != nil {
-		return "", err
-	}
-	work.record.Phase = pushPhaseCommitted
-	work.record.UpdatedAt = time.Now().Unix()
-	if err := s.savePushTransaction(work.record); err != nil {
-		return "", status.Errorf(codes.Internal, "record committed push: %v", err)
-	}
-	return work.record.Locator, nil
+	return nil
 }
 
 // preparePushCandidate builds the frozen candidate: a bare mirror whose refs
@@ -352,37 +416,9 @@ func (s *server) commitPush(ctx context.Context, work *pushWork) (string, error)
 // step 5). Live refs and the pointer never change here.
 func (s *server) preparePushCandidate(ctx context.Context, work *pushWork) error {
 	sess := work.sess
-	candidateDir := filepath.Join(work.txDir, "candidate")
-	if err := os.MkdirAll(candidateDir, 0o700); err != nil {
-		return status.Errorf(codes.Internal, "create candidate mirror: %v", err)
-	}
-	if out, err := runGitEnv(work.runner, "", gitxEnv(), "init", "--bare", "-q", candidateDir); err != nil {
-		return status.Errorf(codes.Internal, "init candidate mirror: %s", firstLine(out))
-	}
-	alternates := strings.Join([]string{sess.quarantine, filepath.Join(sess.gitDir, "objects")}, "\n") + "\n"
-	altPath := filepath.Join(candidateDir, "objects", "info", "alternates")
-	if err := os.MkdirAll(filepath.Dir(altPath), 0o700); err != nil {
-		return status.Errorf(codes.Internal, "prepare candidate objects: %v", err)
-	}
-	if err := os.WriteFile(altPath, []byte(alternates), 0o600); err != nil {
-		return status.Errorf(codes.Internal, "write candidate alternates: %v", err)
-	}
-	headRef, err := chooseHeadRef(sess.stateDir, work.record.Proposed)
+	candidateDir, headRef, err := writeCandidateMirror(work)
 	if err != nil {
-		return status.Errorf(codes.InvalidArgument, "%v", err)
-	}
-	for ref, oid := range work.record.Proposed {
-		refPath := filepath.Join(candidateDir, ref)
-		if err := os.MkdirAll(filepath.Dir(refPath), 0o700); err != nil {
-			return status.Errorf(codes.Internal, "write candidate ref: %v", err)
-		}
-		if err := os.WriteFile(refPath, []byte(oid+"\n"), 0o600); err != nil {
-			return status.Errorf(codes.Internal, "write candidate ref %s: %v", ref, err)
-		}
-	}
-	headPath := filepath.Join(candidateDir, "HEAD")
-	if err := os.WriteFile(headPath, []byte("ref: "+headRef+"\n"), 0o600); err != nil {
-		return status.Errorf(codes.Internal, "write candidate HEAD: %v", err)
+		return err
 	}
 	repo, err := work.runner.Open(ctx, candidateDir)
 	if err != nil {
@@ -394,7 +430,7 @@ func (s *server) preparePushCandidate(ctx context.Context, work *pushWork) error
 	}
 	headOID := work.record.Proposed[headRef]
 	refSet := wireRefSet(headRef, work.record.Proposed)
-	candidate, err := publish.PrepareCandidate(ctx, publish.Options{Now: s.nowFunc()},
+	candidate, err := publish.PrepareCandidate(ctx, publish.Options{Now: time.Now},
 		work.key, refSet, sess.stateDir, prev, work.record.Sequence, work.runner, repo)
 	if err != nil {
 		return status.Errorf(codes.Internal, "build candidate: %v", err)
@@ -407,6 +443,56 @@ func (s *server) preparePushCandidate(ctx context.Context, work *pushWork) error
 	work.record.Snapshot = recordArtifacts([]artifact.Descriptor{candidate.SnapshotArtifact})[0]
 	if err := s.savePushTransaction(work.record); err != nil {
 		return status.Errorf(codes.Internal, "persist candidate: %v", err)
+	}
+	return nil
+}
+
+// writeCandidateMirror materializes the bare mirror the unmodified publisher
+// pipeline plans against: refs exactly at the proposed values, objects
+// resolving quarantine-first through the live database (§12.3 step 5). Live
+// refs and the pointer never change here.
+func writeCandidateMirror(work *pushWork) (string, string, error) {
+	sess := work.sess
+	candidateDir := filepath.Join(work.txDir, "candidate")
+	if err := os.MkdirAll(candidateDir, 0o700); err != nil {
+		return "", "", status.Errorf(codes.Internal, "create candidate mirror: %v", err)
+	}
+	if out, err := runGitEnv(work.runner, "", gitengine.ExecEnv(), "init", "--bare", "-q", candidateDir); err != nil {
+		return "", "", status.Errorf(codes.Internal, "init candidate mirror: %s", firstLine(out))
+	}
+	alternates := strings.Join([]string{sess.quarantine, filepath.Join(sess.gitDir, "objects")}, "\n") + "\n"
+	altPath := filepath.Join(candidateDir, "objects", "info", "alternates")
+	if err := os.MkdirAll(filepath.Dir(altPath), 0o700); err != nil {
+		return "", "", status.Errorf(codes.Internal, "prepare candidate objects: %v", err)
+	}
+	if err := os.WriteFile(altPath, []byte(alternates), 0o600); err != nil {
+		return "", "", status.Errorf(codes.Internal, "write candidate alternates: %v", err)
+	}
+	headRef, err := chooseHeadRef(sess.stateDir, work.record.Proposed)
+	if err != nil {
+		return "", "", status.Errorf(codes.InvalidArgument, "%v", err)
+	}
+	if err := writeCandidateRefs(candidateDir, work.record.Proposed, headRef); err != nil {
+		return "", "", err
+	}
+	return candidateDir, headRef, nil
+}
+
+// writeCandidateRefs lays the proposed refs down as loose refs and points
+// HEAD at the mirror's head reference.
+func writeCandidateRefs(candidateDir string, proposed map[string]string, headRef string) error {
+	for ref, oid := range proposed {
+		refPath := filepath.Join(candidateDir, ref)
+		if err := os.MkdirAll(filepath.Dir(refPath), 0o700); err != nil {
+			return status.Errorf(codes.Internal, "write candidate ref: %v", err)
+		}
+		if err := os.WriteFile(refPath, []byte(oid+"\n"), 0o600); err != nil {
+			return status.Errorf(codes.Internal, "write candidate ref %s: %v", ref, err)
+		}
+	}
+	headPath := filepath.Join(candidateDir, "HEAD")
+	if err := os.WriteFile(headPath, []byte("ref: "+headRef+"\n"), 0o600); err != nil {
+		return status.Errorf(codes.Internal, "write candidate HEAD: %v", err)
 	}
 	return nil
 }
@@ -460,7 +546,6 @@ func (s *server) finalizePush(work *pushWork) error {
 // candidate directories go, the daemon stops seeding candidate artifacts,
 // the transaction record goes, and nothing about the repository changed.
 func (s *server) abortPush(work *pushWork, cause error) {
-	sess := work.sess
 	if work.record != nil {
 		work.record.Phase = pushPhaseDegraded
 		work.record.LastError = cause.Error()
@@ -471,11 +556,7 @@ func (s *server) abortPush(work *pushWork, cause error) {
 	for _, mi := range work.seeded {
 		_ = s.engine.Unseed(mi)
 	}
-	if sess.quarantine != "" {
-		_ = os.RemoveAll(work.txDir)
-	} else {
-		_ = os.RemoveAll(work.txDir)
-	}
+	_ = os.RemoveAll(work.txDir)
 }
 
 // finishPush releases the session's resources after a committed push: the
@@ -593,7 +674,7 @@ func atomicRefUpdate(runner *gitengine.Engine, gitDir string, proposed, expected
 		}
 		b.WriteString(fmt.Sprintf("update %s %s %s\n", ref, newOID, old))
 	}
-	out, err := runGitEnvStdin(runner, gitDir, gitxEnv(), b.String(), "update-ref", "--stdin")
+	out, err := runGitEnvStdin(runner, gitDir, gitengine.ExecEnv(), b.String(), "update-ref", "--stdin")
 	if err != nil {
 		return fmt.Errorf("%s", firstLine(out))
 	}

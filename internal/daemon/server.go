@@ -276,9 +276,8 @@ type server struct {
 	// pushSems bounds concurrent receive-pack sessions per repository and
 	// globally (§12.2).
 	pushSems *pushSessions
-
-	nowMu sync.Mutex
-	now   func() time.Time
+	// pushPolicy is the resolved receive-pack write policy (§12.1).
+	pushPolicy pushPolicy
 }
 
 // serveOpts is the resolved Serve configuration; tests override pieces of it.
@@ -287,6 +286,7 @@ type serveOpts struct {
 	listen    string
 	public    bool
 	remote    *RemoteAccess
+	push      *pushPolicy
 }
 
 // ServeOption adjusts one daemon startup.
@@ -302,6 +302,14 @@ func WithRemote(cfg RemoteAccess) ServeOption {
 // default. Tests use it for isolation.
 func WithCacheRoot(dir string) ServeOption {
 	return func(o *serveOpts) { o.cacheRoot = dir }
+}
+
+// WithPushPolicy pins the receive-pack write policy (§12.1): namespaces are
+// always the published ones, and an operator may only loosen deletes and
+// non-fast-forward updates or tighten the pack bound. Tests use it to pin a
+// small pack bound.
+func WithPushPolicy(policy pushPolicy) ServeOption {
+	return func(o *serveOpts) { o.push = &policy }
 }
 
 // newServer builds the server with its transfer engine. The engine's socket
@@ -340,7 +348,23 @@ func newServer(root string, opts ...ServeOption) (*server, error) {
 		countersUp:   baseUp,
 		countersDown: baseDown,
 		pushSems:     newPushSessions(),
+		pushPolicy:   mergePushPolicy(o.push),
 	}, nil
+}
+
+// mergePushPolicy clamps the configured policy onto the defaults: bounds can
+// only shrink, and the deny flags carry through untouched.
+func mergePushPolicy(cfg *pushPolicy) pushPolicy {
+	policy := defaultPushPolicy()
+	if cfg == nil {
+		return policy
+	}
+	policy.AllowDeletes = cfg.AllowDeletes
+	policy.AllowNonFastForward = cfg.AllowNonFastForward
+	if cfg.MaxPackBytes > 0 && cfg.MaxPackBytes < policy.MaxPackBytes {
+		policy.MaxPackBytes = cfg.MaxPackBytes
+	}
+	return policy
 }
 
 // recoverState validates the on-disk state, loads the registry, checks every

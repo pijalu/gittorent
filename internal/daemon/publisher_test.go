@@ -140,7 +140,6 @@ func buildClientPack(t *testing.T, env []string, repoDir string, revs []string, 
 type pushClient struct {
 	t         *testing.T
 	stream    gotdv1.Publisher_ReceivePackClient
-	sideBand  bool
 	data      bytes.Buffer
 	status    *gotdv1.ReceiveStatus
 	sideErr   string // an ng reason line, when the push is refused per-ref
@@ -237,56 +236,52 @@ func (p *pushClient) drain() {
 func (p *pushClient) parseReport() {
 	p.t.Helper()
 	p.reported = make(map[string]string)
-	var flat []byte
-	for rest := p.data.Bytes(); len(rest) > 0; {
-		if len(rest) < 4 {
-			p.t.Fatalf("truncated side-band frame %q", rest)
-		}
-		n := 0
-		for i := 0; i < 4; i++ {
-			c := rest[i]
-			switch {
-			case c >= '0' && c <= '9':
-				n = n*16 + int(c-'0')
-			case c >= 'a' && c <= 'f':
-				n = n*16 + int(c-'a') + 10
-			default:
-				p.t.Fatalf("bad side-band hex %q in %q", c, rest)
-			}
-		}
-		if n == 0 {
-			rest = rest[4:]
-			continue
-		}
-		if n < 4 || n > len(rest) {
-			p.t.Fatalf("bad side-band length %d in %q", n, rest)
-		}
-		if rest[4] == 1 {
-			flat = append(flat, rest[5:n]...)
-		}
-		rest = rest[n:]
+	for _, line := range pktLines(p.t, unwrapBand1(p.t, p.data.Bytes())) {
+		p.parseReportLine(strings.TrimRight(line, "\n"))
 	}
-	for _, line := range pktLines(p.t, flat) {
-		if line == "" {
+}
+
+// unwrapBand1 strips pkt-line framing and keeps only side-band band-1
+// payloads. Section flushes are skipped, not terminal: the buffer holds the
+// whole session's data events, advertisement first, report last.
+func unwrapBand1(t *testing.T, framed []byte) []byte {
+	t.Helper()
+	dec := gitproto.NewDecoder(nil)
+	dec.Feed(framed)
+	var flat []byte
+	for {
+		payload, isFlush, ok := dec.Next()
+		if !ok {
+			return flat
+		}
+		if isFlush {
 			continue
 		}
-		line = strings.TrimRight(line, "\n")
-		switch {
-		case strings.HasPrefix(line, "unpack "):
-			p.unpackErr = strings.TrimPrefix(line, "unpack ")
-		case strings.HasPrefix(line, "ok "):
-			fields := strings.SplitN(line[3:], " ", 2)
-			p.reported[fields[0]] = "ok"
-		case strings.HasPrefix(line, "ng "):
-			fields := strings.SplitN(strings.TrimPrefix(line, "ng "), " ", 2)
-			reason := ""
-			if len(fields) == 2 {
-				reason = fields[1]
-			}
-			p.reported[fields[0]] = reason
-			if p.sideErr == "" {
-				p.sideErr = reason
-			}
+		if len(payload) > 0 && payload[0] == 1 {
+			flat = append(flat, payload[1:]...)
+		}
+	}
+}
+
+// parseReportLine folds one report-status line into the client's outcome.
+func (p *pushClient) parseReportLine(line string) {
+	switch {
+	case line == "":
+		// The report's separating empty line.
+	case strings.HasPrefix(line, "unpack "):
+		p.unpackErr = strings.TrimPrefix(line, "unpack ")
+	case strings.HasPrefix(line, "ok "):
+		fields := strings.SplitN(line[3:], " ", 2)
+		p.reported[fields[0]] = "ok"
+	case strings.HasPrefix(line, "ng "):
+		fields := strings.SplitN(strings.TrimPrefix(line, "ng "), " ", 2)
+		reason := ""
+		if len(fields) == 2 {
+			reason = fields[1]
+		}
+		p.reported[fields[0]] = reason
+		if p.sideErr == "" {
+			p.sideErr = reason
 		}
 	}
 }
@@ -312,9 +307,30 @@ func TestReceivePackFastForwardPush(t *testing.T) {
 	gittest.Commit(t, clientDir, "pushed.txt", "pushed content\n", "second commit")
 	newOID := gittest.Head(t, clientDir)
 	oldOID := strings.TrimSpace(gittest.Git(t, clientDir, "rev-parse", "main~1"))
+
+	p := pushFromClient(t, c, repoID, clientDir, oldOID, newOID)
+	requirePushAccepted(t, p, "refs/heads/main")
+	if got := gittest.Git(t, worktree, "rev-parse", "refs/heads/main"); got != newOID+"\n" {
+		t.Fatalf("source ref after push = %q, want %s", got, newOID)
+	}
+	record, err := state.LoadPublisher(state.PublisherDir(gitDir))
+	if err != nil {
+		t.Fatalf("load publisher state: %v", err)
+	}
+	if record.Sequence != 2 || record.Refs["refs/heads/main"] != newOID {
+		t.Fatalf("publisher state after push = seq %d refs %v, want seq 2 at %s", record.Sequence, record.Refs, newOID)
+	}
+	awaitTorrents(t, c, 4) // the two new artifacts joined the daemon's seed set
+
+	verifyFreshClone(t, root, gitDir, newOID)
+}
+
+// pushFromClient drives a complete push from a committed client clone: pack
+// the delta, send header, commands, and pack bytes, then parse the report.
+func pushFromClient(t *testing.T, c *Client, repoID, clientDir, oldOID, newOID string) *pushClient {
+	t.Helper()
 	packBytes := buildClientPack(t, os.Environ(), clientDir,
 		[]string{newOID, "--not", oldOID}, filepath.Join(t.TempDir(), "push.pack"))
-
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	stream, err := c.ReceivePack(ctx)
@@ -328,13 +344,16 @@ func TestReceivePackFastForwardPush(t *testing.T) {
 	p.pack(packBytes)
 	p.drain()
 	p.parseReport()
+	return p
+}
 
+// requirePushAccepted asserts a fully successful push: OK status with job id
+// and locator, and an ok report line for every pushed ref.
+func requirePushAccepted(t *testing.T, p *pushClient, refs ...string) {
+	t.Helper()
 	if p.status.GetCode() != gotdv1.ErrorCode_ERROR_CODE_OK {
 		t.Fatalf("push status = %s (%s); unpack=%q ng=%q",
 			p.status.GetCode(), p.status.GetMessage(), p.unpackErr, p.sideErr)
-	}
-	if got := p.reported["refs/heads/main"]; got != "ok" {
-		t.Fatalf("report-status for refs/heads/main = %q, want ok", got)
 	}
 	if p.status.GetJobId() == "" {
 		t.Fatal("push status carries no job id")
@@ -342,23 +361,21 @@ func TestReceivePackFastForwardPush(t *testing.T) {
 	if p.status.GetLocator() == "" {
 		t.Fatal("push status carries no locator")
 	}
-	if got := gittest.Git(t, worktree, "rev-parse", "refs/heads/main"); got != newOID+"\n" {
-		t.Fatalf("source ref after push = %q, want %s", got, newOID)
+	for _, ref := range refs {
+		if got := p.reported[ref]; got != "ok" {
+			t.Fatalf("report-status for %s = %q, want ok", ref, got)
+		}
 	}
-	record, err := state.LoadPublisher(state.PublisherDir(gitDir))
-	if err != nil {
-		t.Fatalf("load publisher state: %v", err)
-	}
-	if record.Sequence != 2 || record.Refs["refs/heads/main"] != newOID {
-		t.Fatalf("publisher state after push = seq %d refs %v, want seq 2 at %s", record.Sequence, record.Refs, newOID)
-	}
-	awaitTorrents(t, c, 4) // the two new artifacts joined the daemon's seed set
+}
 
-	// A fresh clone through the daemon must verify the pushed commit.
+// verifyFreshClone clones through the daemon's pointer and proves the pushed
+// head and content are served (§12.4).
+func verifyFreshClone(t *testing.T, root, gitDir, wantOID string) {
+	t.Helper()
 	cloneDir := filepath.Join(root, "clone")
 	gittest.Git(t, root, "clone", "-q", "got::"+filepath.Join(gitDir, "got", "pointer.json"), cloneDir)
-	if head := gittest.Head(t, cloneDir); head != newOID {
-		t.Fatalf("fresh clone head = %s, want %s", head, newOID)
+	if head := gittest.Head(t, cloneDir); head != wantOID {
+		t.Fatalf("fresh clone head = %s, want %s", head, wantOID)
 	}
 	if b, err := os.ReadFile(filepath.Join(cloneDir, "pushed.txt")); err != nil || string(b) != "pushed content\n" {
 		t.Fatalf("fresh clone pushed.txt = %q, %v", b, err)

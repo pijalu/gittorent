@@ -9,25 +9,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/pijalu/gittorent/internal/gitengine"
 	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/gitx"
 )
 
 // The receive-pack phases drive Git with a quarantine environment: object
 // reads resolve quarantine-first through the live database, and every
-// invocation stays scoped to one push (§12.3 step 3). gitx.Env filters the
+// invocation stays scoped to one push (§12.3 step 3). ExecEnv filters the
 // caller's repo-locating variables, so the values set here are authoritative.
 
-// gitxEnv is the plain (non-quarantined) Git environment.
-func gitxEnv() []string { return gitx.Env() }
-
-// quarantineEnv extends gitxEnv with the session's quarantine object
+// quarantineEnv extends ExecEnv with the session's quarantine object
 // directory and the live database as its alternate.
 func quarantineEnv(sess *pushSession) []string {
-	env := gitxEnv()
+	env := gitengine.ExecEnv()
 	if sess.quarantine == "" {
 		return env
 	}
@@ -141,21 +136,4 @@ func isAncestorEnv(runner *gitengine.Engine, gitDir string, env []string, ancest
 // wireRefSet converts a head plus refs into the pipeline's RefSet value.
 func wireRefSet(head string, refs map[string]string) *gitops.RefSet {
 	return &gitops.RefSet{Head: head, OID: refs[head], Refs: refs}
-}
-
-// nowFunc returns the daemon's publication timestamp hook (pinned by tests).
-func (s *server) nowFunc() func() time.Time {
-	s.nowMu.Lock()
-	defer s.nowMu.Unlock()
-	if s.now != nil {
-		return s.now
-	}
-	return time.Now
-}
-
-// setNowFunc pins the publication timestamp for tests.
-func (s *server) setNowFunc(now func() time.Time) {
-	s.nowMu.Lock()
-	s.now = now
-	s.nowMu.Unlock()
 }
