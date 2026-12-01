@@ -14,9 +14,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -56,7 +54,7 @@ func TestForegroundSignalDrainReleasesState(t *testing.T) {
 	}
 
 	// The signal a service manager sends: the drain is the graceful path.
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatalf("SIGTERM: %v", err)
 	}
 	done := make(chan error, 1)
@@ -134,27 +132,6 @@ func TestCrashRecoverySoakAfterSigkill(t *testing.T) {
 	stopDaemon(t, bin, root)
 }
 
-// killPID delivers SIGKILL to the daemon process.
-func killPID(t *testing.T, pid int) {
-	t.Helper()
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
-		t.Fatalf("SIGKILL %d: %v", pid, err)
-	}
-}
-
-// waitProcessGone polls until pid is no longer a live process.
-func waitProcessGone(t *testing.T, pid int) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("daemon pid %d did not die after SIGKILL", pid)
-}
-
 // assertCrashDebrisPresent proves the crash was real: the debris a crash
 // leaves behind is exactly what the next start must clean up.
 func assertCrashDebrisPresent(t *testing.T, root string) {
@@ -206,7 +183,9 @@ func TestServeStartupFailsCleanWhenStateUnwritable(t *testing.T) {
 
 // TestLowFileDescriptorStartupRecovers proves the daemon starts and serves
 // under a constrained fd budget (M25.1 low file-descriptor failure) and that
-// the budget is restored afterwards.
+// the budget is restored afterwards. The serve body lives in the unix file:
+// Windows has no rlimit, so the scenario has nothing to apply and skips
+// there via the platform guard below.
 func TestLowFileDescriptorStartupRecovers(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("RLIMIT_NOFILE is a unix resource")
@@ -214,31 +193,5 @@ func TestLowFileDescriptorStartupRecovers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("fd-budget serve needs a live serve")
 	}
-	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
-		t.Skipf("Getrlimit unsupported: %v", err)
-	}
-	original := limit.Cur
-	const budget = 64
-	limit.Cur = budget
-	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
-		t.Skipf("Setrlimit refused: %v", err)
-	}
-	t.Cleanup(func() {
-		limit.Cur = original
-		_ = syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit)
-	})
-
-	root := filepath.Join(t.TempDir(), "state")
-	serveForTestAt(t, root, WithCacheRoot(filepath.Join(t.TempDir(), "cache")))
-	c := dialForTest(t, root)
-	st, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status under %d-fd budget: %v", budget, err)
-	}
-	if !st.Running {
-		t.Fatalf("status under fd budget: %+v, want running", st)
-	}
-	_ = c.Close()
-	stopDaemonLocal(t, root)
+	serveUnderFileDescriptorBudget(t, 64)
 }
