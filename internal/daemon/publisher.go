@@ -250,6 +250,20 @@ func (s *server) closePushSession(sess *pushSession) {
 	s.pushSems.end(sess.repo.ID)
 }
 
+// replayCommittedPush attaches a retry to its committed record: the record
+// keyed by the session's idempotency key, for the same repository, replays
+// its recorded locator (§12.2).
+func (s *server) replayCommittedPush(sess *pushSession) (string, bool) {
+	if sess.id == "" {
+		return "", false
+	}
+	rec, err := loadPushTransaction(s.pushTxDir(sess.id))
+	if err != nil || rec.Phase != pushPhaseCommitted || rec.RepositoryID != sess.repo.ID {
+		return "", false
+	}
+	return rec.Locator, true
+}
+
 // runPushSession advertises, reads commands, and drives the pack phases.
 func (s *server) runPushSession(ctx context.Context, sess *pushSession, stream gotdv1.Publisher_ReceivePackServer) error {
 	runner, err := gitengine.Open(ctx)
@@ -269,6 +283,11 @@ func (s *server) runPushSession(ctx context.Context, sess *pushSession, stream g
 	}
 	if len(sess.commands) == 0 {
 		return s.sendPushStatus(stream, sess, codes.OK, "no ref updates requested", "", "")
+	}
+	if locator, ok := s.replayCommittedPush(sess); ok {
+		// A retry that reuses a committed session's idempotency key gets the
+		// recorded outcome and never re-applies the push (§12.2).
+		return s.sendPushStatus(stream, sess, codes.OK, "", sess.id, locator)
 	}
 	work := &pushWork{
 		sess:     sess,

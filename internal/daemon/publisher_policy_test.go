@@ -436,6 +436,53 @@ func TestReceivePackDisconnectMidPackAborts(t *testing.T) {
 	}
 }
 
+// TestReceivePackRetryWithCommittedKeyReplays proves the idempotency
+// contract: a retry that reuses a committed session's key gets the recorded
+// outcome — same locator, report ok — and never re-applies the push (§12.2).
+func TestReceivePackRetryWithCommittedKeyReplays(t *testing.T) {
+	root := t.TempDir()
+	gitDir, repoID := pushFixture(t, root, "repo")
+	worktree := filepath.Dir(gitDir)
+	serveForTestAt(t, root)
+	c := dialForTest(t, root)
+	addSource(t, c, gitDir)
+	awaitTorrents(t, c, 2)
+
+	clientDir := filepath.Join(root, "client")
+	gittest.Clone(t, worktree, clientDir)
+	gittest.Commit(t, clientDir, "pushed.txt", "pushed\n", "second commit")
+	newOID := gittest.Head(t, clientDir)
+	oldOID := strings.TrimSpace(gittest.Git(t, clientDir, "rev-parse", "main~1"))
+
+	p := pushFromClient(t, c, repoID, clientDir, oldOID, newOID)
+	requirePushAccepted(t, p, "refs/heads/main")
+	firstLocator := p.status.GetLocator()
+
+	// The retry: identical session key, identical commands. It must replay
+	// the recorded outcome instead of executing again.
+	stream, err := c.ReceivePack(context.Background())
+	if err != nil {
+		t.Fatalf("ReceivePack retry: %v", err)
+	}
+	q := newPushClient(t, stream)
+	q.header(repoID) // the same "push-<repoID>" idempotency key
+	q.commands([]string{oldOID + " " + newOID + " refs/heads/main"},
+		"report-status side-band-64k atomic")
+	q.drain()
+	q.parseReport()
+	requirePushAccepted(t, q, "refs/heads/main")
+	if q.status.GetLocator() != firstLocator {
+		t.Fatalf("retry locator = %q, want the recorded %q", q.status.GetLocator(), firstLocator)
+	}
+	record, err := state.LoadPublisher(state.PublisherDir(gitDir))
+	if err != nil {
+		t.Fatalf("load publisher state: %v", err)
+	}
+	if record.Sequence != 2 {
+		t.Fatalf("publisher sequence = %d after a replayed push, want 2 (no re-apply)", record.Sequence)
+	}
+}
+
 // TestReceivePackUpdatesPublisherStateOnMultiRefAtomicPush proves a two-ref
 // atomic push commits both refs together, publishes one sequence covering
 // both, and leaves the source exactly at the proposed values (§12.4
