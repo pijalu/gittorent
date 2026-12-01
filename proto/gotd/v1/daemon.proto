@@ -297,6 +297,55 @@ message WatchJobRequest {
   int64 after_sequence = 3;
 }
 
+// Publisher is the authenticated receive-pack service (plan/daemon.md §12).
+// It is enabled only for a daemon that holds a writable publisher repository's
+// signing key, authenticated like every other remote call, and bounded by
+// frame, pack, and session limits.
+service Publisher {
+  // ReceivePack runs one authenticated push session. The client streams the
+  // Git receive-pack protocol bytes after its header; the server streams the
+  // advertisement and report-status bytes back. Payload bytes are never
+  // transcoded into JSON.
+  rpc ReceivePack(stream ReceiveFrame) returns (stream ReceiveEvent);
+}
+
+// ReceiveHeader opens one ReceivePack session. repository_id names a
+// publisher-kind registry record whose source this daemon can write.
+message ReceiveHeader {
+  RequestHeader header = 1;
+  string repository_id = 2;
+}
+
+// ReceiveFrame carries one bounded chunk of the push exchange. The first
+// frame must be a header; every later frame carries raw Git protocol bytes
+// (pkt-line commands, then pack data) exactly as send-pack wrote them.
+message ReceiveFrame {
+  oneof payload {
+    ReceiveHeader header = 1;
+    bytes data = 2;
+  }
+}
+
+// ReceiveStatus is the terminal event of one ReceivePack session. job_id is
+// the stable transaction identifier a retry reuses to attach to an accepted
+// push; locator is the resulting magnet locator after a committed push.
+message ReceiveStatus {
+  ErrorCode code = 1;
+  string message = 2;
+  string job_id = 3;
+  string locator = 4;
+}
+
+// ReceiveEvent carries one bounded chunk of the server's half of the push:
+// the ref advertisement before commands, side-band/report-status bytes after
+// the pack, or the terminal status.
+message ReceiveEvent {
+  oneof payload {
+    bytes data = 1;
+    ReceiveStatus status = 2;
+  }
+}
+
 // Daemon is the got daemon control service. Deadlines, bounded message
 // sizes, bounded concurrent streams, cancellation, and authentication are
 // mandatory at both ends.

@@ -43,27 +43,32 @@ type Layout struct {
 	PID      string // daemon.pid: diagnostic, never the sole liveness proof
 	Log      string // daemon.jsonl: bounded structured operational log
 	// StartupLog captures stdout/stderr of a detached start until readiness.
-	StartupLog  string
-	Counters    string // counters.json: cumulative verified byte counters across restarts
-	RemoteCache string // remote/cache: server-local persistent download cache
-	RemoteTLS   string // remote/tls: server key/certificate when file-backed
-	StarterLock string // starter.lock: single-starter mutex
+	StartupLog string
+	Counters   string // counters.json: cumulative verified byte counters across restarts
+	// Transactions holds one JSON record per in-flight or recently finished
+	// receive-pack push (§12.3): phase, expected/proposed refs, and the
+	// candidate's signed snapshot identity. Recovery reconciles from these.
+	Transactions string
+	RemoteCache  string // remote/cache: server-local persistent download cache
+	RemoteTLS    string // remote/tls: server key/certificate when file-backed
+	StarterLock  string // starter.lock: single-starter mutex
 }
 
 // NewLayout derives the state layout from one root.
 func NewLayout(root string) Layout {
 	return Layout{
-		Root:        root,
-		Config:      filepath.Join(root, "daemon.json"),
-		Registry:    filepath.Join(root, "registry.json"),
-		Socket:      socketPath(root),
-		PID:         filepath.Join(root, "daemon.pid"),
-		Log:         filepath.Join(root, "daemon.jsonl"),
-		StartupLog:  filepath.Join(root, "daemon-startup.log"),
-		Counters:    filepath.Join(root, "counters.json"),
-		RemoteCache: filepath.Join(root, "remote", "cache"),
-		RemoteTLS:   filepath.Join(root, "remote", "tls"),
-		StarterLock: filepath.Join(root, "starter.lock"),
+		Root:         root,
+		Config:       filepath.Join(root, "daemon.json"),
+		Registry:     filepath.Join(root, "registry.json"),
+		Socket:       socketPath(root),
+		PID:          filepath.Join(root, "daemon.pid"),
+		Log:          filepath.Join(root, "daemon.jsonl"),
+		StartupLog:   filepath.Join(root, "daemon-startup.log"),
+		Counters:     filepath.Join(root, "counters.json"),
+		Transactions: filepath.Join(root, "transactions"),
+		RemoteCache:  filepath.Join(root, "remote", "cache"),
+		RemoteTLS:    filepath.Join(root, "remote", "tls"),
+		StarterLock:  filepath.Join(root, "starter.lock"),
 	}
 }
 

@@ -131,6 +131,10 @@ func serveUntilStopped(ctx context.Context, root string, srv *server, listener n
 		grpc.MaxConcurrentStreams(maxConcurrentStreams),
 	)
 	gotdv1.RegisterDaemonServer(grpcServer, srv)
+	// Local receive-pack: the local plane serves the host's own publisher
+	// repositories; the trust boundary is the local IPC endpoint, exactly
+	// like every other control RPC (§12.1).
+	gotdv1.RegisterPublisherServer(grpcServer, srv)
 	srv.stopCh = make(chan int, 1)
 
 	serveErr := make(chan error, 1)
@@ -236,6 +240,7 @@ func drain(gs *grpc.Server, graceSeconds int) {
 // server implements gotdv1.DaemonServer for one foreground daemon.
 type server struct {
 	gotdv1.UnimplementedDaemonServer
+	gotdv1.UnimplementedPublisherServer
 
 	root     string
 	start    time.Time
@@ -268,6 +273,9 @@ type server struct {
 	remoteListen string
 	remoteGS     *grpc.Server
 	remoteLn     net.Listener
+	// pushSems bounds concurrent receive-pack sessions per repository and
+	// globally (§12.2).
+	pushSems *pushSessions
 }
 
 // serveOpts is the resolved Serve configuration; tests override pieces of it.
@@ -328,6 +336,7 @@ func newServer(root string, opts ...ServeOption) (*server, error) {
 		countersPath: countersPath,
 		countersUp:   baseUp,
 		countersDown: baseDown,
+		pushSems:     newPushSessions(),
 	}, nil
 }
 

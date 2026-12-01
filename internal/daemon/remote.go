@@ -352,6 +352,10 @@ func openRemoteListener(cfg RemoteAccess, srv *server) (*grpc.Server, net.Listen
 		grpc.ChainStreamInterceptor(RemoteAuthStreamInterceptor(verifier)),
 	)
 	gotdv1.RegisterDaemonServer(gs, srv)
+	// The publisher endpoint rides the same TLS + Basic-auth security
+	// properties as the control plane (§12.1): only the interceptor chain is
+	// shared, the service decides writability per repository.
+	gotdv1.RegisterPublisherServer(gs, srv)
 	return gs, ln, raw.Addr().String(), func() { _ = ln.Close() }, nil
 }
 

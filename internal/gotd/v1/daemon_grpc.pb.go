@@ -33,6 +33,120 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	Publisher_ReceivePack_FullMethodName = "/gotd.v1.Publisher/ReceivePack"
+)
+
+// PublisherClient is the client API for Publisher service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Publisher is the authenticated receive-pack service (plan/daemon.md §12).
+// It is enabled only for a daemon that holds a writable publisher repository's
+// signing key, authenticated like every other remote call, and bounded by
+// frame, pack, and session limits.
+type PublisherClient interface {
+	// ReceivePack runs one authenticated push session. The client streams the
+	// Git receive-pack protocol bytes after its header; the server streams the
+	// advertisement and report-status bytes back. Payload bytes are never
+	// transcoded into JSON.
+	ReceivePack(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ReceiveFrame, ReceiveEvent], error)
+}
+
+type publisherClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPublisherClient(cc grpc.ClientConnInterface) PublisherClient {
+	return &publisherClient{cc}
+}
+
+func (c *publisherClient) ReceivePack(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ReceiveFrame, ReceiveEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Publisher_ServiceDesc.Streams[0], Publisher_ReceivePack_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ReceiveFrame, ReceiveEvent]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Publisher_ReceivePackClient = grpc.BidiStreamingClient[ReceiveFrame, ReceiveEvent]
+
+// PublisherServer is the server API for Publisher service.
+// All implementations must embed UnimplementedPublisherServer
+// for forward compatibility.
+//
+// Publisher is the authenticated receive-pack service (plan/daemon.md §12).
+// It is enabled only for a daemon that holds a writable publisher repository's
+// signing key, authenticated like every other remote call, and bounded by
+// frame, pack, and session limits.
+type PublisherServer interface {
+	// ReceivePack runs one authenticated push session. The client streams the
+	// Git receive-pack protocol bytes after its header; the server streams the
+	// advertisement and report-status bytes back. Payload bytes are never
+	// transcoded into JSON.
+	ReceivePack(grpc.BidiStreamingServer[ReceiveFrame, ReceiveEvent]) error
+	mustEmbedUnimplementedPublisherServer()
+}
+
+// UnimplementedPublisherServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPublisherServer struct{}
+
+func (UnimplementedPublisherServer) ReceivePack(grpc.BidiStreamingServer[ReceiveFrame, ReceiveEvent]) error {
+	return status.Error(codes.Unimplemented, "method ReceivePack not implemented")
+}
+func (UnimplementedPublisherServer) mustEmbedUnimplementedPublisherServer() {}
+func (UnimplementedPublisherServer) testEmbeddedByValue()                   {}
+
+// UnsafePublisherServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PublisherServer will
+// result in compilation errors.
+type UnsafePublisherServer interface {
+	mustEmbedUnimplementedPublisherServer()
+}
+
+func RegisterPublisherServer(s grpc.ServiceRegistrar, srv PublisherServer) {
+	// If the following call panics, it indicates UnimplementedPublisherServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&Publisher_ServiceDesc, srv)
+}
+
+func _Publisher_ReceivePack_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(PublisherServer).ReceivePack(&grpc.GenericServerStream[ReceiveFrame, ReceiveEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Publisher_ReceivePackServer = grpc.BidiStreamingServer[ReceiveFrame, ReceiveEvent]
+
+// Publisher_ServiceDesc is the grpc.ServiceDesc for Publisher service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Publisher_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "gotd.v1.Publisher",
+	HandlerType: (*PublisherServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ReceivePack",
+			Handler:       _Publisher_ReceivePack_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
+	Metadata: "gotd/v1/daemon.proto",
+}
+
+const (
 	Daemon_Health_FullMethodName           = "/gotd.v1.Daemon/Health"
 	Daemon_Status_FullMethodName           = "/gotd.v1.Daemon/Status"
 	Daemon_Statistics_FullMethodName       = "/gotd.v1.Daemon/Statistics"

@@ -240,6 +240,14 @@ func (c *Client) PruneCache(ctx context.Context, keep int, dryRun bool) (*gotdv1
 	return c.raw.Prune(ctx, &gotdv1.PruneRequest{Header: header(idempotencyKey()), Keep: int32(keep), DryRun: dryRun})
 }
 
+// ReceivePack opens one push session (§12): the caller streams receive-pack
+// protocol frames after its header, and the daemon streams the advertisement
+// and status bytes back. The header frame's idempotency key is the retry
+// identity that attaches to an already accepted push.
+func (c *Client) ReceivePack(ctx context.Context) (gotdv1.Publisher_ReceivePackClient, error) {
+	return gotdv1.NewPublisherClient(c.conn).ReceivePack(ctx)
+}
+
 // idempotencyKey builds a key for one mutation attempt.
 func idempotencyKey() string {
 	var b [8]byte
