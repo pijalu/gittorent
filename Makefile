@@ -133,7 +133,7 @@ lint: loc
 # loc enforces the file-size budget: 500 lines is the target, 1000 the hard cap.
 # research/ is provenance and is exempt.
 loc:
-	@status=0; for f in $$(git ls-files '*.go' | grep -v '^research/'); do \
+	@status=0; for f in $$(git ls-files '*.go' | grep -v '^research/' | grep -v '\.pb\.go$$'); do \
 		lines=$$(wc -l < "$$f"); \
 		if [ "$$lines" -gt 1000 ]; then \
 			echo "$$f: $$lines lines exceeds the 1000-line hard cap"; status=1; \

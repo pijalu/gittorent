@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Pierre Poissinger
-// SPDX-License-Identifier: GPL-3.0-or later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // This file owns source recovery (plan/daemon.md §3, steps 3–6): turning one
 // registered source into the verified metainfos the transfer engine can seed.
