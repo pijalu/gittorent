@@ -211,6 +211,12 @@ func (e *Engine) ReleaseRoot(root string) ([][]byte, error) {
 	if e.announce != nil && len(released) > 0 {
 		e.announce.Hold(e.seededHashes(), e.port)
 	}
+	// With every binding to this root gone, its file storage closes too: the
+	// prune is about to delete or rewrite the directory's files, which Windows
+	// cannot do while they are open.
+	if err := e.storage.ReleaseRoot(cleaned); err != nil {
+		return released, err
+	}
 	return released, nil
 }
 

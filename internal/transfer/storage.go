@@ -99,6 +99,29 @@ func (s *rootStorage) Unbind(hash metainfo.Hash) {
 	delete(s.byHash, hash)
 }
 
+// ReleaseRoot closes and forgets the root's file storage once nothing is bound
+// to it: a coordinated prune is about to delete or rewrite the directory's
+// files (Windows refuses to remove open files), and a re-seed must verify
+// against the new bytes rather than stale piece completion.
+func (s *rootStorage) ReleaseRoot(root string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, bound := range s.byHash {
+		if bound == root {
+			return nil
+		}
+	}
+	impl, ok := s.byRoot[root]
+	if !ok {
+		return nil
+	}
+	delete(s.byRoot, root)
+	if err := impl.Close(); err != nil {
+		return fmt.Errorf("close storage for %s: %w", root, err)
+	}
+	return nil
+}
+
 // OpenTorrent implements the library's storage.ClientImpl for the whole
 // engine: it routes to the storage of the root bound to this info-hash.
 func (s *rootStorage) OpenTorrent(ctx context.Context, info *metainfo.Info, infoHash metainfo.Hash) (storage.TorrentImpl, error) {

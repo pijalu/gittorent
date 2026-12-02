@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +32,13 @@ var engineTools = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	for _, cmd := range []string{"got", "git-remote-got"} {
-		build := exec.Command("go", "build", "-o", filepath.Join(dir, cmd), "./cmd/"+cmd)
+		// Windows executables need their .exe suffix at build time and at
+		// exec time; unix names stay unsuffixed.
+		name := cmd
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		build := exec.Command("go", "build", "-o", filepath.Join(dir, name), "./cmd/"+cmd)
 		build.Dir = "../.."
 		if out, err := build.CombinedOutput(); err != nil {
 			_ = os.RemoveAll(dir)
@@ -141,7 +148,13 @@ func consumerClonesPointer(t *testing.T, tools, root, pointer string, addrs []st
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
 	)
-	clone := exec.Command(filepath.Join(tools, "got"), "clone", "--pointer", pointer, cloneDir)
+	// On Windows the built binary carries a .exe suffix; the tools dir is
+	// prepended to PATH either way so git can find git-remote-got there.
+	gotBin := filepath.Join(tools, "got")
+	if runtime.GOOS == "windows" {
+		gotBin += ".exe"
+	}
+	clone := exec.Command(gotBin, "clone", "--pointer", pointer, cloneDir)
 	clone.Dir = root
 	clone.Env = env
 	if out, err := clone.CombinedOutput(); err != nil {

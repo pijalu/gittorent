@@ -128,9 +128,20 @@ func TestServeStopDrains(t *testing.T) {
 	if _, err := ReadPID(root); !errors.Is(err, ErrNoState) {
 		t.Fatalf("PID file after stop: %v, want ErrNoState", err)
 	}
-	// The endpoint must be gone: a fresh daemon can bind immediately.
-	if _, err := DialLocal(context.Background(), root); err == nil {
-		t.Fatal("dial after stop succeeded; want refused")
+	// The endpoint must be gone: a fresh daemon can bind immediately. Windows
+	// named pipes can survive one dial after the listener closes, so poll
+	// briefly and require the refusal to stick.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c2, err := DialLocal(context.Background(), root)
+		if err != nil {
+			break
+		}
+		_ = c2.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("dial after stop kept succeeding; want refused")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

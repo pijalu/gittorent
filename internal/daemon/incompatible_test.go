@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +20,7 @@ import (
 // protocol this build does not speak: exactly what a daemon left running by
 // an older or newer got binary looks like (plan/daemon.md §10).
 type incompatibleDaemon struct {
-	listener net.Listener
-	server   *grpc.Server
+	server *grpc.Server
 }
 
 // startIncompatibleDaemon binds the state root's real control socket and
@@ -33,15 +31,18 @@ func startIncompatibleDaemon(t *testing.T, stateDir string) *incompatibleDaemon 
 	if err := os.MkdirAll(filepath.Dir(l.Socket), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	li, err := net.Listen("unix", l.Socket)
+	// listenLocal is the same IPC path the real daemon uses (named pipes on
+	// Windows), so the alien endpoint looks native to the connecting side.
+	li, cleanup, err := listenLocal(stateDir)
 	if err != nil {
 		t.Fatalf("bind control socket: %v", err)
 	}
+	t.Cleanup(cleanup)
 	srv := grpc.NewServer()
 	gotdv1.RegisterDaemonServer(srv, &alienServer{})
 	go func() { _ = srv.Serve(li) }()
 	t.Cleanup(srv.Stop)
-	return &incompatibleDaemon{listener: li, server: srv}
+	return &incompatibleDaemon{server: srv}
 }
 
 // alienServer speaks one protocol past what this build negotiates, and
@@ -65,7 +66,7 @@ func (a *alienServer) Health(ctx context.Context, req *gotdv1.HealthRequest) (*g
 // upgrade/restart instruction, never a silent switch.
 func TestEnsureLocalRejectsIncompatibleProtocol(t *testing.T) {
 	root := t.TempDir()
-	alien := startIncompatibleDaemon(t, root)
+	startIncompatibleDaemon(t, root)
 
 	_, err := EnsureLocal(root, 5*time.Second)
 	if err == nil {
@@ -78,7 +79,9 @@ func TestEnsureLocalRejectsIncompatibleProtocol(t *testing.T) {
 		t.Fatalf("error %v, want the restart instruction", err)
 	}
 	// The alien daemon still owns the socket: nothing stole or restarted it.
-	if _, err := os.Stat(alien.listener.Addr().String()); err != nil {
+	// dialTarget probes the same IPC path real clients use (unix socket or
+	// Windows named pipe); on unix it also verifies the socket file exists.
+	if _, _, err := dialTarget(root); err != nil {
 		t.Fatalf("alien socket disturbed: %v", err)
 	}
 }

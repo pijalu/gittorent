@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -30,7 +31,9 @@ func TestCountersRoundTripKeepsFilePrivate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat counters file: %v", err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	// Windows has no POSIX modes (os.Stat reports 0666/0444 only, as with
+	// identity key files), so privacy there is an NTFS ACL property.
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("counters file mode = %v, want 0600", fi.Mode().Perm())
 	}
 }

@@ -77,6 +77,32 @@ func TestReplayCacheBounded(t *testing.T) {
 	}
 }
 
+// TestReplayCacheEvictsLeastRecentlyTouched pins the clock so every entry
+// carries the same timestamp: eviction must then follow true LRU order by
+// insertion/touch sequence, not map iteration luck.
+func TestReplayCacheEvictsLeastRecentlyTouched(t *testing.T) {
+	c := newReplayCache(3)
+	c.now = func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) }
+	c.put("u", "m", "k1", 1, nil)
+	c.put("u", "m", "k2", 2, nil)
+	c.put("u", "m", "k3", 3, nil)
+	if _, _, hit := c.get("u", "m", "k1"); !hit {
+		t.Fatal("fresh entry missed")
+	}
+	c.put("u", "m", "k4", 4, nil)
+	if len(c.entries) != 3 {
+		t.Fatalf("cache grew to %d entries, want bounded 3", len(c.entries))
+	}
+	if _, _, hit := c.get("u", "m", "k2"); hit {
+		t.Fatal("least recently touched entry survived eviction")
+	}
+	for _, k := range []string{"k1", "k3", "k4"} {
+		if _, _, hit := c.get("u", "m", k); !hit {
+			t.Fatalf("entry %s evicted early", k)
+		}
+	}
+}
+
 func TestReplayCacheExpiry(t *testing.T) {
 	now := time.Now()
 	c := newReplayCache(8)

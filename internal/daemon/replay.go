@@ -59,6 +59,10 @@ type replayEntry struct {
 	resp any
 	err  error
 	last time.Time
+	// seq is a monotonic touch sequence: the cache evicts the entry touched
+	// longest ago, which a wall-clock timestamp alone cannot order when the
+	// clock ties (fast machines reuse the same instant across operations).
+	seq uint64
 }
 
 // replayCache remembers one response per (identity, method, idempotency key)
@@ -70,6 +74,7 @@ type replayCache struct {
 	cap     int
 	entries map[replayKey]*replayEntry
 	now     func() time.Time
+	seq     uint64
 }
 
 func newReplayCache(capacity int) *replayCache {
@@ -93,6 +98,8 @@ func (c *replayCache) get(user, method, key string) (any, error, bool) {
 		delete(c.entries, k)
 		return nil, nil, false
 	}
+	c.seq++
+	e.seq = c.seq
 	e.last = now
 	return e.resp, e.err, true
 }
@@ -107,7 +114,8 @@ func (c *replayCache) put(user, method, key string, resp any, err error) {
 	for len(c.entries) >= c.cap {
 		c.evictOldestLocked()
 	}
-	c.entries[replayKey{user, method, key}] = &replayEntry{resp: resp, err: err, last: now}
+	c.seq++
+	c.entries[replayKey{user, method, key}] = &replayEntry{resp: resp, err: err, last: now, seq: c.seq}
 }
 
 func (c *replayCache) sweepExpiredLocked(now time.Time) {
@@ -120,11 +128,11 @@ func (c *replayCache) sweepExpiredLocked(now time.Time) {
 
 func (c *replayCache) evictOldestLocked() {
 	var oldestKey replayKey
-	var oldest time.Time
+	var oldestSeq uint64
 	first := true
 	for k, e := range c.entries {
-		if first || e.last.Before(oldest) {
-			oldestKey, oldest, first = k, e.last, false
+		if first || e.seq < oldestSeq {
+			oldestKey, oldestSeq, first = k, e.seq, false
 		}
 	}
 	if !first {

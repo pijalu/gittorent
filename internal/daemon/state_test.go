@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -143,12 +144,13 @@ func TestPrepareStateCreatesLayout(t *testing.T) {
 			t.Fatalf("directory %s not created (%v)", dir, err)
 		}
 	}
-	// User-only state: the daemon socket and registry live here.
+	// User-only state: the daemon socket and registry live here. Windows has
+	// no POSIX modes (see internal/identity), so the check is unix-only.
 	fi, err := os.Stat(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+	if perm := fi.Mode().Perm(); runtime.GOOS != "windows" && perm&0o077 != 0 {
 		t.Fatalf("state root perm = %o, want no group/other access", perm)
 	}
 }

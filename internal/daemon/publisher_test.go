@@ -34,12 +34,16 @@ func pushFixture(t *testing.T, root, name string) (string, string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if _, err := publish.Publish(ctx, publish.Options{
+	result, err := publish.Publish(ctx, publish.Options{
 		RepoPath: worktree,
 		Now:      func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
+	// The seeder keeps the chunk pack files open; release it so temporary
+	// directories can be removed (Windows refuses to unlink open files).
+	t.Cleanup(result.Seeder.Close)
 	return gitDir, repoID
 }
 
