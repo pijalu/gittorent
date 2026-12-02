@@ -17,9 +17,9 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/gitproto"
 	"github.com/pijalu/gittorent/internal/gittest"
+	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/state"
 )
 
@@ -235,6 +235,69 @@ func TestReceivePackRejectsHiddenRef(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(gitDir, "refs", "secret")); !os.IsNotExist(err) {
 		t.Fatalf("hidden ref directory exists after refusal: %v", err)
+	}
+}
+
+// TestReceivePackRejectsMissingObjects proves the connectivity refusal: a
+// pack that quietly assumes objects the daemon does not have (here the
+// client's intermediate commit) fails before any ref moves, even though the
+// pack itself is intact (§12.4 missing objects).
+func TestReceivePackRejectsMissingObjects(t *testing.T) {
+	srv, gitDir, repoID := preparePushServer(t)
+	worktree := filepath.Dir(gitDir)
+	oldOID := strings.TrimSpace(gittest.Git(t, worktree, "rev-parse", "main"))
+
+	clientDir := filepath.Join(t.TempDir(), "client")
+	gittest.Clone(t, worktree, clientDir)
+	gittest.Commit(t, clientDir, "c1.txt", "c1\n", "first client commit")
+	midOID := gittest.Head(t, clientDir)
+	gittest.Commit(t, clientDir, "c2.txt", "c2\n", "second client commit")
+	newOID := gittest.Head(t, clientDir)
+	// The pack excludes the client's first commit: the daemon has neither it
+	// nor its objects, so the proposed history cannot resolve there.
+	packBytes := buildClientPack(t, os.Environ(), clientDir,
+		[]string{newOID, "--not", midOID}, filepath.Join(t.TempDir(), "push.pack"))
+
+	stream := newFakeStream(context.Background(), []*gotdv1.ReceiveFrame{
+		headerFrame(repoID, "missing"),
+		dataFrame(commandSection([]string{oldOID + " " + newOID + " refs/heads/main"},
+			"report-status side-band-64k atomic")),
+		dataFrame(packBytes),
+	})
+	stream.eof = true
+	if err := srv.ReceivePack(stream); err != nil {
+		t.Fatalf("missing-object session: %v", err)
+	}
+	if code := statusOf(t, stream).GetCode(); code == gotdv1.ErrorCode_ERROR_CODE_OK {
+		t.Fatal("push with missing objects was accepted")
+	}
+	if got := refOID(t, worktree, "refs/heads/main"); got != oldOID {
+		t.Fatalf("ref moved to %s although the pack missed objects", got)
+	}
+}
+
+// TestReceivePackRejectsHostileRefName proves the ref-syntax refusal: path
+// components and traversal shapes never reach the ref transaction (§12.4
+// malicious ref names).
+func TestReceivePackRejectsHostileRefName(t *testing.T) {
+	srv, gitDir, repoID := preparePushServer(t)
+	oldOID := strings.TrimSpace(gittest.Git(t, filepath.Dir(gitDir), "rev-parse", "main"))
+
+	stream := newFakeStream(context.Background(), []*gotdv1.ReceiveFrame{
+		headerFrame(repoID, "hostile"),
+		dataFrame(commandSection([]string{oldOID + " " + oldOID + " refs/heads/../evil"},
+			"report-status side-band-64k atomic")),
+	})
+	stream.eof = true
+	err := srv.ReceivePack(stream)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("hostile ref push error = %v, want PermissionDenied", err)
+	}
+	if !strings.Contains(status.Convert(err).Message(), "outside the published namespaces") {
+		t.Fatalf("hostile ref error %v does not name the namespace rule", err)
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, "evil")); !os.IsNotExist(err) {
+		t.Fatalf("escaped ref file exists after refusal: %v", err)
 	}
 }
 

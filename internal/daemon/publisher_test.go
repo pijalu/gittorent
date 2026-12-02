@@ -121,8 +121,16 @@ func advertisedRefs(t *testing.T, data []byte) (map[string]string, string) {
 // pack-objects with --revs reading the revision arguments from stdin, the
 // way send-pack builds a push pack.
 func buildClientPack(t *testing.T, env []string, repoDir string, revs []string, outPath string) []byte {
+	return buildClientPackArgs(t, env, repoDir, revs, nil, outPath)
+}
+
+// buildClientPackArgs is buildClientPack with extra pack-objects arguments;
+// --thin models Git's default send-pack behavior of deltaing against objects
+// it assumes the receiver already has.
+func buildClientPackArgs(t *testing.T, env []string, repoDir string, revs []string, extra []string, outPath string) []byte {
 	t.Helper()
-	cmd := gittest.Command(t, repoDir, "pack-objects", "--revs", "--stdout", "-q")
+	args := append([]string{"pack-objects", "--revs", "--stdout", "-q"}, extra...)
+	cmd := gittest.Command(t, repoDir, args...)
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(strings.Join(revs, "\n") + "\n")
 	out, err := cmd.Output()
@@ -325,6 +333,51 @@ func TestReceivePackFastForwardPush(t *testing.T) {
 	verifyFreshClone(t, root, gitDir, newOID)
 }
 
+// TestReceivePackAcceptsThinPack pins the thin-pack contract: Git's default
+// send-pack deltas against objects the receiver is assumed to have, and the
+// quarantine's index-pack --fix-thin must resolve them (§12.4 thin pack).
+// The pushed head and its content must be served to a fresh clone.
+func TestReceivePackAcceptsThinPack(t *testing.T) {
+	root := t.TempDir()
+	gitDir, repoID := pushFixture(t, root, "repo")
+	worktree := filepath.Dir(gitDir)
+	serveForTestAt(t, root)
+	c := dialForTest(t, root)
+	addSource(t, c, gitDir)
+	awaitTorrents(t, c, 2)
+
+	clientDir := filepath.Join(root, "client")
+	gittest.Clone(t, worktree, clientDir)
+	gittest.Commit(t, clientDir, "pushed.txt", "thin content\n", "thin commit")
+	newOID := gittest.Head(t, clientDir)
+	oldOID := strings.TrimSpace(gittest.Git(t, clientDir, "rev-parse", "main~1"))
+
+	packBytes := buildClientPackArgs(t, os.Environ(), clientDir,
+		[]string{newOID, "--not", oldOID}, []string{"--thin"}, filepath.Join(t.TempDir(), "thin.pack"))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	stream, err := c.ReceivePack(ctx)
+	if err != nil {
+		t.Fatalf("ReceivePack: %v", err)
+	}
+	p := newPushClient(t, stream)
+	p.header(repoID)
+	p.commands([]string{oldOID + " " + newOID + " refs/heads/main"},
+		"report-status side-band-64k atomic")
+	p.pack(packBytes)
+	p.drain()
+	p.parseReport()
+	requirePushAccepted(t, p, "refs/heads/main")
+	if got := refOID(t, worktree, "refs/heads/main"); got != newOID {
+		t.Fatalf("source ref after the thin push = %s, want %s", got, newOID)
+	}
+	cloneDir := verifyFreshCloneHead(t, root, gitDir, newOID)
+	if b, err := os.ReadFile(filepath.Join(cloneDir, "pushed.txt")); err != nil || string(b) != "thin content\n" {
+		t.Fatalf("fresh clone pushed.txt = %q, %v", b, err)
+	}
+}
+
 // pushFromClient drives a complete push from a committed client clone: pack
 // the delta, send header, commands, and pack bytes, then parse the report.
 func pushFromClient(t *testing.T, c *Client, repoID, clientDir, oldOID, newOID string) *pushClient {
@@ -370,13 +423,21 @@ func requirePushAccepted(t *testing.T, p *pushClient, refs ...string) {
 
 // verifyFreshClone clones through the daemon's pointer and proves the pushed
 // head and content are served (§12.4).
-func verifyFreshClone(t *testing.T, root, gitDir, wantOID string) {
+// verifyFreshClone clones through the daemon's pointer and proves the
+// pushed head is served (§12.4); content is the caller's assertion.
+func verifyFreshCloneHead(t *testing.T, root, gitDir, wantOID string) string {
 	t.Helper()
 	cloneDir := filepath.Join(root, "clone")
 	gittest.Git(t, root, "clone", "-q", "got::"+filepath.Join(gitDir, "got", "pointer.json"), cloneDir)
 	if head := gittest.Head(t, cloneDir); head != wantOID {
 		t.Fatalf("fresh clone head = %s, want %s", head, wantOID)
 	}
+	return cloneDir
+}
+
+func verifyFreshClone(t *testing.T, root, gitDir, wantOID string) {
+	t.Helper()
+	cloneDir := verifyFreshCloneHead(t, root, gitDir, wantOID)
 	if b, err := os.ReadFile(filepath.Join(cloneDir, "pushed.txt")); err != nil || string(b) != "pushed content\n" {
 		t.Fatalf("fresh clone pushed.txt = %q, %v", b, err)
 	}

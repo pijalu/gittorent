@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/gittest"
+	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/state"
 )
 
