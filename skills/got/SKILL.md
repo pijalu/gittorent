@@ -22,7 +22,10 @@ the signed refs map.
 
 Two hard limits, always worth stating before you start:
 
-- **Read-only.** There is no push. `got` distributes published snapshots; it is not a forge.
+- **Writes are keyed.** The swarm itself is read-only: a push (`got push`, or `git push` against a
+  `got::` remote) authenticates with the repository's signing key and publishes through the
+  seeding daemon — there is no anonymous write path, and a stranger gets a read-only refusal.
+  `got` is not a forge.
 - **Public.** Torrents expose peer addresses and have no access control. Peer hints are
   dialable addresses (LAN, WAN or DNS name), so a publication is reachable wherever the
   announced address is reachable.
@@ -30,7 +33,7 @@ Two hard limits, always worth stating before you start:
 ## 1. Confirm what you have
 
 ```sh
-got version                        # e.g. got v0.1.2
+got version                        # e.g. got v0.1.2 from a release; v0.1.2-137-g9b3762f from a checkout build
 got help                           # command list
 got help publish                   # synopsis, notes, every flag — the manual is in the binary
 ```
@@ -52,10 +55,12 @@ Keep the cache explicit in anything you script: `export GOT_CACHE=/tmp/got-cache
 | publish + seed | `got publish --repo PATH --pointer P.json` (`--torrent OUT.torrent` also writes the publication as a torrent file) |
 | re-seed every recorded publication | `got serve --repo PATH --pointer P.json` |
 | serve everything in a cache | `got seed --cache DIR` |
+| keep seeding past the terminal | `got daemon start` · `got daemon status [--json]` · `got daemon statistics [--json]` · `got daemon stop` · `got daemon repo add PATH\|list\|show ID\|remove ID\|rescan` — `init`/`clone`/`pull`/`publish`/`serve`/`seed` start it automatically once per user; `GOT_NO_DAEMON=1` or `--no-daemon` bypasses it; `GOT_DAEMON_STATE_DIR=DIR` isolates a second profile (its own registry, socket, log). All state is plain JSON files, no database |
 | clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --torrent REPO.torrent DIR` · `got clone --id got1… DIR` · `got clone P.json DIR` (an existing file is always read as a file, even one named `got1…`) |
 | hand a repository over as a file | `got publish --torrent repo.torrent` then send `repo.torrent`; a clone records the magnet link inside it as the origin |
 | hand a repository to a human | print the `share gotp1:…` line (`got publish`/`got serve` print it); it is ~90 characters and pastes into a chat unedited |
 | inspect what a consumer would trust | `got resolve --pointer P.json` · `got resolve --packed gotp1:…` · `got resolve --torrent REPO.torrent` · `got resolve --id got1…` |
+| push a commit into a published repository | `got push` — runs `git push` against the repository's own pointer remote (`got::<path>/pointer.json`); needs `git` ≥ 2.40 on PATH **and** on the daemon host, and a daemon that holds the signing key. Set the pointer remote first: `git remote set-url origin got::<path>/pointer.json` |
 
 Discovery flags on `publish`/`serve`/`seed`/`resolve`/`clone`: `--offline` (no network
 discovery), `--no-announce` (seed silently), `--bootstrap NODES` (private DHT),
@@ -70,9 +75,11 @@ repository should not advertise the rest of the cache.
 
 ## 3. The publish → clone loop
 
-`got publish` and `got serve` stay in the **foreground**: that process is the swarm. Run them
-as a background process and wait for the `serving; press ctrl-c to stop` line before cloning,
-then stop them when done.
+`got publish` and `got serve` seed in the **foreground** while they run; on ctrl-c the daemon
+takes the swarm over, so the publication keeps seeding after the script exits. Start it by hand
+(`got daemon start`) to keep seeding past the terminal, or export `GOT_NO_DAEMON=1` for runs that
+must not touch it (CI, hermetic tests). Wait for the `serving; press ctrl-c to stop` line before
+cloning.
 
 ```sh
 export GOT_CACHE=/tmp/demo-cache
@@ -158,6 +165,11 @@ so a cached copy *is* the named bytes) it only means the bytes were already veri
 | `invalid packed link: …` | the `gotp1:` line was truncated or altered in transit (a chat client that "fixes" the text, an ellipsis). Ask for the line again; base64 is not resilient to edits |
 | `peer address "0.0.0.0:6882" is not dialable` | the link carries a wildcard bind address, which names no machine. The publisher needs a routable listen address or an up address; nothing a consumer can do |
 | key permission error (`require 0600`) | the repository key is group/world readable; `chmod 600 .git/got/keys/repository.ed25519` (unix only) |
+| `git push needs a running daemon with the repository registered: no daemon policy; …` | no daemon answered at the state root (or `GOT_NO_DAEMON=1` is set): `got daemon start`, make sure the repository is registered — `init`/`publish`/`serve` register automatically — then push again |
+| `rpc error … remote is read-only: the daemon serving this pointer does not accept pushes` | the daemon you reached does not hold this repository's writable registration with the signing key. Push through the daemon on the machine that holds the key |
+| `git push needs the repository's own pointer file: got::<git-dir>/got/pointer.json …` | the origin is a pin (`follow:…`) or another locator; pushes read the pointer file. `git remote set-url origin got::<path>/pointer.json`, then push |
+| `receive-pack requires canonical git; this host has only the built-in engine` | the daemon host has no git ≥ 2.40; push is the one flow that needs git on both ends |
+| `got daemon repo add` refuses a path | `path is not a got repository or cache source` — it registers git repositories with `got` records and cache roots, not arbitrary directories; `<id> already registered from <path>` means it is already in the registry — `got daemon repo list` shows what it holds |
 | `Error: Process cannot access the file … .torrent.db` on Windows | a previous `got` process still holds the cache; let it exit, don't delete the file |
 
 ## 6. Reporting a result
@@ -176,7 +188,10 @@ Say explicitly which locator was used, the `sequence`, and whether a seeder was 
 ## 7. Deeper documentation
 
 - `docs/concepts.md` — snapshots, chunks, locators, cache layout, verification order, security.
-- `docs/seeding.md` — the full publisher guide: keys, state tree, re-seeding, troubleshooting.
+- `docs/seeding.md` — the full publisher guide: keys, state tree, the daemon that outlives your
+  terminal (§7b), pushing through the daemon, re-seeding, troubleshooting.
+- `docs/git.md` — plain-git consumption and the keyed push path with every refusal.
 - `docs/platforms.md` — macOS/Linux/Windows support and per-target test status.
 - `docs/decentralization.md` — why there is no server, and what that costs.
+- `plan/daemon.md` — the daemon design: registry, JSON state, keyed push, prune coordination.
 - `docs/plan.md` — normative decisions (schema, verification order, milestones).
