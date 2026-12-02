@@ -255,15 +255,7 @@ func runDaemonStart(args []string) (err error) {
 		return err
 	}
 	if *foreground {
-		opts := []daemon.ServeOption{}
-		if wantsRemote {
-			opts = append(opts, daemon.WithRemote(cfg))
-		}
-		if len(trackerTiers) > 0 {
-			opts = append(opts, daemon.WithTrackers(trackerTiers))
-		}
-		fmt.Fprintf(os.Stderr, "got: daemon %s serving %s (Ctrl+C drains and stops)\n", version.String(), settings.StateDir)
-		return daemon.Serve(context.Background(), settings.StateDir, opts...)
+		return runDaemonForeground(settings, wantsRemote, cfg, trackerTiers)
 	}
 	// The detached child re-runs `daemon start --foreground` with these args;
 	// the raw values ride the command line the way remote flags do. An
@@ -278,20 +270,42 @@ func runDaemonStart(args []string) (err error) {
 		return err
 	}
 	if result.AlreadyRunning {
-		// A daemon already answering may carry different remote or tracker
-		// configuration: never silently accept flags the process ignores.
-		if err := daemon.CheckRemoteConfigMatches(settings.StateDir, wantsRemote); err != nil {
-			return err
-		}
-		if err := daemon.CheckTrackersMatch(settings.StateDir, trackerTiers); err != nil {
-			return err
-		}
-		fmt.Printf("daemon already running: pid %d, version %s, protocol %d\n",
-			result.PID, result.Version, result.Protocol)
-		return nil
+		return reconcileRunningDaemon(settings.StateDir, wantsRemote, trackerTiers, result)
 	}
 	fmt.Printf("daemon started: pid %d, version %s, protocol %d, state %s\n",
 		result.PID, result.Version, result.Protocol, settings.StateDir)
+	return nil
+}
+
+// runDaemonForeground serves the daemon in this terminal, with whatever
+// remote listener and tracker set the flags configured.
+func runDaemonForeground(settings daemon.Settings, wantsRemote bool, cfg daemon.RemoteAccess,
+	trackerTiers [][]string) error {
+	opts := []daemon.ServeOption{}
+	if wantsRemote {
+		opts = append(opts, daemon.WithRemote(cfg))
+	}
+	if len(trackerTiers) > 0 {
+		opts = append(opts, daemon.WithTrackers(trackerTiers))
+	}
+	fmt.Fprintf(os.Stderr, "got: daemon %s serving %s (Ctrl+C drains and stops)\n", version.String(), settings.StateDir)
+	return daemon.Serve(context.Background(), settings.StateDir, opts...)
+}
+
+// reconcileRunningDaemon answers a `daemon start` that found a daemon already
+// running: the flags must agree with the process on disk, and the caller is
+// told the daemon is up. A daemon already answering may carry different remote
+// or tracker configuration: never silently accept flags the process ignores.
+func reconcileRunningDaemon(stateDir string, wantsRemote bool, trackerTiers [][]string,
+	result daemon.StartResult) error {
+	if err := daemon.CheckRemoteConfigMatches(stateDir, wantsRemote); err != nil {
+		return err
+	}
+	if err := daemon.CheckTrackersMatch(stateDir, trackerTiers); err != nil {
+		return err
+	}
+	fmt.Printf("daemon already running: pid %d, version %s, protocol %d\n",
+		result.PID, result.Version, result.Protocol)
 	return nil
 }
 
@@ -354,44 +368,55 @@ func runDaemonStatus(args []string) error {
 	if settings.IsRemote() {
 		return remoteDaemonStatus(context.Background(), settings, remote, *asJSON)
 	}
-	st := daemonStatusJSON{StateDir: settings.StateDir}
-	// The tracker set is configuration persisted in daemon.json, not an RPC:
-	// it reports even while the daemon is down, because it describes the
-	// process the state root configures (§6).
-	if cfg, cfgErr := daemon.LoadConfig(settings.StateDir); cfgErr == nil {
-		st.Trackers = flattenTrackerTiers(cfg.Trackers)
-	}
-	health, err := daemon.Probe(settings.StateDir)
-	switch {
-	case err == nil:
-		st.Running = true
-		st.PID = health.PID
-		st.Version = health.Version
-		st.Protocol = health.Protocol
-		if health.Listen != "" {
-			st.Listen = health.Listen
-		} else {
-			st.Listen = "local"
-		}
-		st.UptimeSecs = health.UptimeSeconds
-		st.SwarmAddrs = health.SwarmAddrs
-	default:
-		// Not running (or unhealthy): report the diagnostic PID file if any.
-		if pid, perr := daemon.ReadPID(settings.StateDir); perr == nil {
-			st.LastKnownPID = pid
-			st.LastError = "not running"
-		} else {
-			st.LastError = "not running (no state on disk)"
-		}
-	}
+	st := localDaemonStatus(settings.StateDir)
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(st)
 	}
+	printDaemonStatusText(settings.StateDir, st)
+	return nil
+}
+
+// localDaemonStatus probes a local state root and reads its daemon.json: the
+// tracker set is configuration persisted on disk, not an RPC, so it reports
+// even while the daemon is down (§6). A down daemon leaves the diagnostic PID
+// file the status text shows.
+func localDaemonStatus(stateDir string) daemonStatusJSON {
+	st := daemonStatusJSON{StateDir: stateDir}
+	if cfg, cfgErr := daemon.LoadConfig(stateDir); cfgErr == nil {
+		st.Trackers = flattenTrackerTiers(cfg.Trackers)
+	}
+	health, err := daemon.Probe(stateDir)
+	if err != nil {
+		// Not running (or unhealthy): report the diagnostic PID file if any.
+		if pid, perr := daemon.ReadPID(stateDir); perr == nil {
+			st.LastKnownPID = pid
+			st.LastError = "not running"
+		} else {
+			st.LastError = "not running (no state on disk)"
+		}
+		return st
+	}
+	st.Running = true
+	st.PID = health.PID
+	st.Version = health.Version
+	st.Protocol = health.Protocol
+	if health.Listen != "" {
+		st.Listen = health.Listen
+	} else {
+		st.Listen = "local"
+	}
+	st.UptimeSecs = health.UptimeSeconds
+	st.SwarmAddrs = health.SwarmAddrs
+	return st
+}
+
+// printDaemonStatusText renders the human form of a local status.
+func printDaemonStatusText(stateDir string, st daemonStatusJSON) {
 	if !st.Running {
-		fmt.Printf("daemon not running (state %s)\n", settings.StateDir)
-		return nil
+		fmt.Printf("daemon not running (state %s)\n", stateDir)
+		return
 	}
 	fmt.Printf("daemon running: pid %d, version %s, protocol %d, uptime %ds\n",
 		st.PID, st.Version, st.Protocol, st.UptimeSecs)
@@ -404,7 +429,6 @@ func runDaemonStatus(args []string) error {
 	if len(st.SwarmAddrs) > 0 {
 		fmt.Printf("swarm: listening on %s\n", strings.Join(st.SwarmAddrs, ", "))
 	}
-	return nil
 }
 
 // remoteDaemonStatus renders `got daemon status` against the endpoint the

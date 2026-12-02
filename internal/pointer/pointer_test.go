@@ -207,7 +207,23 @@ func TestPointerTrackerTiers(t *testing.T) {
 		t.Fatalf("resolved trackers = %v, want the pointer's tiers", resolved.Trackers)
 	}
 
-	// Refusals: too many tiers, an empty tier, a tier of absurd size.
+	t.Run("refusals", func(t *testing.T) {
+		testPointerTrackerRefusals(t, primary)
+	})
+
+	// The normalizer drops empty tiers and nils the whole field when nothing
+	// survives, so daemon.json omits the key instead of storing emptiness.
+	if got := pointer.TrackerTiers([][]string{{primary}, {}, nil}); len(got) != 1 || got[0][0] != primary {
+		t.Fatalf("TrackerTiers = %v, want the one non-empty tier", got)
+	}
+	if got := pointer.TrackerTiers(nil); got != nil {
+		t.Fatalf("TrackerTiers(nil) = %v, want nil", got)
+	}
+}
+
+// testPointerTrackerRefusals covers the tracker shapes Parse must refuse.
+func testPointerTrackerRefusals(t *testing.T, primary string) {
+	t.Helper()
 	cases := []struct {
 		name     string
 		trackers [][]string
@@ -232,15 +248,6 @@ func TestPointerTrackerTiers(t *testing.T) {
 				t.Fatalf("Parse trackers %v: err = %v, want ErrBadPointer mentioning %q", tc.trackers, err, tc.want)
 			}
 		})
-	}
-
-	// The normalizer drops empty tiers and nils the whole field when nothing
-	// survives, so daemon.json omits the key instead of storing emptiness.
-	if got := pointer.TrackerTiers([][]string{{primary}, {}, nil}); len(got) != 1 || got[0][0] != primary {
-		t.Fatalf("TrackerTiers = %v, want the one non-empty tier", got)
-	}
-	if got := pointer.TrackerTiers(nil); got != nil {
-		t.Fatalf("TrackerTiers(nil) = %v, want nil", got)
 	}
 }
 

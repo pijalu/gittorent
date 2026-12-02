@@ -188,7 +188,7 @@ func TestE2EMagnetRejectsForgedSnapshot(t *testing.T) {
 	name := magnet.SnapshotName(published.Repository, published.Sequence)
 	forged := h.stageAndSeed(t, content, name)
 
-	link, err := magnet.New(forged.InfoHash, forged.Name, forged.Size, forged.Seeder.Addrs())
+	link, err := magnet.New(forged.InfoHash, forged.Name, forged.Size, forged.Seeder.Addrs(), nil)
 	if err != nil {
 		t.Fatalf("build hostile magnet: %v", err)
 	}
@@ -267,7 +267,11 @@ func TestE2EMagnetRejectsHostileLinks(t *testing.T) {
 		want string
 	}{
 		{name: "v2 magnet", uri: "magnet:?xt=urn:btmh:1220" + head + "&x.pe=127.0.0.1:1", want: "not a"},
-		{name: "tracker hint", uri: "magnet:?xt=urn:btih:" + head + "&tr=udp://t.example:1&x.pe=127.0.0.1:1",
+		// tr= stopped being a refusal the moment trackers arrived
+		// (plan/tracker.md gate 5): the hint is a carrier now, covered end to
+		// end by TestE2ETrackerMagnet. Every other unknown parameter keeps
+		// its exact refusal.
+		{name: "webseed hint", uri: "magnet:?xt=urn:btih:" + head + "&ws=http://w.example/f&x.pe=127.0.0.1:1",
 			want: "not supported in magnet v1"},
 		{name: "no peers", uri: "magnet:?xt=urn:btih:" + head, want: "discovery is off"},
 		{name: "wildcard peer", uri: "magnet:?xt=urn:btih:" + head + "&x.pe=0.0.0.0:6881", want: "not dialable"},

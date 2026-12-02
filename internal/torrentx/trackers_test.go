@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/gittorent/internal/testtracker"
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
@@ -40,23 +41,30 @@ func TestValidateTrackerURL(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := torrentx.ValidateTrackerURL(tc.raw)
-			if tc.valid {
-				if err != nil {
-					t.Fatalf("ValidateTrackerURL(%q): %v", tc.raw, err)
-				}
-				if got != strings.TrimSpace(tc.raw) {
-					t.Fatalf("ValidateTrackerURL(%q) = %q, want it trimmed", tc.raw, got)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatalf("ValidateTrackerURL(%q) accepted an invalid URL", tc.raw)
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateTrackerURL(%q) error = %q, want it to mention %q", tc.raw, err, tc.want)
-			}
+			checkTrackerURLCase(t, tc.raw, tc.valid, tc.want)
 		})
+	}
+}
+
+// checkTrackerURLCase asserts one ValidateTrackerURL case: valid URLs come
+// back trimmed; invalid ones are refused with the expected reason fragment.
+func checkTrackerURLCase(t *testing.T, raw string, valid bool, want string) {
+	t.Helper()
+	got, err := torrentx.ValidateTrackerURL(raw)
+	if valid {
+		if err != nil {
+			t.Fatalf("ValidateTrackerURL(%q): %v", raw, err)
+		}
+		if got != strings.TrimSpace(raw) {
+			t.Fatalf("ValidateTrackerURL(%q) = %q, want it trimmed", raw, got)
+		}
+		return
+	}
+	if err == nil {
+		t.Fatalf("ValidateTrackerURL(%q) accepted an invalid URL", raw)
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("ValidateTrackerURL(%q) error = %q, want it to mention %q", raw, err, want)
 	}
 }
 
@@ -83,14 +91,7 @@ func TestParseTrackerFlags(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseTrackerFlags(%q): %v", tc.values, err)
 			}
-			if len(got) != len(tc.want) {
-				t.Fatalf("ParseTrackerFlags(%q) = %v, want %v", tc.values, got, tc.want)
-			}
-			for i := range got {
-				if strings.Join(got[i], "|") != strings.Join(tc.want[i], "|") {
-					t.Fatalf("tier %d = %v, want %v", i+1, got[i], tc.want[i])
-				}
-			}
+			checkTrackerTiers(t, tc.values, got, tc.want)
 		})
 	}
 	// Invalid input is refused with the offending occurrence numbered.
@@ -102,6 +103,20 @@ func TestParseTrackerFlags(t *testing.T) {
 	// A flag that is only commas is an empty tier, not a silent drop.
 	if _, err := torrentx.ParseTrackerFlags([]string{",,"}); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Fatalf("ParseTrackerFlags(%q) error = %v, want an empty tier refusal", ",,", err)
+	}
+}
+
+// checkTrackerTiers compares a parsed tier set against the expectation,
+// tier by tier, order preserved.
+func checkTrackerTiers(t *testing.T, values []string, got, want [][]string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("ParseTrackerFlags(%q) = %v, want %v", values, got, want)
+	}
+	for i := range got {
+		if strings.Join(got[i], "|") != strings.Join(want[i], "|") {
+			t.Fatalf("tier %d = %v, want %v", i+1, got[i], want[i])
+		}
 	}
 }
 
@@ -312,6 +327,61 @@ func TestNoAnnounceSilencesTheGauge(t *testing.T) {
 	}
 	if hashes := peer.Hashes(); len(hashes) != 1 {
 		t.Fatalf("mounted torrents = %v, want the held one", hashes)
+	}
+}
+
+// TestFetchThroughTrackerAlone is gate 3 at unit scale: neither side knows
+// the other's address. Both announce to the recorder, the consumer's fetch
+// carries no peers and no discovery function, and the bytes still move — the
+// tracker's peer list is the only introduction.
+func TestFetchThroughTrackerAlone(t *testing.T) {
+	tr, err := testtracker.NewRecorder()
+	if err != nil {
+		t.Fatalf("NewRecorder: %v", err)
+	}
+	defer tr.Close()
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	desc, staging := stageInDir(t, root, artifact.PieceLength+512)
+
+	publisher, err := torrentx.OpenPeer(torrentx.PeerConfig{
+		// The data lives in the staging dir, so the peer's storage must be
+		// rooted there: HoldIn seeds bytes in place, and a peer whose storage
+		// cannot read them is a leecher that serves nothing (its piece hash
+		// fails, so it refuses incoming connections outright).
+		DataDir:  staging.Path(),
+		Trackers: [][]string{{tr.URL()}},
+	})
+	if err != nil {
+		t.Fatalf("OpenPeer publisher: %v", err)
+	}
+	defer publisher.Close()
+	if _, err := publisher.HoldIn(ctx, staging.Path(), desc.Metainfo); err != nil {
+		t.Fatalf("publisher hold: %v", err)
+	}
+
+	consumer, err := torrentx.OpenPeer(torrentx.PeerConfig{
+		DataDir:  filepath.Join(root, "consumer"),
+		Trackers: [][]string{{tr.URL()}},
+	})
+	if err != nil {
+		t.Fatalf("OpenPeer consumer: %v", err)
+	}
+	defer consumer.Close()
+	path, err := consumer.Fetch(ctx, torrentx.FetchSpec{
+		Metainfo:   desc.Metainfo,
+		WantSHA256: desc.SHA256,
+		Timeout:    60 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("tracker-only fetch: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("fetched artifact missing: %v", err)
+	}
+	if got := len(tr.Peers(desc.InfoHash)); got < 2 {
+		t.Fatalf("tracker saw %d peers, want the introduction to have happened", got)
 	}
 }
 

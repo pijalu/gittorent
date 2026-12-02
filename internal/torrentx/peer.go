@@ -353,7 +353,7 @@ type FetchSpec struct {
 // peer stays open, so the next transfer reuses the same connections, the same
 // socket and the same port that was announced.
 func (p *Peer) Fetch(ctx context.Context, spec FetchSpec) (string, error) {
-	info, peers, err := prepareFetch(spec)
+	info, peers, err := p.prepareFetch(spec)
 	if err != nil {
 		return "", err
 	}
@@ -467,7 +467,7 @@ func (p *Peer) Metadata(ctx context.Context, spec FetchSpec) (artifact.Info, []b
 	if err != nil {
 		return artifact.Info{}, nil, err
 	}
-	peers, err := validatePeers(spec)
+	peers, err := p.validatePeers(spec)
 	if err != nil {
 		return artifact.Info{}, nil, err
 	}
@@ -522,12 +522,12 @@ func (p *Peer) Close() error {
 }
 
 // prepareFetch validates a spec before any network work.
-func prepareFetch(spec FetchSpec) (artifact.Info, []torrent.PeerInfo, error) {
+func (p *Peer) prepareFetch(spec FetchSpec) (artifact.Info, []torrent.PeerInfo, error) {
 	info, err := parseSpecMetainfo(spec)
 	if err != nil {
 		return artifact.Info{}, nil, err
 	}
-	peers, err := validatePeers(spec)
+	peers, err := p.validatePeers(spec)
 	if err != nil {
 		return artifact.Info{}, nil, err
 	}
@@ -555,22 +555,33 @@ func parseSpecMetainfo(spec FetchSpec) (artifact.Info, error) {
 }
 
 // validatePeers turns a spec into a dialable peer list. An empty list is only
-// acceptable when discovery is configured, because that is the "nobody yet, keep
-// asking" mode (G10 item 2); without a discovery source it is a caller error and
-// says so with the remedy instead of waiting for a peer that cannot arrive.
-func validatePeers(spec FetchSpec) ([]torrent.PeerInfo, error) {
+// acceptable when a peer source exists, because that is the "nobody yet, keep
+// asking" mode (G10 item 2); without one it is a caller error and says so with
+// the remedy instead of waiting for a peer that cannot arrive. A tracker is
+// such a source: announcing on and announce URLs on this torrent mean the
+// library's announce schedule can introduce peers on its own (plan/tracker.md
+// gate 3). Under --no-announce the refusal stands, because the process has
+// silenced every announce and no peer can arrive.
+func (p *Peer) validatePeers(spec FetchSpec) ([]torrent.PeerInfo, error) {
 	// Drop addresses that are this node: a hint, a DHT answer or a PEX message can all carry
 	// our own address back, and dialling it only produces sockets that never connect.
 	peers, err := peerInfos(spec.Peers)
 	if err != nil {
 		return nil, err
 	}
-	if len(peers) == 0 && spec.Discover == nil {
+	if len(peers) == 0 && spec.Discover == nil && !p.trackerDiscovery(spec) {
 		return nil, fmt.Errorf("%w: no peers supplied for %s and no discovery source; "+
 			"pass an explicit peer address, a magnet with x.pe, or enable discovery",
 			ErrNoPeers, labelFor(spec, artifact.Info{}))
 	}
 	return peers, nil
+}
+
+// trackerDiscovery reports whether this transfer can find peers through
+// trackers: announcing on, and announce URLs on this torrent after the merge
+// of the peer's configured tiers and the spec's own (the magnet tr= case).
+func (p *Peer) trackerDiscovery(spec FetchSpec) bool {
+	return p.TrackersEnabled() && len(p.trackerTiers(spec.Trackers)) > 0
 }
 
 // dropSelf removes candidates that name this node. A peer hint, a DHT answer or a PEX

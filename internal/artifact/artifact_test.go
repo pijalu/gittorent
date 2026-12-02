@@ -320,30 +320,16 @@ func TestReAnnounceKeepsTheTorrent(t *testing.T) {
 		t.Fatalf("Ingest: %v", err)
 	}
 	miBytes := desc.Metainfo
-	var before metainfo.MetaInfo
-	if err := bencode.Unmarshal(miBytes, &before); err != nil {
-		t.Fatalf("decode before: %v", err)
-	}
-
 	trackers := []string{"http://tracker.example:6969/announce"}
 	rewritten, err := artifact.ReAnnounce(miBytes, trackers)
 	if err != nil {
 		t.Fatalf("ReAnnounce: %v", err)
 	}
-	var after metainfo.MetaInfo
-	if err := bencode.Unmarshal(rewritten, &after); err != nil {
-		t.Fatalf("decode rewritten: %v", err)
+	var before metainfo.MetaInfo
+	if err := bencode.Unmarshal(miBytes, &before); err != nil {
+		t.Fatalf("decode before: %v", err)
 	}
-	if !bytes.Equal(before.InfoBytes, after.InfoBytes) {
-		t.Fatal("ReAnnounce changed the info bytes: the torrent would change identity")
-	}
-	announce, announceList := announceOf(t, rewritten)
-	if announce != trackers[0] {
-		t.Fatalf("rewritten announce = %q, want %q", announce, trackers[0])
-	}
-	if len(announceList) != 1 || announceList[0][0] != trackers[0] {
-		t.Fatalf("rewritten announce-list = %v, want one tier with the tracker", announceList)
-	}
+	assertReAnnouncedCarriers(t, before.InfoBytes, rewritten, trackers)
 
 	// The info-hash the artifact layer reports is unchanged, which is what a
 	// cloner keys the cache on.
@@ -368,5 +354,26 @@ func TestReAnnounceKeepsTheTorrent(t *testing.T) {
 	// Garbage input is refused, never silently served.
 	if _, err := artifact.ReAnnounce([]byte("not a metainfo"), trackers); err == nil {
 		t.Fatal("ReAnnounce accepted garbage bytes")
+	}
+}
+
+// assertReAnnouncedCarriers checks one rewritten metainfo against the
+// tracker set it was given: announce is the first URL, the announce-list is
+// one tier in order, and the info bytes are the ones that came in.
+func assertReAnnouncedCarriers(t *testing.T, before, rewritten []byte, trackers []string) {
+	t.Helper()
+	var after metainfo.MetaInfo
+	if err := bencode.Unmarshal(rewritten, &after); err != nil {
+		t.Fatalf("decode rewritten: %v", err)
+	}
+	if !bytes.Equal(before, after.InfoBytes) {
+		t.Fatal("ReAnnounce changed the info bytes: the torrent would change identity")
+	}
+	announce, announceList := announceOf(t, rewritten)
+	if announce != trackers[0] {
+		t.Fatalf("rewritten announce = %q, want %q", announce, trackers[0])
+	}
+	if len(announceList) != 1 || announceList[0][0] != trackers[0] {
+		t.Fatalf("rewritten announce-list = %v, want one tier with the tracker", announceList)
 	}
 }

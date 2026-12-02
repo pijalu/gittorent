@@ -281,6 +281,46 @@ func registerWithDaemon(settings daemon.Settings, path, command string) {
 	}
 }
 
+// resolvePublishTrackers is the publish-side tracker resolution: the tier set
+// the publication carries and the flat list the output line prints. Both come
+// from the same flags, so a bad URL fails once, before any staging starts.
+func resolvePublishTrackers(trackers *trackerFlags) ([][]string, []string, error) {
+	tiers, err := trackers.tiers()
+	if err != nil {
+		return nil, nil, err
+	}
+	flat, err := trackers.flatTrackers()
+	if err != nil {
+		return nil, nil, err
+	}
+	return tiers, flat, nil
+}
+
+// reportPublishResult prints what a finished publication produced. The
+// shareable line comes first, before discovery even starts dialing: it is
+// the answer to "how do I let someone else clone this?", and a 90-character
+// link is short enough to paste anywhere. The rest of the output is
+// diagnostic, one `key value` line at a time.
+func reportPublishResult(result *publish.Result, trackerList []string) {
+	// A ref this publication rewrites (a rebase, an amend) is the one move an
+	// existing clone cannot fast-forward to; say so before anything else, so
+	// the publisher knows to tell consumers about `got pull --merge`.
+	for _, ref := range result.RewrittenRefs {
+		warnf("ref %s moved without a fast-forward in sequence %d: clones that hold the previous publication cannot fast-forward to this one; they will need 'got pull --merge' (or a re-clone)",
+			ref, result.Sequence)
+	}
+	fmt.Printf("share %s\nrepository %s\nsequence %d\nchunks %d (new %d, already staged %d)\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
+		result.Packed, result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(),
+		result.ReusedChunks, result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
+		result.Seeder.Addrs())
+	// One line per tracker the publication names, parseable like every other
+	// `key value` line — a publisher confirms at a glance where the swarm
+	// also lives (plan/tracker.md §5).
+	for _, url := range trackerList {
+		fmt.Printf("tracker %s\n", url)
+	}
+}
+
 func runSeedCommand(args []string, run func(context.Context, publish.Options) (*publish.Result, error)) error {
 	fs := newFlagSet("publish")
 	flags, err := parseSeedFlags(fs, args)
@@ -303,13 +343,11 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	// Trackers resolve before any staging starts: a bad URL is a usage error,
-	// never a half-published repository. --no-announce keeps the carrier
-	// (the publication still names its trackers) and silences the announces.
-	trackerTiers, err := flags.trackers.announceTiers(flags.dht.announcing())
-	if err != nil {
-		return err
-	}
-	trackerList, err := flags.trackers.flatTrackers()
+	// never a half-published repository. The tiers are the publication's
+	// carriers — staged metainfos and the pointer name them whatever
+	// announcing does; --no-announce only silences the process (plan/tracker.md
+	// §3, gate 7).
+	trackerTiers, trackerList, err := resolvePublishTrackers(&flags.trackers)
 	if err != nil {
 		return err
 	}
@@ -338,26 +376,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 	// The daemon registers the git dir — where the staged bytes live — not
 	// the working-copy path the command was given.
 	registerWithDaemon(daemonSettings, result.GitDir, "publish")
-	// A ref this publication rewrites (a rebase, an amend) is the one move an
-	// existing clone cannot fast-forward to; say so before anything else, so
-	// the publisher knows to tell consumers about `got pull --merge`.
-	for _, ref := range result.RewrittenRefs {
-		warnf("ref %s moved without a fast-forward in sequence %d: clones that hold the previous publication cannot fast-forward to this one; they will need 'got pull --merge' (or a re-clone)",
-			ref, result.Sequence)
-	}
-	// The shareable line comes first, before discovery even starts dialing: it is
-	// the answer to "how do I let someone else clone this?", and a 90-character
-	// link is short enough to paste anywhere. The rest of the output is diagnostic.
-	fmt.Printf("share %s\nrepository %s\nsequence %d\nchunks %d (new %d, already staged %d)\ninfohash %s\nmagnet %s\npointer %s\nseeders %v\n",
-		result.Packed, result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(),
-		result.ReusedChunks, result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
-		result.Seeder.Addrs())
-	// One line per tracker the publication names, parseable like every other
-	// `key value` line — a publisher confirms at a glance where the swarm
-	// also lives (plan/tracker.md §5).
-	for _, url := range trackerList {
-		fmt.Printf("tracker %s\n", url)
-	}
+	reportPublishResult(result, trackerList)
 	// A resume that revived more than the newest publication says so: each of
 	// these sequences answers the pinned links that name it.
 	if len(result.Seeded) > 1 {
