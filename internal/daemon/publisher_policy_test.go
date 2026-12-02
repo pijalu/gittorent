@@ -301,6 +301,46 @@ func TestReceivePackRejectsHostileRefName(t *testing.T) {
 	}
 }
 
+// TestReceivePackRejectsUnknownRepository proves the enumeration guard: an
+// unregistered repository id gets the same generic PermissionDenied as any
+// other unwritable target, before any advertisement or pack byte (§12.4
+// unauthorized repository).
+func TestReceivePackUnknownRepositoryRefused(t *testing.T) {
+	srv, _, _ := preparePushServer(t)
+	unknown := "got1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	stream := newFakeStream(context.Background(), []*gotdv1.ReceiveFrame{
+		headerFrame(unknown, "unknown"),
+	})
+	stream.eof = true
+	err := srv.ReceivePack(stream)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unknown repository push error = %v, want PermissionDenied", err)
+	}
+	if !strings.Contains(status.Convert(err).Message(), "not writable through receive-pack") {
+		t.Fatalf("unknown repository error %v does not use the generic refusal", err)
+	}
+	if len(stream.sent) != 0 {
+		t.Fatalf("unknown repository got %d advertisement events before refusal", len(stream.sent))
+	}
+}
+
+// TestReceivePackRejectsMalformedCommand proves the command-syntax refusal:
+// a bogus object id never reaches policy or Git (§12.4 malicious object
+// names).
+func TestReceivePackRejectsMalformedCommand(t *testing.T) {
+	srv, _, repoID := preparePushServer(t)
+	stream := newFakeStream(context.Background(), []*gotdv1.ReceiveFrame{
+		headerFrame(repoID, "malformed"),
+		dataFrame(commandSection([]string{"zzzz40digitsexactly000000000000000000000x new refs/heads/main"},
+			"report-status side-band-64k atomic")),
+	})
+	stream.eof = true
+	err := srv.ReceivePack(stream)
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("malformed command error = %v, want InvalidArgument", err)
+	}
+}
+
 // TestReceivePackRejectsCorruptPack proves Git's strict index-pack rejects a
 // damaged pack before anything is committed (§12.4 corrupt pack).
 func TestReceivePackRejectsCorruptPack(t *testing.T) {
