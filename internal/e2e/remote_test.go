@@ -501,10 +501,14 @@ func gitRun(t *testing.T, env []string, dir string, args ...string) (string, err
 
 // assertHelperRefusesRemoteEndpoint runs git against a got:: remote with the
 // endpoint exported: the helper must refuse with the documented remedy, not
-// fork a local daemon and not download directly.
+// fork a local daemon and not download directly. The harness env carries
+// GOT_NO_DAEMON=1 for hermeticity, so the refusal's bypass is already armed —
+// the case the next assertion (bypass keeps the direct path) covers — and
+// this one strips it again to exercise the refusal a real user hits.
 func assertHelperRefusesRemoteEndpoint(t *testing.T, h *harness, f *remoteFixture) {
 	t.Helper()
 	env := envWith(h.gitEnv(),
+		"GOT_NO_DAEMON=",
 		"GOT_DAEMON_ENDPOINT="+f.listen,
 		"GOT_REMOTE_CA="+f.cert,
 		"GOT_REMOTE_USER="+remoteClientUser,

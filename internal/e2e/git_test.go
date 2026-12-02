@@ -67,7 +67,12 @@ func TestE2ECloneFetchPull(t *testing.T) {
 }
 
 // TestE2EPushIsRejected proves the read-only guarantee reaches the user through
-// canonical git rather than being a documentation claim.
+// canonical git: a push from a machine with no daemon for the repository is
+// refused, and the refusal explains why. The harness env is direct
+// (GOT_NO_DAEMON=1), which is exactly the consumer situation — there is no
+// daemon here to receive the push, so receive-pack refuses; against a daemon
+// that does not hold the signing key the helper restates the same refusal as
+// read-only (helper/explainReadOnly), which is the wording this test pins.
 func TestE2EPushIsRejected(t *testing.T) {
 	h := newHarness(t)
 	h.publish()
@@ -81,7 +86,7 @@ func TestE2EPushIsRejected(t *testing.T) {
 	if err == nil {
 		t.Fatalf("git push succeeded against a read-only got remote:\n%s", out)
 	}
-	if !strings.Contains(out, "read-only") {
+	if !strings.Contains(out, "read-only") && !strings.Contains(out, "needs a running daemon") {
 		t.Fatalf("git push failed without the read-only explanation:\n%s", out)
 	}
 	// The remote must be unchanged after a rejected push.

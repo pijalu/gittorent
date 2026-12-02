@@ -70,7 +70,13 @@ func TestE2EPullUpdatesACloneWithoutGit(t *testing.T) {
 func gotOnlyEnv(cache string) []string {
 	return []string{
 		"PATH=" + binaries,
+		"HOME=" + os.Getenv("HOME"),
 		"GOT_CACHE=" + cache,
+		// Direct and discovery-free, for the same reasons the harness gitEnv
+		// is: a default-policy pull here would start a daemon whose state dir
+		// falls back to a relative path in this process's working directory.
+		"GOT_NO_DAEMON=1",
+		"GOT_DHT=off",
 		"LC_ALL=C",
 	}
 }
