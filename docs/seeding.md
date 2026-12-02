@@ -31,7 +31,9 @@ commit produces sequence *n+1* and rewrites the pointer last — after the chunk
 verified and seeding. Chunks that did not change keep their content address, so their torrents
 are reused as-is; only the chunks holding new objects are new torrents. That is why a fork can
 seed the packs it shares with its upstream (see [Forking](#6a-forking-a-fork-seeds-its-upstreams-packs)). Seeding is what makes the bytes reachable: `got
-publish` and `got serve` stay in the foreground until you press ctrl-c.
+publish` and `got serve` stay in the foreground until you press ctrl-c, and the seeding daemon
+([§7b](#7b-the-daemon-seeding-that-outlives-your-terminal)) takes the seed over from there, so
+closing the terminal does not take the repository offline.
 
 ---
 
@@ -46,23 +48,25 @@ go version go1.27.4 darwin/arm64
 git version 2.56.1
 ```
 
-`got` requires Go ≥ 1.26 (`go.mod`) and git ≥ 2.40 (`internal/gitx.MinVersion`). Install both
-binaries — `got` also needs `git-remote-got` next to it (or on `PATH`):
+`got` requires Go ≥ 1.26 (`go.mod`); git ≥ 2.40 (`internal/gitx.MinVersion`) is only needed for
+plain-git interop (`git clone got://…`) and for pushes ([§7b](#7b-the-daemon-seeding-that-outlives-your-terminal)).
+Install both binaries — `got` also needs `git-remote-got` next to it (or on `PATH`):
 
 ```sh
 make build    # ./bin/got and ./bin/git-remote-got, version stamped from git describe
 make install  # into $(go env GOBIN), else $(go env GOPATH)/bin
 ```
 
-Real output of `make install` and the resulting version:
+Real output of `make install` and the resulting version. The stamp is `git describe` of the built
+commit, so a tagged build reports just the tag and a working copy adds its distance from it:
 
 ```
-go install -ldflags "-X github.com/pijalu/gittorent/internal/version.stamped=v0.1.2" ./cmd/got ./cmd/git-remote-got
+go install -ldflags "-X github.com/pijalu/gittorent/internal/version.stamped=v0.1.2-137-g9b3762f" ./cmd/got ./cmd/git-remote-got
 ```
 
 ```console
 $ got version
-got v0.1.2
+got v0.1.2-137-g9b3762f
 ```
 
 Without a checkout:
@@ -177,8 +181,10 @@ Reading it:
   `<git-dir>/got/pointer.json`.
 - `seeders` — the address(es) this process is seeding on. Recorded in the pointer so consumers
   know who to dial.
-- `serving; press ctrl-c to stop` — the process is the swarm. If it exits, the artifact becomes
-  unreachable; nothing is re-announced on restart except by `got serve`.
+- `serving; press ctrl-c to stop` — the process is the swarm while it runs. When it exits, the
+  seeding daemon ([§7b](#7b-the-daemon-seeding-that-outlives-your-terminal)) that `got init`
+  auto-started keeps the publication seeded and announced; `got serve`
+  ([§7](#7-re-seeding-after-a-restart)) revives a publication explicitly.
 
 Flags:
 
@@ -216,8 +222,17 @@ Usage:
   got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
   got pull    --follow                            follow the newest publication of the origin
+  got push    [ARGS…]                             git push through the got remote helper
   got cache   info | prune [--keep N] [--dry-run] inspect the cache, drop unreferenced packs
+  got daemon  start [--foreground]                 seed everything got knows
+              stop | status [--json] | statistics [--json]
+              repo add/list/show/remove/rescan     manage what the daemon seeds
+              jobs list/show/cancel/watch          follow the daemon's work
   got version                                     print the build version
+
+Daemon policy flags (--daemon, --no-daemon, --daemon-endpoint,
+--daemon-state-dir) apply to init, clone, pull, publish, serve, and seed:
+--no-daemon runs the command directly, without starting or contacting a daemon.
 
 Local Git commands (in-process through go-git, no git binary needed):
   got add      [--repo PATH] [--] PATH...         stage changes (all of them by default)
@@ -644,9 +659,10 @@ same immutable chunks are re-advertised. What changes is the address (`57243` in
 `57231`) and therefore the `x.pe` hint in the magnet: the locator is immutable, the way to reach
 it is not. Re-seeding the archive also revives the magnet links of **older** sequences —
 the torrents are held and announced again — so a link handed out before the latest update
-works again without asking the publisher for a fresh one. Keep seeding in a supervisor
-(`systemd`, `runit`, `launchd`, `tmux`) if the repository should stay reachable, and re-share
-the freshly printed link if peers need the new address.
+works again without asking the publisher for a fresh one. For a seed that stays reachable without
+a terminal in the way, leave it to the daemon ([§7b](#7b-the-daemon-seeding-that-outlives-your-terminal));
+`got serve` stays the tool for one-shot revivals under a service manager, and re-share the
+freshly printed link if peers need the new address.
 
 ---
 
@@ -729,6 +745,234 @@ unservable, so leave the pair alone.
 
 Disk cost is paid once per content address, not once per repository: forks, mirrors and repeated
 clones of the same history share the same files.
+
+---
+
+## 7b. The daemon: seeding that outlives your terminal
+
+`got daemon` is one background process per user that keeps verified content seeding after the
+command that started it has exited. Every `init`, `clone`, `pull`, `publish`, `serve` and `seed`
+starts it once (daemon policy `auto`) and hands it the seed before leaving; it has no idle
+timeout. Its state is plain, editable JSON files under the state root — `$XDG_STATE_HOME/got`,
+else `~/.local/state/got` (`%LOCALAPPDATA%\got\state` on Windows); `registry.json` names what it
+seeds. `GOT_DAEMON_STATE_DIR` isolates a state root for a second profile or a test, and
+`GOT_NO_DAEMON=1` (or `--no-daemon`) runs a single command without it. There is no database
+anywhere in this picture.
+
+The transcripts below come from a fresh run with the repository at `/tmp/got-g11/demo` and its
+pointer at `/tmp/got-g11/pointer.json`; substitute your own paths.
+
+`got init` printed nothing about the daemon — it just made sure one was running and registered
+the repository (the source it registers is the git dir, where the publisher records and the
+signing key live):
+
+```console
+$ got init --user "You <you@example.com>"
+repository got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q
+key /private/tmp/got-g11/demo/.git/got/keys/repository.ed25519
+
+$ got daemon status
+daemon running: pid 39101, version v0.1.2-137-g9b3762f, protocol 1, uptime 0s
+swarm: listening on 127.0.0.1:59712
+
+$ got daemon repo list
+got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q	publisher	/private/tmp/got-g11/demo/.git
+
+$ got daemon repo show got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q
+repository got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q
+  uri:      got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q
+  kind:     publisher
+  source:   /private/tmp/got-g11/demo/.git
+  enabled:  true
+  degraded: false
+```
+
+One daemon seeds everything it is told about: publisher repositories seed straight from their
+existing `<git-dir>/got/data` ([§5](#5-what-got-wrote-into-your-git) — nothing is copied into a
+second store), and the cache roots under its control contribute what they have verified. What it
+must not do is go looking: it seeds registered sources and its own cache roots, never arbitrary
+disks.
+
+### The seed survives ctrl-c
+
+Publish exactly as in [§4](#4-first-publication) and press ctrl-c:
+
+```console
+$ got publish --pointer /tmp/got-g11/pointer.json
+share gotp1:AReRYHYsfaUnUJgkfyUV84GDOVVHGluuoEB7HM1Y4GE_AZLahnspmZ6pS2M5tUy5oQXRqFbcAQTAqACJ6UE
+repository got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q
+sequence 1
+chunks 1 (new 1, already staged 0)
+infohash 92da867b29999ea94b6339b54cb9a105d1a856dc
+magnet magnet:?xt=urn:btih:92da867b29999ea94b6339b54cb9a105d1a856dc&dn=got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q.1.snapshot.json&xl=801&x.pe=192.168.0.137:59713
+pointer /tmp/got-g11/pointer.json
+seeders [192.168.0.137:59713]
+serving; press ctrl-c to stop
+to let someone else clone this repository, send them the line above starting with "share"
+^C$ got daemon statistics
+verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2
+```
+
+The publish process is gone, and the two torrents — the chunk and the signed snapshot document —
+are still held, with both DHT announces alive. A consumer reaches them through the daemon's own
+address (the `swarm:` line of `got daemon status`), through the DHT where that is reachable, or
+through any locator that names a live peer. The `x.pe` inside the share line above names the
+publish process, which has exited — hand new consumers the daemon's address instead:
+
+```console
+$ got clone --pointer /tmp/got-g11/pointer.json --peer 127.0.0.1:59712 copy
+Cloning into 'copy'...
+remote origin got::follow:/tmp/got-g11/pointer.json
+```
+
+(Two hints in that line: flags go before positional arguments, and `--peer` adds an address to
+dial — a link that carries its own `x.pe` dials exactly that address, so pass hints to pointers,
+bare magnets and `got pull`, or strip the link down to its `magnet:?xt=urn:btih:…` form.)
+
+### Managing what the daemon seeds
+
+`repo add` registers an eligible source by path — a repository with `got` records, or a cache
+root — and refuses anything else; `repo remove` unregisters, `repo rescan` re-checks what is
+registered. `jobs` follows the daemon's work in flight:
+
+```console
+$ got daemon repo add /tmp/got-g11
+got: repo add: path is not a got repository or cache source: /private/tmp/got-g11 has no got publisher or cache records
+
+$ got daemon jobs list
+no jobs
+```
+
+Both commands print machine-readable JSON with `--json`, which is what a service wrapper reads:
+
+```console
+$ got daemon status --json
+{
+  "running": true,
+  "pid": 39101,
+  "version": "v0.1.2-137-g9b3762f",
+  "protocol": 1,
+  "endpoint": "",
+  "listen": "local",
+  "uptimeSeconds": 961,
+  "swarmAddrs": [
+    "127.0.0.1:59712"
+  ],
+  "stateDir": "/Users/muaddib/.local/state/got"
+}
+
+$ got daemon statistics --json
+{
+  "VerifiedBytesDownloaded": 0,
+  "VerifiedBytesUploaded": 0,
+  "Repositories": 1,
+  "Torrents": 2,
+  "ActivePeers": 0,
+  "Announces": 2,
+  "CacheBytes": 0,
+  "JobsSucceeded": 0,
+  "JobsFailed": 0,
+  "RestartRecoveryFailures": 0
+}
+```
+
+`got daemon stop` ends it; `got daemon start` brings it back, `--foreground` keeps it in the
+terminal for a service manager:
+
+```console
+$ got daemon stop
+daemon stopped
+$ got daemon status
+daemon not running (state /Users/muaddib/.local/state/got)
+```
+
+A second state root is a second profile — an isolated daemon that shares nothing with the
+default one:
+
+```console
+$ GOT_DAEMON_STATE_DIR=/tmp/got-g11/empty-state got daemon start
+daemon started: pid 41516, version v0.1.2-137-g9b3762f, protocol 1, state /tmp/got-g11/empty-state
+```
+
+### Pushing through the daemon
+
+The swarm stays read-only for everyone without the key: a BitTorrent peer can fetch and seed, but
+there is no way to publish into it anonymously. The one write path is a publication signed by the
+repository's key, and the only thing that accepts one is a daemon that holds that key and has the
+repository registered writable. `git push` to a `got::` remote — wrapped by `got push` — hands
+git's receive-pack conversation to that daemon, which validates the pack in quarantine, commits
+the pushed refs, signs the next sequence and starts seeding it: **the push is the publication**.
+
+Push needs canonical git ≥ 2.40 on both ends — the pushing machine (`got push` drives `git push`
+through `git-remote-got`) and the daemon host (receive-pack runs git's plumbing; the error is
+explicit: `receive-pack requires canonical git; this host has only the built-in engine`).
+Everything else in `got`, the daemon included, works with no git on `PATH`.
+
+Continuing the demo from a clone of the published repository:
+
+```console
+$ git remote set-url origin got::/tmp/got-g11/pointer.json   # push reads the pointer file
+$ git config user.name "Dev Clone"; git config user.email "dev@example.com"
+$ printf 'pushed through the daemon\n' > pushed.txt
+$ got add pushed.txt && got commit -m "pushed commit"
+053bba2aa70b30e575d5222fd9ba27c398ccaf28
+$ got push origin main
+To got::/tmp/got-g11/pointer.json
+   b7d6607..053bba2  main -> main
+$ got resolve --pointer /tmp/got-g11/pointer.json --peer 127.0.0.1:59712
+repository got1c6iwa5rmpwssoueyer7skfptqgbtsvkhdjn25icapmom2whame7q
+sequence 2
+digest fc6ce71c58e98e97b59ff3e21c853daa6850a263d6b0225ea5b20bdc0f35de20
+head refs/heads/main 053bba2aa70b30e575d5222fd9ba27c398ccaf28
+cached false
+ref refs/heads/main 053bba2aa70b30e575d5222fd9ba27c398ccaf28
+artifact 1b1090f5191537416dd1bff1c5a38a66a40317c9 f3554fb347ed17626491b5d4b58e6e72316a9c580adfe380a3cbf953a28180c9 498 bytes
+```
+
+Sequence 2 exists because the clone pushed: the daemon signed it, and the pushed commit is the
+snapshot's head. A consumer that clones the pointer now gets the pushed commit:
+
+```console
+$ got clone --pointer /tmp/got-g11/pointer.json --peer 127.0.0.1:59712 /tmp/got-g11/consumer
+Cloning into '/tmp/got-g11/consumer'...
+remote origin got::follow:/tmp/got-g11/pointer.json
+$ cat /tmp/got-g11/consumer/pushed.txt
+pushed through the daemon
+```
+
+The refusals, each with its remedy:
+
+```console
+$ git push origin main                                   # the clone's recorded origin is a pin (follow:…)
+git-remote-got: git push needs the repository's own pointer file: got::<git-dir>/got/pointer.json: follow:/tmp/got-g11/pointer.json: read follow:/tmp/got-g11/pointer.json: stat follow:/tmp/got-g11/pointer.json: no such file or directory
+
+$ GOT_NO_DAEMON=1 git push origin main                   # no daemon running at all
+git-remote-got: git push needs a running daemon with the repository registered: no daemon policy; start one with 'got daemon start' and register the repository with 'got daemon repo add'
+
+$ git push origin main                                   # a daemon that does not hold this repository
+git-remote-got: rpc error: code = PermissionDenied desc = remote is read-only: the daemon serving this pointer does not accept pushes
+```
+
+The last refusal is the honest one for the caller it names: a push addressed by the repository's
+own pointer already knows the repository exists, so a stranger's vaguer refusal ("not writable
+through receive-pack") is restated plainly — this daemon does not hold the repository's writable
+registration with the signing key. Push through the machine that holds the key, or run the daemon
+there.
+
+Authorization is not "knows the pointer": the daemon account pushing must be allowed by the
+daemon's user policy, and the repository must be registered writable on the daemon that holds the
+signing key. Default policy denies ref deletes and non-fast-forward updates. On a **remote
+daemon** — started by its operator with `got daemon start --remote-listen ADDR --remote-tls-cert
+… --remote-tls-key … --remote-basic-file …` (and `--remote-source-roots` bounding where
+repositories may be registered from; `--remote-public` to confirm a bind beyond loopback) — an
+administrator registers over TLS and pushes with `GOT_DAEMON_ENDPOINT` pointing there,
+authenticated with `GOT_REMOTE_CA`, `GOT_REMOTE_USER` and `GOT_DAEMON_PASSWORD` (or an echo-free
+terminal prompt). `start`/`stop` always administer the local host and refuse a remote endpoint;
+`status`, `statistics`, `repo` and `jobs` follow the endpoint when one is set. A remote clone or
+pull materializes the verified mirror on the daemon host — the checkout on your machine is still
+yours, and still local. The normative design — control API, quarantine and the atomic commit
+point, policy, crash recovery, and the acceptance evidence — is
+[`plan/daemon.md`](plan/daemon.md).
 
 ---
 
@@ -1023,21 +1267,14 @@ got: snapshot is for a different repository: pointer names got13czamzoh5i5qo3hf2
 
 ---
 
-## 10. Read-only by construction
+## 10. What stays read-only, and what is refused
 
-Publishing is one-way. The remote helper refuses to push:
+The swarm is read-only for anyone without the repository's signing key: an anonymous BitTorrent
+peer can fetch and seed, but there is no way to publish into it. The one write path is the
+daemon's authenticated push ([§7b](#7b-the-daemon-seeding-that-outlives-your-terminal)), which
+signs and publishes exactly like `got publish` does.
 
-```sh
-cd /tmp/got-g6/work2
-git push origin main
-```
-
-```
-git-remote-got: got repositories are read-only: git push is not supported (/tmp/got-g6/p3.json)
-push-exit=128
-```
-
-Unsupported inputs are refused loudly rather than published partially:
+Inputs that cannot be published honestly are refused loudly rather than published partially:
 
 ```sh
 cd /tmp/sha256repo
@@ -1091,7 +1328,11 @@ Consequences for you as a publisher:
 | `peer address "0.0.0.0:6882" is not dialable: 0.0.0.0 names no single host` | A `--peer`/`GOT_PEERS` hint named a wildcard or multicast address. Pass the address another machine would use: `192.168.1.20:6882` or `publisher.example.net:6882`. |
 | `peer address "nas": address nas: missing port in address` / `peer address "nas:0" has no dialable port` | Hints need a real port: the seeding side printed `seeders [192.168.1.20:52413]`, use that whole value. |
 | Only your own machine can clone | The publisher's announce address was a LAN address and the consumer is outside that LAN: the DHT advertises what the host can see, and NAT keeps the rest out. Put both on the same network, pass `--peer <public-host>:<port>`, or forward the port. |
-| `serving; press ctrl-c to stop` then the terminal closes | Seeding stopped; restart with `got serve --pointer <pointer>` to serve the same sequence. |
+| `serving; press ctrl-c to stop` then the terminal closes | The daemon that `init`/`publish` auto-started keeps the publication seeded ([§7b](#7b-the-daemon-seeding-that-outlives-your-terminal)) — check with `got daemon status`. With the daemon off (`GOT_NO_DAEMON=1`) or stopped, restart seeding with `got serve --pointer <pointer>`. |
+| `git push needs the repository's own pointer file: got::<git-dir>/got/pointer.json` | The origin pins a publication (`follow:…`) or names something else entirely. Pushes read the pointer file: `git remote set-url origin got::<path>/pointer.json`, then push ([§7b](#7b-the-daemon-seeding-that-outlives-your-terminal)). |
+| `git push needs a running daemon with the repository registered` | No daemon answered at the state root: start one (`got daemon start`) and make sure the repository is registered — `init`, `publish` and `serve` register automatically, or `got daemon repo add <git-dir>`. |
+| `remote is read-only: the daemon serving this pointer does not accept pushes` | The daemon you reached does not hold this repository's writable registration with the signing key. Push through the daemon on the machine that holds the key, or register the publisher source there (`got daemon repo add`; remote administrators do it over TLS). |
+| `got push needs a canonical git on PATH` / `receive-pack requires canonical git; this host has only the built-in engine` | Push is the one `got` flow that needs git: install git ≥ 2.40 on the pushing machine and on the daemon host that receives. Everything else, the daemon included, runs without it. |
 | Consumer says `Already up to date.` | Correct: the cache holds that exact snapshot. Publish a new commit to move the sequence. |
 | `dht discovery is disabled: the locator names no peers and discovery is off …` | A magnet with no `x.pe` needs discovery to find its swarm: set `GOT_DHT=on` (and `GOT_DHT_BOOTSTRAP` for a private swarm), pass `--peer <addr>`, or use the whole link `got publish`/`got serve` printed, which carries the publisher's address. |
 | `magnet could not be resolved and nothing is cached` | The publisher is gone and this cache never verified that info-hash: restart it (`got serve`) and use the link it prints. |
@@ -1111,6 +1352,7 @@ Consequences for you as a publisher:
 - [`concepts.md`](concepts.md) — how a publication is built and verified: chunks, snapshots, cache layout, security model.
 - [`decentralization.md`](decentralization.md) — the no-server model, threat model, offline behaviour, and what is shipped versus specified.
 - [`git.md`](git.md) — using a publication from plain `git` through `git-remote-got`.
+- [`plan/daemon.md`](plan/daemon.md) — the seeding daemon and the authenticated push: normative design, control API, acceptance evidence.
 - [`plan.md`](plan.md) — normative protocol decisions and the milestone history behind them.
 - [`feasibility.md`](feasibility.md) — evidence-backed spec (research output).
 - [`production-readiness.md`](production-readiness.md) — the observed gaps that stand between this and daily use, ranked, each with an issue.
