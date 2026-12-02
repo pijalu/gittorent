@@ -1,9 +1,11 @@
 # Daemon and persistent seeding plan
 
-Status: proposed requirements, not a description of shipped behavior. This
-document extends [`../plan.md`](../plan.md). It does not change the current
-read-only wire protocol or authorize an implementation to relax any existing
-publication verification.
+Status: implemented requirements — M20–M26 are shipped; §12 names the
+acceptance evidence for the push path and states what ran and what did not.
+This document extends
+[`../plan.md`](../plan.md). It does not change the current read-only wire
+protocol or authorize an implementation to relax any existing publication
+verification.
 
 The daemon's reason to exist is **seeding**. It keeps verified torrents,
 DHT/BEP 51 announcements, and publisher resumptions available after individual
@@ -346,9 +348,8 @@ transparent accelerator for a local checkout. Ordinary `git-remote-got`
 fetch/upload-pack requires the shared local verified mirror and therefore
 rejects a remote daemon endpoint with a remedy to unset that endpoint and use
 the local daemon or `GOT_NO_DAEMON=1`; it never silently downloads directly
-instead. The future
-M26 receive-pack stream is the explicit exception because its byte protocol
-and security boundary are designed separately.
+instead. The M26 receive-pack stream is the explicit exception because its
+byte protocol and security boundary are designed separately.
 
 Requests carry protocol version, idempotency key where mutation is possible,
 and a bounded repository identifier. Replies carry stable machine-readable
@@ -466,7 +467,7 @@ exfiltration or metrics-cardinality endpoint.
   opaque ID/URI rather than probing server filesystem paths.
 - TLS/Basic compromise authorizes only the configured daemon operations. It
   does not make a malicious snapshot valid. A publisher signing key held by a
-  future receive-pack daemon is a high-value secret; compromise of that daemon
+  receive-pack daemon is a high-value secret; compromise of that daemon
   is equivalent to compromise of that publisher identity until key rotation
   and recovery under the existing snapshot rules.
 - Daemon availability is not required for a correctly configured direct
@@ -492,7 +493,8 @@ milestone claims success based only on a unit mock.
    reuse/stale endpoint handling, and graceful drain.
 4. Add `--foreground`, `start`, `stop`, `status`, and health RPC. Test repeated
    start/stop, child failure, timeout, concurrent starters, CLI exit persistence,
-   and no idle timeout. Do not yet route fetch traffic through it.
+   and no idle timeout, before any fetch traffic routes through it (M21
+   switches fetch over; the check keeps the lifecycle honest in isolation).
 
 ### M21 — Shared transfer engine and source adapters
 
@@ -565,11 +567,31 @@ milestone claims success based only on a unit mock.
 
 ### M26 — Optional authenticated receive-pack publisher extension
 
-This is a separate milestone after M25, not a prerequisite for persistent
-seeding. Until it is complete, `git push`/`connect git-receive-pack` retains
-its current read-only behavior and `got publish` remains the publication flow.
+This was built after M25 as a separate milestone and is shipped. `git push`
+against a repository the daemon publishes now goes through the receive-pack
+publisher; an unregistered daemon still refuses every push, and `got publish`
+remains the publication flow for turning a repository into a pointer.
 
-## 12. Future authenticated `got push` / receive-pack design
+## 12. Authenticated `got push` / receive-pack design
+
+Shipped as specified in §12.1–§12.4. The acceptance evidence for the push
+path is the publisher suite (`internal/daemon/publisher*_test.go`), the
+helper unit tests (`internal/helper/receive_internal_test.go`), and the end
+to end pushes in `internal/e2e` (local read-only refusal, remote admin
+accepted / non-admin refused). What ran for M20–M26: `make check` (vet,
+staticcheck, lint, license, unit tests, cross-platform GOOS vet) and the
+full loopback e2e suite (`go test -tags e2e ./internal/e2e/`), including
+real Git pushes, real torrent transfers, daemon restarts and kill -9 crash
+recovery. Not run: `go test -race` end to end and a real-network soak with
+multiple hosts — the M25 acceptance items that need more than one machine
+(loopback topology and crash-recovery soak stand in for them, and
+`TestCrashRecoverySoakAfterSigkill` plus the dhtmulti relay suite cover the
+multi-client behavior on one host). Also not run natively: the platform IPC
+ACL suites (Unix peer credentials, Windows named-pipe ACLs) and service
+wrappers — the daemon socket is permission-checked by path (0700 state
+directory) and startup behavior under fd/disk exhaustion is covered by
+`TestLowFileDescriptorStartupRecovers` and
+`TestServeStartupFailsCleanWhenStateUnwritable`.
 
 ### 12.1 Scope and authorization
 
