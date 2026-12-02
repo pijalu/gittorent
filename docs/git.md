@@ -3,7 +3,8 @@
 `got` publishes a Git repository as signed snapshots over BitTorrent. You do not have to use `got`'s
 own commands to consume one: `git-remote-got` is a standard Git remote helper, so ordinary
 `git clone`, `git fetch`, `git pull` and `git ls-remote` work against a publication — as long as
-`git` ≥ 2.40 and the helper binary are installed.
+`git` ≥ 2.40 and the helper binary are installed. So does `git push` — through the seeding daemon
+when it holds the repository's key ([Push](#push)); without one it is refused with the remedy.
 
 This page is about that integration. For publishing, sharing and the protocol itself, read
 [`seeding.md`](seeding.md) and [`concepts.md`](concepts.md).
@@ -44,6 +45,11 @@ command that takes a remote:
 | `got::got1…` | the repository name, resolved through the DHT | discovery (see below) |
 | `got::follow:gotp1:…` | follow the newest publication, falling back to the pinned one | discovery, optionally |
 
+Pushes read the pointer file and nothing else: a push needs the repository's own pointer —
+`got::/path/pointer.json`, conventionally the publisher's `<git-dir>/got/pointer.json` — because
+that is what names the writable registered repository. A `follow:` pin is fetch-only. See
+[Push](#push).
+
 The disk wins over name matching: a locator that names an existing file is always read as that file,
 even when the name starts with `got1`. A `got1…` string that is neither a file nor a well-formed
 repository ID is refused with the expected shape (`got1` plus 52 base32 characters) instead of being
@@ -71,8 +77,9 @@ Everything below then behaves like any other remote:
 | `git pull` | `fetch` + fast-forward, through the same helper |
 | `git ls-remote` | lists the snapshot's refs (`refs/heads/*`, `refs/tags/*`) without touching the worktree |
 | `git remote add origin got::…` | works; this is exactly what `got clone` records |
-| `git remote set-url origin got::…` | works; use it to upgrade an old clone to `got::follow:…` |
+| `git remote set-url origin got::…` | works; use it to upgrade an old clone to `got::follow:…` — or to the bare pointer path before a push |
 | `git clone --depth 1 got::…` | works: the helper serves the whole mirror and Git truncates locally |
+| `git push` | through the key-holding daemon it publishes the next sequence and seeds it ([Push](#push)); without such a daemon it refuses with the remedy |
 
 A fetch is a contribution, not just a download: while the clone runs, this process serves and
 announces the chunks it verified, so the next consumer can get them from you.
@@ -152,18 +159,62 @@ A `got` clone in the same position is offered `got pull --merge` and `got rebase
 being left to figure it out — [`seeding.md`](seeding.md) §*Updating a clone* shows both. Which
 remedy a publisher prefers is the publisher's call, which is why the publish warns.
 
-## What does not work: push
+## Push
 
-`got` distributions are public and read-only, so `git push` is refused by name rather than
-attempting something that could corrupt a publication:
+The anonymous swarm stays read-only: a BitTorrent peer can fetch and seed, but there is no way to
+publish into it. The write path is the seeding daemon that holds the repository's signing key and
+has it registered writable — `git push` to a `got::` remote hands git's receive-pack conversation
+to that daemon, which validates the pushed pack, commits the refs, signs the next sequence and
+starts seeding it. The push is the publication; there is no server involved. The full walkthrough
+with the daemon-side story and every refusal is [`seeding.md`](seeding.md) §7b; the git-side
+shape:
 
 ```console
-$ git push
-git-remote-got: got repositories are read-only: git push is not supported (follow:gotp1:AS9N3Idjbky7jrnPvvPvFqdB3orA_iEKNI1tSWRG-EwzAQETOzPOUmS__DmZfqsmIWvcqXiyAQTAqACJz3s)
+$ git remote set-url origin got::/tmp/got-g11/pointer.json   # push reads the pointer file
+$ git config user.name "Dev Clone"; git config user.email "dev@example.com"
+$ printf 'pushed through the daemon\n' > pushed.txt
+$ git add pushed.txt && git commit -m "pushed commit"
+[main e7313ac] pushed commit
+ 1 file changed, 1 insertion(+)
+ create mode 100644 pushed.txt
+$ git push origin main
+To got::/tmp/got-g11/pointer.json
+   4f2bebd..e7313ac  main -> main
 ```
 
-There is no force-push, no `receive-pack`, no branch protection to configure: the write path does
-not exist. Publish a new snapshot from the source repository instead (`got publish`).
+A second client that cloned the publication before the push just pulls:
+
+```console
+$ git pull --ff-only
+From got::/tmp/got-g11/pointer.json
+   4f2bebd..e7313ac  main       -> origin/main
+Updating 4f2bebd..e7313ac
+Fast-forward
+ pushed.txt | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 pushed.txt
+```
+
+(The clones were made with `GOT_PEERS=<the daemon's swarm address> git clone "got::…", because
+this run's publisher had already left the foreground — the daemon keeps seeding, and `GOT_PEERS`
+is the git-side way to hand a client its address. The daemon-side story and the resolve/clone
+steps proving sequence 2 are in [`seeding.md`](seeding.md) §7b.)
+
+What you get without a daemon that holds the key:
+
+```console
+$ git push                                   # origin still the clone's recorded pin (follow:…)
+git-remote-got: git push needs the repository's own pointer file: got::<git-dir>/got/pointer.json: follow:/tmp/got-g11/pointer.json: read follow:/tmp/got-g11/pointer.json: stat follow:/tmp/got-g11/pointer.json: no such file or directory
+$ GOT_NO_DAEMON=1 git push origin main       # no daemon running at all
+git-remote-got: git push needs a running daemon with the repository registered: no daemon policy; start one with 'got daemon start' and register the repository with 'got daemon repo add'
+$ git push origin main                       # a daemon that does not hold this repository
+git-remote-got: rpc error: code = PermissionDenied desc = remote is read-only: the daemon serving this pointer does not accept pushes
+```
+
+There is still no force-push into the swarm and no anonymous write: pushes authenticate to the
+daemon, default policy denies ref deletes and non-fast-forward updates, and everything that lands
+is signed by the repository key exactly like a `got publish` would sign it. Publish a new snapshot
+from the source repository (`got publish`) when you hold the key and prefer the explicit path.
 
 ## Environment variables
 
@@ -183,6 +234,12 @@ down.
 | `GOT_MAX_UPLOAD` | cap on what this node sends, e.g. `500k`, `2M` (plain bytes/s also accepted) | unlimited |
 | `GOT_MAX_DOWNLOAD` | cap on what this node receives | unlimited |
 | `GOT_MAX_PEERS` | established connections per torrent | the library's default |
+| `GOT_NO_DAEMON` | `1` runs the helper without any daemon: fetches stay in-process, pushes refuse with the remedy | unset |
+| `GOT_DAEMON_STATE_DIR` | which local daemon a push talks to (state root; also isolates a profile for every daemon-touching command) | `$XDG_STATE_HOME/got`, else `~/.local/state/got` |
+| `GOT_DAEMON_ENDPOINT` | address of a remote daemon for pushes; a fetch refuses it — the helper works on the local verified mirror | none |
+| `GOT_REMOTE_CA` | CA certificate (PEM) used to authenticate the remote daemon | system roots |
+| `GOT_REMOTE_USER` | Basic-auth user on the remote daemon | none |
+| `GOT_DAEMON_PASSWORD` | that user's password (a prompt without echo is offered when only the user is set) | none |
 
 `GOT_PEERS` is the escape hatch for a network where discovery lands on an address the machine
 cannot dial:
@@ -218,7 +275,8 @@ connect
   verifies the mirror, then hands its stdin/stdout to `git upload-pack`. That is why fetching and
   cloning both work through one code path, and why serving a Git client still uses canonical Git:
   the client is Git itself.
-- `connect git-receive-pack` (a push) is refused with the message above.
+- `connect git-receive-pack` (a push) is piped byte for byte through the daemon's authenticated
+  receive-pack ([Push](#push)); with no daemon to receive it, refused with the remedy above.
 
 Warnings go to stderr prefixed with `got:`, because stdout carries the Git protocol and must never
 be polluted.
@@ -228,17 +286,21 @@ be polluted.
 | symptom | cause and fix |
 | --- | --- |
 | `exec: "git-remote-got": executable file not found in $PATH` | install the helper, or put the directory holding it on `PATH` |
-| `got repositories are read-only: git push is not supported (…)` | expected: there is no write path |
+| `git push needs the repository's own pointer file: got::<git-dir>/got/pointer.json` | the origin is a pin (`follow:…`) or another locator; pushes read the pointer file — `git remote set-url origin got::<path>/pointer.json` ([Push](#push)) |
+| `git push needs a running daemon with the repository registered` | no daemon answered at the state root: start one and register the repository (the full remedy list in [`seeding.md`](seeding.md) §7b) |
+| `remote is read-only: the daemon serving this pointer does not accept pushes` | the daemon reached does not hold this repository's writable registration with the signing key — push through the daemon that does ([Push](#push)) |
+| `git push needs a canonical git on PATH` / `receive-pack requires canonical git` | push is the one `got` flow that needs git, on both the client and the daemon host; install git ≥ 2.40 there |
 | `got: no dht item found for repository …` | name-only URLs need discovery: set `GOT_DHT_BOOTSTRAP`, or use a pointer/magnet/`gotp1:` link instead of `got1…` |
 | `got: cannot follow got1…: … dht discovery is disabled …; using the publication the origin pins` | a warning: `GOT_DHT=off` (or no reachable DHT) means the pinned publication answered from the cache. Nothing failed |
 | `got: following got1…: … timed out …; using the publication the origin pins (if the publisher is on this network, add --peer ADDR and run again)` | the name resolved to an address this machine cannot dial (typical on the publisher's own LAN). Add `GOT_PEERS=<lan-address:port>` |
 | `invalid magnet link: parameter "tr" is not supported in magnet v1` | got has no trackers: use `x.pe` hints, a bare info-hash with discovery on, or a name |
-| clone hangs after `Cloning into …` | no reachable peer holding the bytes. Check the publisher is still serving (`got serve`), and that its address is reachable from this machine |
+| clone hangs after `Cloning into …` | no reachable peer holding the bytes. Check a seeder is alive (`got daemon status`, or start one with `got serve`) and that its address is reachable from this machine; `GOT_PEERS` names one directly |
 
 ## Limits worth knowing before you plan around this
 
-- **Public and read-only.** Peer addresses are visible to the swarm; there is no access control and
-  no push.
+- **Public swarm, keyed writes.** Peer addresses are visible to the swarm; there is no access
+  control on the torrent path. The one write path is the daemon's authenticated push ([Push](#push));
+  anonymous peers stay read-only.
 - **Whole snapshots, not partial fetches.** A fetch transfers the chunks the mirror lacks, but
   "fetch just this branch" is not a smaller transfer: refs are chosen at publish time.
 - **A pin is reproducible, a follow is not.** A clone from a link is exactly the publication that
