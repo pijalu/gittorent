@@ -147,6 +147,10 @@ func consumerClonesPointer(t *testing.T, tools, root, pointer string, addrs []st
 		"GOT_PEERS="+strings.Join(addrs, ","),
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
+		// The git child of `got clone` must not inherit runner config: Git for
+		// Windows ships core.autocrlf=true, which rewrites checked-out bytes.
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CONFIG_SYSTEM="+os.DevNull,
 	)
 	// On Windows the built binary carries a .exe suffix; the tools dir is
 	// prepended to PATH either way so git can find git-remote-got there.

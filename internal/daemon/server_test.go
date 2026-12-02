@@ -128,18 +128,22 @@ func TestServeStopDrains(t *testing.T) {
 	if _, err := ReadPID(root); !errors.Is(err, ErrNoState) {
 		t.Fatalf("PID file after stop: %v, want ErrNoState", err)
 	}
-	// The endpoint must be gone: a fresh daemon can bind immediately. Windows
-	// named pipes can survive one dial after the listener closes, so poll
-	// briefly and require the refusal to stick.
+	// The endpoint must be gone: a fresh daemon can bind immediately. Dial is
+	// lazy — a target that answers nothing still "dials" — so the probe is a
+	// Health call, polled briefly because Windows can keep a pipe name
+	// observable for a moment after the listener closes.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		c2, err := DialLocal(context.Background(), root)
+		probe, err := DialLocal(context.Background(), root)
+		if err == nil {
+			_, err = probe.Health(context.Background())
+			_ = probe.Close()
+		}
 		if err != nil {
 			break
 		}
-		_ = c2.Close()
 		if time.Now().After(deadline) {
-			t.Fatal("dial after stop kept succeeding; want refused")
+			t.Fatal("health after stop kept succeeding; want refused")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

@@ -162,7 +162,9 @@ proto:
 
 # end-to-end tests drive real git + loopback torrents; they are tagged e2e.
 e2e:
-	$(GO) test -tags e2e ./... -count=1 -run 'E2E' -v
+	# The full loopback suite takes ~13 minutes on a fast laptop and CI runners
+	# are slower; go's default 10m test timeout cuts it off mid-suite.
+	$(GO) test -tags e2e ./... -count=1 -run 'E2E' -v -timeout 25m
 
 # e2e-network proves the tool on a real network rather than loopback: it publishes this
 # repository, then clones it from a Linux container that dials the host's LAN address,
