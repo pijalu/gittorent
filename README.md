@@ -9,8 +9,9 @@ single object reaches your working copy.
 You get a mirror that keeps working when the origin, the DNS name or the hosting provider does
 not — as long as someone, anywhere, still seeds.
 
-- **Read-only by design.** `got` distributes repositories; `git push` is refused with a clear
-  error. It is not a forge and not a replacement for your write workflow.
+- **Read-only swarm, keyed writes.** Anonymous peers can only read. A push publishes through the
+  daemon that holds the repository's signing key (`got push`, or `git push` to a `got::` remote) —
+  the same torrents, the same signatures, no server, no forge.
 - **Public by design.** Torrents carry no access control and expose peer addresses. Publish
   public repositories only.
 - **No server in the path.** No tracker, no index, no account, no official seeder.
@@ -49,7 +50,16 @@ to let someone else clone this repository, send them the line above starting wit
 ```
 
 `got publish` stays in the foreground on purpose: that process **is** the swarm, so keep it
-running while others clone.
+running while others clone. When you do press ctrl-c, the seed does not die with it: the `got`
+daemon — started automatically, once per user, the first time a command needs one — takes over the
+publication and keeps announcing and serving. Ask it, and stop it when you no longer want to seed:
+
+```console
+$ got daemon statistics
+verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2
+$ got daemon stop
+daemon stopped
+```
 
 That `share` line is the whole address of the repository — 89 characters, with the repository
 identity, the exact publication and a peer to ask, so it survives a chat message unedited:
@@ -123,8 +133,10 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
    repository name is resolved through the DHT. All of them are hints: the signature decides what
    is accepted.
 5. **Git is optional.** `got` is an all-in-one client: `init`, `add`, `commit`, `log`, `diff`,
-   `branch`, `merge`, `rebase`, `tag`, `publish`, `clone`, `pull` work with **no `git` binary on
-   `PATH`**. When git is installed, `got` uses it as the authoritative engine.
+   `branch`, `merge`, `rebase`, `tag`, `publish`, `clone`, `pull`, `daemon` work with **no `git`
+   binary on `PATH`**. When git is installed, `got` uses it as the authoritative engine. The one
+   flow that needs git on both ends is a push: `got push` drives canonical `git push` on the
+   client, and the receiving daemon runs git's receive-pack.
 
 ## Install
 
@@ -156,6 +168,8 @@ got v0.1.2
 | hand the publication over as a file | `got publish --pointer pointer.json --torrent repo.torrent` |
 | re-seed every recorded publication | `got serve --pointer pointer.json` |
 | serve everything this cache holds | `got seed` |
+| keep seeding after ctrl-c | the daemon does it — check with `got daemon status` · `got daemon statistics`, stop with `got daemon stop`, run one explicitly with `got daemon start` |
+| push a commit into the swarm | `got push origin main` (drives `git push`; the publisher's daemon holds the key) |
 | share it with someone | send them the `share gotp1:…` line `got publish` prints |
 | clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |
 | update a clone | `got pull` (in the clone; add `--merge` when it diverged, or `got rebase`) · `git pull` when git is installed |
@@ -165,7 +179,7 @@ got v0.1.2
 
 Notes that save an afternoon: flags are Go-style, so it is `got commit -a -m "msg"`, never
 `-am`; `got merge` fast-forwards when it can, otherwise it makes a merge commit (whole files only
-— a path changed on both sides is refused); there is no `push`, `reset`, `stash` or
+— a path changed on both sides is refused); there is no `reset`, `stash` or
 `cherry-pick`; and running any command from a subdirectory applies it to the
 repository that contains it, as git does.
 
@@ -177,7 +191,8 @@ The README stops at "it works, here is how to drive it". Everything else has its
 | --- | --- |
 | understand how it works before trusting it | [`docs/concepts.md`](docs/concepts.md) — snapshots, chunks, cache layout, verification order, security model |
 | publish, re-seed, share and troubleshoot | [`docs/seeding.md`](docs/seeding.md) — the publisher guide, every command and error |
-| use the protocol with plain `git` | [`docs/git.md`](docs/git.md) — `git-remote-got`, `got::` URLs, `git clone/fetch/pull`, push refusal, env vars |
+| keep a seed alive after you close the terminal | [`docs/seeding.md`](docs/seeding.md) — the daemon, its registry and jobs, remote daemons, authenticated push (design in [`docs/plan/daemon.md`](docs/plan/daemon.md)) |
+| use the protocol with plain `git` | [`docs/git.md`](docs/git.md) — `git-remote-got`, `got::` URLs, `git clone/fetch/pull`, pushing through the daemon, env vars |
 | know why there is no server and what that costs | [`docs/decentralization.md`](docs/decentralization.md) — identity, discovery, threat model, offline behaviour |
 | run it on macOS, Linux or Windows | [`docs/platforms.md`](docs/platforms.md) — per-target test status and platform-specific code |
 | judge whether it is ready for work you depend on | [`docs/production-readiness.md`](docs/production-readiness.md) — the observed gaps, ranked, each with an issue |
@@ -190,7 +205,10 @@ The README stops at "it works, here is how to drive it". Everything else has its
 Early (`v0.1.2`) but honest: the whole vertical slice is implemented and tested end to end
 against real `git`. These limits are deliberate scope, not bugs:
 
-- **Read-only.** No write path; `git push` fails with an explicit error.
+- **Read-only swarm; writes are keyed, not anonymous.** Peers without the signing key can only
+  read. `got push`/`git push` into a `got::` remote publishes the next sequence through the daemon
+  that holds the key (canonical git required on both ends); with no daemon, it refuses with an
+  explicit error.
 - **SHA-1 repositories only.** SHA-256 repositories are refused at init and at publish.
 - **Networking works, and the proof has widened.** `got` listens on every interface by default,
   advertises a routable address (a bound host, the host's outbound address, or the router's
