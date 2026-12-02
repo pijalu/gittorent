@@ -164,7 +164,9 @@ func TestE2ETrackerMagnet(t *testing.T) {
 	if !strings.Contains(result.Magnet, "tr=") {
 		t.Fatalf("magnet %q carries no tr= hints", result.Magnet)
 	}
-	// The link is the only input; DHT is off, so tr= is the discovery.
+	// The link is the only input; DHT is off, so the publisher's x.pe hint is
+	// what makes it resolvable, and the tr= hints are what the consumer
+	// announces to once the torrent mounts (the tracker sees both peers).
 	cloneDir := filepath.Join(h.root, "magnet-tracker-clone")
 	cache := filepath.Join(h.root, "magnet-tracker-cache")
 	env := envWith(gotOnlyEnv(cache), "GOT_FETCH_TIMEOUT=60s")

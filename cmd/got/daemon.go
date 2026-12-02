@@ -497,9 +497,9 @@ func runDaemonStatistics(args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(stats)
 	}
-	fmt.Printf("verified downloaded %d B, uploaded %d B; repositories %d, torrents %d, peers %d, announces %d\n",
+	fmt.Printf("verified downloaded %d B, uploaded %d B; repositories %d, torrents %d, peers %d, announces %d, tracker_announcing %d\n",
 		stats.VerifiedBytesDownloaded, stats.VerifiedBytesUploaded,
-		stats.Repositories, stats.Torrents, stats.ActivePeers, stats.Announces)
+		stats.Repositories, stats.Torrents, stats.ActivePeers, stats.Announces, stats.TrackerAnnouncing)
 	return nil
 }
 
@@ -520,9 +520,9 @@ func remoteDaemonStatistics(ctx context.Context, settings daemon.Settings, remot
 		enc.SetIndent("", "  ")
 		return enc.Encode(raw)
 	}
-	fmt.Printf("remote daemon at %s: verified downloaded %d B, uploaded %d B; repositories %d, torrents %d, peers %d, announces %d\n",
+	fmt.Printf("remote daemon at %s: verified downloaded %d B, uploaded %d B; repositories %d, torrents %d, peers %d, announces %d, tracker_announcing %d\n",
 		settings.Endpoint,
 		raw.GetVerifiedBytesDownloaded(), raw.GetVerifiedBytesUploaded(),
-		raw.GetRepositories(), raw.GetTorrents(), raw.GetActivePeers(), raw.GetAnnounces())
+		raw.GetRepositories(), raw.GetTorrents(), raw.GetActivePeers(), raw.GetAnnounces(), raw.GetTrackerAnnouncing())
 	return nil
 }

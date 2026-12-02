@@ -245,6 +245,7 @@ type LocalStats struct {
 	Torrents                int32
 	ActivePeers             int32
 	Announces               int64
+	TrackerAnnouncing       int64
 	CacheBytes              int64
 	JobsSucceeded           int64
 	JobsFailed              int64
@@ -363,6 +364,7 @@ func StatisticsLocal(stateDir string) (*LocalStats, error) {
 		Torrents:                raw.Torrents,
 		ActivePeers:             raw.ActivePeers,
 		Announces:               raw.Announces,
+		TrackerAnnouncing:       raw.TrackerAnnouncing,
 		CacheBytes:              raw.CacheBytes,
 		JobsSucceeded:           raw.JobsSucceeded,
 		JobsFailed:              raw.JobsFailed,
