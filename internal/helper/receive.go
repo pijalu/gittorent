@@ -18,6 +18,8 @@ import (
 	"github.com/pijalu/gittorent/internal/gitproto"
 	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/pointer"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // ErrPushNeedsDaemon reports a push against a got:: remote with no daemon to
@@ -115,7 +117,7 @@ func dialPushDaemon(ctx context.Context, pointerPath string) (*daemon.Client, fu
 func pumpReceivePack(ctx context.Context, stream gotdv1.Publisher_ReceivePackClient, in *bufio.Reader, stdout io.Writer) error {
 	refused, err := receiveAdvertisement(stream, stdout)
 	if err != nil {
-		return err
+		return explainReadOnly(err)
 	}
 	if refused != nil {
 		return refusalError(refused)
@@ -160,6 +162,24 @@ func refusalError(st *gotdv1.ReceiveStatus) error {
 		return fmt.Errorf("push refused: %s", st.Message)
 	}
 	return nil
+}
+
+// explainReadOnly restates the daemon's generic anti-enumeration refusal for
+// the one caller who cannot be misled by it: a push addressed by the
+// repository's own pointer already knows the repository exists (§12.1), so
+// "not writable through receive-pack" means, honestly, that this publication
+// is read-only from where they stand. Every other refusal keeps its message —
+// in particular the administrator requirement for remote daemons.
+func explainReadOnly(err error) error {
+	st := status.Code(err)
+	if st != codes.PermissionDenied {
+		return err
+	}
+	if strings.Contains(status.Convert(err).Message(), "not writable through receive-pack") {
+		return status.Error(codes.PermissionDenied,
+			"remote is read-only: the daemon serving this pointer does not accept pushes")
+	}
+	return err
 }
 
 // streamGitRequest forwards Git's receive-pack request: pkt-line command

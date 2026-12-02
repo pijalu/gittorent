@@ -89,7 +89,12 @@ func (h *harness) publish() *publish.Result {
 		RepoPath:    h.repoDir,
 		PointerPath: h.pointer,
 		TorrentPath: h.torrent,
-		Now:         func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
+		// The suite runs on one machine, so the seeder pins loopback: the
+		// address a wildcard bind would probe for (primary outbound, UPnP)
+		// depends on the LAN around the test, which adds minutes of router
+		// chatter and makes peer lists vary between runs.
+		ListenAddr: "127.0.0.1:0",
+		Now:        func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
 		h.t.Fatalf("publish: %v", err)

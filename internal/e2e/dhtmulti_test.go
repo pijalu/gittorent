@@ -337,7 +337,11 @@ func TestE2EExplicitPeerAlwaysWorks(t *testing.T) {
 	h := newHarness(t)
 	commitRange(t, h.repoDir, "pinned", 0, 3, 180*1024)
 	publisher := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
-		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--offline")
+		"publish", "--repo", h.repoDir, "--pointer", h.pointer, "--offline",
+		// Loopback keeps the advertised peer list deterministic: a wildcard
+		// bind probes the LAN (primary outbound, UPnP) and can report more
+		// than one address depending on the router around the test.
+		"--listen", "127.0.0.1:0")
 	if err := h.waitForSequence(1, 90*time.Second); err != nil {
 		t.Fatalf("offline publish: %v\n%s", err, publisher.output())
 	}

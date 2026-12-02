@@ -81,6 +81,24 @@ func TestPumpRefusalSurfacesWithoutGitStdin(t *testing.T) {
 	}
 }
 
+// TestPumpExplainsReadOnlyRefusal pins the user-facing half of the
+// anti-enumeration contract: the daemon refuses a push for a repository it
+// does not publish with one generic message (§12.1), but the helper's caller
+// addressed this repository by its own pointer, so the generic text becomes
+// the honest explanation — the publication is read-only from where they stand.
+func TestPumpExplainsReadOnlyRefusal(t *testing.T) {
+	stream := &fakeReceiveStream{errs: []error{
+		status.Error(codes.PermissionDenied, "repository got1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not writable through receive-pack"),
+	}}
+	err := pumpReceivePack(context.Background(), stream, bufio.NewReader(hangingReader{}), io.Discard)
+	if err == nil {
+		t.Fatal("pump accepted a refused session")
+	}
+	if !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("generic refusal %q does not explain read-only", err)
+	}
+}
+
 // TestPumpForwardsAdvertisementThenStatus pins the happy path: the first
 // reply event is forwarded to Git before the request is pumped, and the
 // terminal status decides the exit.
