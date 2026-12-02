@@ -65,7 +65,15 @@ note "preparing a bare copy of $REPO_PATH"
 git clone --bare "$REPO_PATH" "$WORK/origin.git" >/dev/null 2>&1 || fail "bare clone"
 # CI checkouts are detached-HEAD, so the bare clone can lack branches; give it one so
 # publish resolves a normal HEAD instead of a tag-only fallback that git fsck rejects.
-git -C "$WORK/origin.git" update-ref refs/heads/main HEAD || fail "branch main"
+# Extra heads from a developer checkout are removed too: the publication follows what
+# HEAD names plus the tags, and the ref comparison below holds the line. HEAD's hash
+# is captured while the clone's symref is still intact — deleting the branch it
+# names would leave HEAD dangling.
+HEAD_OID=$(git -C "$WORK/origin.git" rev-parse HEAD) || fail "resolve HEAD"
+for ref in $(git -C "$WORK/origin.git" for-each-ref --format='%(refname)' refs/heads); do
+	[ "$ref" = refs/heads/main ] || git -C "$WORK/origin.git" update-ref -d "$ref"
+done
+git -C "$WORK/origin.git" update-ref refs/heads/main "$HEAD_OID" || fail "branch main"
 git -C "$WORK/origin.git" symbolic-ref HEAD refs/heads/main || fail "HEAD symref"
 "$WORK/host/got" init --repo "$WORK/origin.git" --bare --user "e2e <e2e@example.invalid>" \
 	>/dev/null || fail "got init"
