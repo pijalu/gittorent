@@ -108,8 +108,8 @@ tools:
 	GOBIN=$(GOBIN) $(GO) install $(PROTOC_GEN_GO_MOD)@$(PROTOC_GEN_GO_VERSION)
 	GOBIN=$(GOBIN) $(GO) install $(PROTOC_GEN_GO_GRPC_MOD)@$(PROTOC_GEN_GO_GRPC_VERSION)
 	@set -e; for spec in \
-		"$(BUF) $(BUF_MOD)/cmd/buf $(BUF_VERSION)" \
-		"$(PROTOC_GEN_GO) $(PROTOC_GEN_GO_MOD) $(PROTOC_GEN_GO_VERSION)" \
+		"$(BUF) $(BUF_MOD) $(BUF_VERSION)" \
+		"$(PROTOC_GEN_GO) google.golang.org/protobuf $(PROTOC_GEN_GO_VERSION)" \
 		"$(PROTOC_GEN_GO_GRPC) $(PROTOC_GEN_GO_GRPC_MOD) $(PROTOC_GEN_GO_GRPC_VERSION)"; do \
 		set -- $$spec; \
 		$(GO) version -m "$$1" | awk -v bin="$$1" -v mod="$$2" -v ver="$$3" \
