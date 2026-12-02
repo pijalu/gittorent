@@ -49,6 +49,14 @@ func newRootStorage() *rootStorage {
 }
 
 // cleanRoot resolves a root directory to the form storage bindings compare.
+// The form is the canonical one: symlinks resolved, which on Windows also
+// expands 8.3 short names. The daemon seeds from the registry's canonical
+// source paths and quiesces with roots spelled the way they were configured
+// — Go's TempDir is /var/... on macOS and C:\Users\RUNNER~1\... on Windows
+// while the canonical forms are /private/var/... and C:\Users\runneradmin\...
+// — and only the canonical form makes those the same root. A directory that
+// no longer exists cannot be canonicalized, so its absolute spelling stands
+// in: releasing the root of deleted bytes still works.
 func cleanRoot(root string) (string, error) {
 	if root == "" {
 		return "", fmt.Errorf("%w: root directory is empty", ErrBadRoot)
@@ -56,6 +64,9 @@ func cleanRoot(root string) (string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve %s: %v", ErrBadRoot, root, err)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
 	}
 	return filepath.Clean(abs), nil
 }
@@ -82,6 +93,9 @@ func (s *rootStorage) Bind(hash metainfo.Hash, root string) error {
 // directory) to an unbound info-hash and returns the root that now owns it,
 // so a transfer the engine fetches itself always has storage to write into.
 func (s *rootStorage) BindOrFallback(hash metainfo.Hash, fallback string) string {
+	if cleaned, err := cleanRoot(fallback); err == nil {
+		fallback = cleaned
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if root, ok := s.byHash[hash]; ok {

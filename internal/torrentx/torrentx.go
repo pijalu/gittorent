@@ -53,7 +53,15 @@ func DirStorage(dir string) storage.ClientImplCloser {
 		ClientBaseDir:   dir,
 		PieceCompletion: storage.NewMapPieceCompletion(),
 		UsePartFiles:    g.Some(false),
-		Logger:          logx.Slogger(),
+		// Classic file IO, not the library's mmap default: got seeds bytes in
+		// directories it does not own exclusively — a publisher can restage,
+		// a coordinated prune deletes and rewrites — and the library says a
+		// mapped file must not be replaced or truncated underneath the
+		// mapping (that faults the process instead of erroring). Classic IO
+		// also keeps no handle between reads, so a seeding torrent never
+		// pins a pack on Windows for longer than a read takes.
+		DisableMmap: true,
+		Logger:      logx.Slogger(),
 	})
 }
 
