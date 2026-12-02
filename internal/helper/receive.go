@@ -14,9 +14,9 @@ import (
 	"os"
 	"strings"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/daemon"
 	"github.com/pijalu/gittorent/internal/gitproto"
+	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/pointer"
 )
 
@@ -105,27 +105,59 @@ func dialPushDaemon(ctx context.Context, pointerPath string) (*daemon.Client, fu
 	return c, func() { _ = c.Close() }, nil
 }
 
-// pumpReceivePack drives the two halves of the conversation: Git's stdin
-// becomes command frames and then raw pack frames, and the daemon's events
-// become Git's stdout. The terminal status decides the helper's exit.
+// pumpReceivePack drives the two halves of the conversation. The daemon's
+// first reply is the ref advertisement, and Git sends nothing until it has
+// read it — so the advertisement is forwarded before the request is pumped,
+// and a session refused before that point surfaces without waiting on Git
+// (§12.2). The request side then runs free: its outcome no longer matters
+// once the daemon's terminal status has arrived, and the helper's lifetime
+// ends with this function.
 func pumpReceivePack(ctx context.Context, stream gotdv1.Publisher_ReceivePackClient, in *bufio.Reader, stdout io.Writer) error {
-	sendErr := make(chan error, 1)
+	refused, err := receiveAdvertisement(stream, stdout)
+	if err != nil {
+		return err
+	}
+	if refused != nil {
+		return refusalError(refused)
+	}
 	go func() {
-		sendErr <- streamGitRequest(stream, io.MultiReader(in, os.Stdin))
+		_ = streamGitRequest(stream, io.MultiReader(in, os.Stdin))
 	}()
 	status, recvErr := receiveGitReply(stream, stdout)
-	sendFailure := <-sendErr
 	if recvErr != nil {
 		return recvErr
-	}
-	if sendFailure != nil {
-		return fmt.Errorf("send push to the daemon: %w", sendFailure)
 	}
 	if status == nil {
 		return fmt.Errorf("receive-pack session ended without a status")
 	}
-	if status.Code != gotdv1.ErrorCode_ERROR_CODE_OK {
-		return fmt.Errorf("push refused: %s", status.Message)
+	return refusalError(status)
+}
+
+// receiveAdvertisement reads the daemon's first reply event: the ref
+// advertisement bytes, or a terminal status when the session is refused
+// before any protocol bytes exist. It returns the status only in the latter
+// case.
+func receiveAdvertisement(stream gotdv1.Publisher_ReceivePackClient, stdout io.Writer) (*gotdv1.ReceiveStatus, error) {
+	ev, err := stream.Recv()
+	if err != nil {
+		return nil, fmt.Errorf("receive-pack reply: %w", err)
+	}
+	if d := ev.GetData(); d != nil {
+		if _, err := stdout.Write(d); err != nil {
+			return nil, fmt.Errorf("write git reply: %w", err)
+		}
+	}
+	if st := ev.GetStatus(); st != nil {
+		return st, nil
+	}
+	return nil, nil
+}
+
+// refusalError turns a terminal ReceiveStatus into the helper's exit error;
+// an OK status means the push was accepted.
+func refusalError(st *gotdv1.ReceiveStatus) error {
+	if st.Code != gotdv1.ErrorCode_ERROR_CODE_OK {
+		return fmt.Errorf("push refused: %s", st.Message)
 	}
 	return nil
 }
