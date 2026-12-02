@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>got — Git Over Torrent</title>
-<meta name="description" content="got publishes a Git repository once and lets everyone clone it from each other over BitTorrent. Signed snapshots, no server, read-only.">
+<meta name="description" content="got publishes a Git repository once and lets everyone clone it from each other over BitTorrent. Signed snapshots, no server; the swarm is read-only, writes are keyed.">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='16' font-weight='700' fill='%236ee7b7' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/site.css">
@@ -37,9 +37,8 @@
   does not — as long as someone, anywhere, still seeds.</p>
   <ul class="pillrow">
     <li class="pill">v0.1.2</li>
-    <li class="pill warn">read-only</li>
+    <li class="pill warn">keyed writes</li>
     <li class="pill warn">public only</li>
-    <li class="pill warn">loopback peers only</li>
     <li class="pill">GPL-3.0-or-later</li>
   </ul>
   <div class="actions">
@@ -66,8 +65,9 @@ got add README.md &amp;&amp; got commit -m "first commit"
       the project becomes a different repository; never commit it.</p>
     </li>
 
-    <li>Publish and seed. The command stays in the foreground on purpose: that process
-      <em>is</em> the swarm. The first line is the whole address of the repository — about 90
+    <li>Publish and seed. The command seeds in the foreground while it runs — and on ctrl-c the
+      daemon takes the swarm over, so the publication keeps seeding after the terminal closes.
+      The first line is the whole address of the repository — about 90
       characters, small enough to send to someone.
       <pre class="wrap">got publish --pointer /tmp/got-share/pointer.json
 <span class="k">share</span> gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
@@ -80,7 +80,11 @@ got add README.md &amp;&amp; got commit -m "first commit"
 <span class="k">seeders</span> [192.168.0.137:58540]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"</pre>
-    </li>
+        <p class="small muted">Ctrl-c hands the swarm to <code>got daemon</code>, which keeps
+        announcing what you published from its registry — <a
+        href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">§7b of the publisher
+        guide</a> walks the whole takeover.</p>
+      </li>
 
     <li>Clone it, on another machine, holding nothing but that line:
       <pre class="wrap">got clone gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw copy
@@ -179,7 +183,7 @@ artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95c
       <tr><th>Area</th><th>Today</th></tr>
     </thead>
     <tbody>
-      <tr><td>Write path</td><td>None. <code>git push</code> fails with an explicit read-only error.</td></tr>
+      <tr><td>Write path</td><td>Keyed, not anonymous: <code>got push</code> authenticates with the repository's signing key and publishes the next snapshot through the daemon, which seeds it like any other publication. A stranger gets an explicit read-only refusal. <a href="https://github.com/pijalu/gittorent/blob/main/docs/git.md#push">Push, end to end</a>.</td></tr>
       <tr><td>Object format</td><td>SHA-1 only; SHA-256 repositories are refused at init and publish.</td></tr>
       <tr><td>Peers</td><td>Any address another machine can dial — LAN, WAN, or a DNS name. The socket listens on every interface and asks the router to map its port over UPnP/NAT-PMP; discovery is DHT, PEX, uTP and IPv6. Reaching a peer across a hostile NAT is still <em>unproven</em>.</td></tr>
       <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
@@ -196,8 +200,9 @@ artifact 1195eba3e1c2147992cabfaaa9adc5a28e3793be 5c94bd974c882aa7efd3f24948a95c
 
 <section id="install" class="wrap">
   <h2>Install</h2>
-  <p>Requires <strong>Go ≥ 1.26</strong> (and <strong>git ≥ 2.40</strong> for the test suite and for
-  <code>git clone got://…</code>; the <code>got</code> binary itself needs no git).</p>
+  <p>Requires <strong>Go ≥ 1.26</strong> (and <strong>git ≥ 2.40</strong> for the test suite, for
+    <code>git clone got://…</code> and for pushes on both ends; the <code>got</code> binary itself
+    needs no git).</p>
   <ol class="steps">
     <li>Install both binaries — <code>got clone</code> drives <code>git-remote-got</code>, which
     must sit beside <code>got</code> or on <code>PATH</code>:
@@ -226,9 +231,11 @@ make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)
     <li>Applied refs equal the signed refs map, exactly.</li>
   </ul>
   <p>Trust rests on the repository key, not on the transport: a hostile locator can only make a
-  client fetch bytes that fail verification. Torrents add no privacy — publishing reveals peer
-  addresses and there is no access control. Published snapshots cannot be revoked, only
-  superseded; if a secret reaches a published commit, rotate the secret.</p>
+    client fetch bytes that fail verification. Writes are keyed the same way — a push must be
+    authorized by the repository's signing key, and the daemon refuses anonymous ones. Torrents
+    add no privacy — publishing reveals peer addresses and there is no access control. Published
+    snapshots cannot be revoked, only superseded; if a secret reaches a published commit, rotate
+    the secret.</p>
 </section>
 
 <section id="docs" class="wrap">
@@ -241,14 +248,16 @@ make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)
     </div>
     <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">Publishing and seeding</a></h3>
-      <p class="small muted">Step-by-step publisher guide: keys, the publish/serve loop, state
-      tree, sharing caveats, every error with its cause.</p>
+      <p class="small muted">Step-by-step publisher guide: keys, the publish/serve loop, the
+      daemon that outlives your terminal, state tree, sharing caveats, every error with its
+      cause.</p>
     </div>
     <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/git.md">With plain git</a></h3>
       <p class="small muted">Consume a publication with the Git you already have:
       <code>git-remote-got</code>, <code>got::</code> URLs, <code>git clone/fetch/pull</code>,
-      the push refusal, and the environment variables that reach the helper.</p>
+      pushing through the daemon, the refusals you can meet, and the environment variables that
+      reach the helper.</p>
     </div>
     <div class="card">
       <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/decentralization.md">Decentralised operation</a></h3>
