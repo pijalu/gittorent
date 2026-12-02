@@ -6,9 +6,13 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -431,13 +435,54 @@ func requirePushAccepted(t *testing.T, p *pushClient, refs ...string) {
 // pushed head is served (§12.4); content is the caller's assertion.
 func verifyFreshCloneHead(t *testing.T, root, gitDir, wantOID string) string {
 	t.Helper()
+	tools, err := cloneTools()
+	if err != nil {
+		t.Fatalf("build git-remote-got: %v", err)
+	}
 	cloneDir := filepath.Join(root, "clone")
-	gittest.Git(t, root, "clone", "-q", "got::"+filepath.Join(gitDir, "got", "pointer.json"), cloneDir)
+	cmd := gittest.Command(t, root, "clone", "-q", "got::"+filepath.Join(gitDir, "got", "pointer.json"), cloneDir)
+	// Git discovers remote helpers on PATH; prepend the freshly built helper
+	// so the test does not depend on a global install.
+	replaced := false
+	for i, kv := range cmd.Env {
+		if strings.HasPrefix(kv, "PATH=") {
+			cmd.Env[i] = "PATH=" + tools + string(os.PathListSeparator) + kv[len("PATH="):]
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		cmd.Env = append(cmd.Env, "PATH="+tools)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git clone from the daemon's pointer: %v\n%s", err, out)
+	}
 	if head := gittest.Head(t, cloneDir); head != wantOID {
 		t.Fatalf("fresh clone head = %s, want %s", head, wantOID)
 	}
 	return cloneDir
 }
+
+// cloneTools builds git-remote-got once for the whole test binary, the way
+// the e2e harness does: git runs remote helpers from PATH, and a machine
+// without a global install must still be able to clone got:: remotes.
+var cloneTools = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "got-daemon-clone-bin-*")
+	if err != nil {
+		return "", err
+	}
+	name := "git-remote-got"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", filepath.Join(dir, name), "./cmd/git-remote-got")
+	build.Dir = "../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", errors.New(strings.TrimSpace(string(out)) + ": " + err.Error())
+	}
+	return dir, nil
+})
 
 func verifyFreshClone(t *testing.T, root, gitDir, wantOID string) {
 	t.Helper()
