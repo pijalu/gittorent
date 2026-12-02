@@ -238,6 +238,10 @@ func (s *Seeder) Uploaded(infoHash string) int64 { return s.peer.Uploaded(infoHa
 // ActivePeers reports how many peer connections one seeded torrent holds right now.
 func (s *Seeder) ActivePeers(infoHash string) int { return s.peer.ActivePeers(infoHash) }
 
+// TrackerAnnouncing is the peer gauge under the seeder's name: how many of the
+// mounted torrents carry announce URLs after the configured tiers merged in.
+func (s *Seeder) TrackerAnnouncing() int64 { return s.peer.TrackerAnnouncing() }
+
 // Name returns the first seeded artifact's file name.
 func (s *Seeder) Name() string {
 	if len(s.names) == 0 {

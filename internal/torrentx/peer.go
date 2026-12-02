@@ -79,6 +79,12 @@ type Peer struct {
 	addrs    []string
 	trackers [][]string
 
+	// announceEnabled mirrors the client config after the Trackers/NoAnnounce
+	// flips in OpenPeer. The flip has no other externally visible effect, so
+	// it is stored for TrackersEnabled to report, the way the peer cap is
+	// observed through ActivePeers.
+	announceEnabled bool
+
 	mu     sync.Mutex
 	hashes []string
 	byHash map[string]*torrent.Torrent
@@ -116,11 +122,12 @@ func OpenPeer(cfg PeerConfig) (*Peer, error) {
 		return nil, fmt.Errorf("start torrent peer: %w", err)
 	}
 	peer := &Peer{
-		client:   client,
-		dataDir:  cfg.DataDir,
-		addrs:    listenAddrs(client),
-		trackers: cfg.Trackers,
-		byHash:   make(map[string]*torrent.Torrent),
+		client:          client,
+		dataDir:         cfg.DataDir,
+		addrs:           listenAddrs(client),
+		trackers:        cfg.Trackers,
+		announceEnabled: !clientCfg.DisableTrackers,
+		byHash:          make(map[string]*torrent.Torrent),
 	}
 	if len(peer.addrs) == 0 {
 		partErr := peer.Close()
@@ -159,11 +166,16 @@ func (p *Peer) Hashes() []string {
 	return append([]string(nil), p.hashes...)
 }
 
-// TrackerAnnouncing reports how many mounted torrents carry at least one
-// announce URL, so a statistics consumer can see tracker announcing is live.
-// It is a gauge of torrents with trackers, not an announce success count: the
-// announce schedule belongs to the client library.
+// TrackerAnnouncing reports how many mounted torrents this peer announces to
+// trackers, so a statistics consumer can see tracker announcing is live. It
+// is a gauge of torrents with trackers, not an announce success count: the
+// announce schedule belongs to the client library. A NoAnnounce peer reports
+// zero even when its torrents carry announce URLs — the gauge measures
+// announcing, and the carriers live in the pointer and metainfo on disk.
 func (p *Peer) TrackerAnnouncing() int64 {
+	if !p.announceEnabled {
+		return 0
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var n int64
@@ -175,6 +187,12 @@ func (p *Peer) TrackerAnnouncing() int64 {
 	}
 	return n
 }
+
+// TrackersEnabled reports whether this peer announces to trackers at all:
+// configured trackers turn announcing on (a loopback test pins a tracker on
+// 127.0.0.1), and NoAnnounce outranks every carrier. Like the peer cap, the
+// switch has no other externally visible effect, so it is observed directly.
+func (p *Peer) TrackersEnabled() bool { return p.announceEnabled }
 
 // Uploaded reports the payload bytes this peer has sent for one info-hash. It is
 // the only honest way to say a peer contributed to a transfer.

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -153,5 +154,65 @@ func TestPrepareStateCreatesLayout(t *testing.T) {
 	}
 	if perm := fi.Mode().Perm(); runtime.GOOS != "windows" && perm&0o077 != 0 {
 		t.Fatalf("state root perm = %o, want no group/other access", perm)
+	}
+}
+
+// TestCheckTrackersMatch covers the second-start rule for trackers (plan/
+// tracker.md §5): an absent state matches any request, a matching tracker set
+// passes, a disagreeing set is refused with the stop-and-restart remedy, and
+// a bare start against a configured daemon refuses exactly like the
+// remote-plane rule does.
+func TestCheckTrackersMatch(t *testing.T) {
+	configured := [][]string{{"http://tracker.example:6969/announce"}, {"udp://backup.example:6969/announce"}}
+	writeState := func(t *testing.T, trackers [][]string) string {
+		t.Helper()
+		root := t.TempDir()
+		cfg := Config{
+			Format:       FormatVersion,
+			Protocol:     ProtocolVersion,
+			Version:      "test",
+			Listen:       "local",
+			StartedAt:    1759000000,
+			PID:          4242,
+			DownloadJobs: 4,
+			SeedLimit:    16,
+			Trackers:     trackers,
+		}
+		if err := SaveConfig(root, &cfg); err != nil {
+			t.Fatalf("SaveConfig: %v", err)
+		}
+		return root
+	}
+
+	// No daemon state on disk: any request matches.
+	if err := CheckTrackersMatch(t.TempDir(), configured); err != nil {
+		t.Fatalf("absent state: %v", err)
+	}
+
+	root := writeState(t, configured)
+	if err := CheckTrackersMatch(root, configured); err != nil {
+		t.Fatalf("matching request: %v", err)
+	}
+	err := CheckTrackersMatch(root, [][]string{{"http://other.example/announce"}})
+	if err == nil {
+		t.Fatal("a different tracker set was accepted")
+	}
+	for _, want := range []string{"tracker.example:6969", "other.example", "got daemon stop"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %q, want it to mention %q", err, want)
+		}
+	}
+
+	// A bare start against a configured daemon refuses, mirroring the
+	// remote-plane rule: nothing silently keeps announcing.
+	err = CheckTrackersMatch(root, nil)
+	if err == nil || !strings.Contains(err.Error(), "no trackers") {
+		t.Fatalf("bare start error = %v, want a refusal naming the configured set", err)
+	}
+
+	// An empty tracker set matches a trackerless daemon.
+	bare := writeState(t, nil)
+	if err := CheckTrackersMatch(bare, nil); err != nil {
+		t.Fatalf("trackerless match: %v", err)
 	}
 }

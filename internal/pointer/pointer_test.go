@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,4 +173,91 @@ func TestFileResolverAcceptsAbsoluteLocation(t *testing.T) {
 	if string(resolved.Bytes) != "payload" {
 		t.Fatalf("Resolve bytes = %q", resolved.Bytes)
 	}
+}
+
+// TestPointerTrackerTiers covers the locator's announce carrier: tiers round
+// trip, the resolver hands them to the fetch stage, and the counters and
+// shapes that would silently drop an announce slot are refused.
+func TestPointerTrackerTiers(t *testing.T) {
+	primary := "http://tracker.example:6969/announce"
+	backup := "udp://backup.example:6969/announce"
+
+	doc := validPointer()
+	doc.Trackers = [][]string{{primary}, {backup}}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	p, err := pointer.Parse(data)
+	if err != nil {
+		t.Fatalf("Parse with trackers: %v", err)
+	}
+	if len(p.Trackers) != 2 || p.Trackers[0][0] != primary || p.Trackers[1][0] != backup {
+		t.Fatalf("parsed trackers = %v, want both tiers in order", p.Trackers)
+	}
+
+	// The file resolver carries the tiers to the fetch stage (§3: pointer
+	// URLs always apply to their own torrent).
+	path := writeFixture(t, doc)
+	resolved, err := pointer.FileResolver{Path: path}.Resolve(context.Background())
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(resolved.Trackers) != 2 || resolved.Trackers[0][0] != primary {
+		t.Fatalf("resolved trackers = %v, want the pointer's tiers", resolved.Trackers)
+	}
+
+	// Refusals: too many tiers, an empty tier, a tier of absurd size.
+	cases := []struct {
+		name     string
+		trackers [][]string
+		want     string
+	}{
+		{name: "too many tiers", trackers: manyTiers(pointer.MaxTrackers + 1), want: "exceeds limit"},
+		{name: "empty tier", trackers: [][]string{{primary}, {}}, want: "empty"},
+		{name: "oversized tier",
+			trackers: [][]string{append([]string{primary}, manyTrackerURLs(pointer.MaxTrackers*pointer.MaxTrackers)...)},
+			want:     "unreasonably large"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := validPointer()
+			bad.Trackers = tc.trackers
+			data, err := json.Marshal(bad)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			_, err = pointer.Parse(data)
+			if err == nil || !errors.Is(err, pointer.ErrBadPointer) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Parse trackers %v: err = %v, want ErrBadPointer mentioning %q", tc.trackers, err, tc.want)
+			}
+		})
+	}
+
+	// The normalizer drops empty tiers and nils the whole field when nothing
+	// survives, so daemon.json omits the key instead of storing emptiness.
+	if got := pointer.TrackerTiers([][]string{{primary}, {}, nil}); len(got) != 1 || got[0][0] != primary {
+		t.Fatalf("TrackerTiers = %v, want the one non-empty tier", got)
+	}
+	if got := pointer.TrackerTiers(nil); got != nil {
+		t.Fatalf("TrackerTiers(nil) = %v, want nil", got)
+	}
+}
+
+// manyTiers builds n single-URL tiers.
+func manyTiers(n int) [][]string {
+	tiers := make([][]string, 0, n)
+	for i := 0; i < n; i++ {
+		tiers = append(tiers, []string{"http://tracker.example/announce"})
+	}
+	return tiers
+}
+
+// manyTrackerURLs builds n URLs for one tier.
+func manyTrackerURLs(n int) []string {
+	urls := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		urls = append(urls, fmt.Sprintf("http://t%d.example/announce", i))
+	}
+	return urls
 }

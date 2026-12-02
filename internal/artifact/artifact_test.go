@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/anacrolix/torrent/bencode"
@@ -259,5 +260,113 @@ func TestParseRejectsV2Hybrid(t *testing.T) {
 	}
 	if _, err := artifact.Parse(data); err == nil {
 		t.Fatal("Parse accepted a v2/hybrid metainfo")
+	}
+}
+
+// announceOf decodes the announce fields of raw metainfo bytes.
+func announceOf(t *testing.T, miBytes []byte) (string, [][]string) {
+	t.Helper()
+	var mi metainfo.MetaInfo
+	if err := bencode.Unmarshal(miBytes, &mi); err != nil {
+		t.Fatalf("decode metainfo: %v", err)
+	}
+	return mi.Announce, mi.AnnounceList
+}
+
+// TestIngestWithTrackersNamesAnnounce covers the tracker carrier at the
+// artifact layer: trackers land in announce and announce-list, and the
+// trackerless default is exactly the old bytes.
+func TestIngestWithTrackersNamesAnnounce(t *testing.T) {
+	dir, src := stageFixture(t, 8192)
+	trackers := []string{
+		"http://tracker.example:6969/announce",
+		"udp://backup.example:6969/announce",
+	}
+	desc, err := dir.IngestWithTrackers(src, "got-1.bundle", trackers)
+	if err != nil {
+		t.Fatalf("IngestWithTrackers: %v", err)
+	}
+	announce, announceList := announceOf(t, desc.Metainfo)
+	if announce != trackers[0] {
+		t.Fatalf("announce = %q, want the first tracker", announce)
+	}
+	if len(announceList) != 1 || strings.Join(announceList[0], "|") != strings.Join(trackers, "|") {
+		t.Fatalf("announce-list = %v, want one tier with the trackers", announceList)
+	}
+
+	// Gate 1 (plan/tracker.md): trackers live outside the info dict, so the
+	// torrent is the same one a trackerless publish of the same name would
+	// produce. Same info-hash and digest, different announce.
+	plain, err := dir.Ingest(src, "got-1.bundle")
+	if err != nil {
+		t.Fatalf("plain Ingest: %v", err)
+	}
+	if plain.InfoHash != desc.InfoHash || plain.SHA256 != desc.SHA256 || plain.Size != desc.Size {
+		t.Fatalf("tracked ingest descriptor = %s/%s/%d, want the trackerless one %s/%s/%d",
+			desc.InfoHash, desc.SHA256, desc.Size, plain.InfoHash, plain.SHA256, plain.Size)
+	}
+	if announce, list := announceOf(t, plain.Metainfo); announce != "" || len(list) != 0 {
+		t.Fatalf("trackerless ingest named announce %q / %v", announce, list)
+	}
+}
+
+// TestReAnnounceKeepsTheTorrent is gate 1 for the rewrite path: upgrading an
+// already staged metainfo with trackers preserves the info bytes exactly, and
+// a rewrite with the same trackers is stable.
+func TestReAnnounceKeepsTheTorrent(t *testing.T) {
+	dir, src := stageFixture(t, 8192)
+	desc, err := dir.Ingest(src, "got-1.bundle")
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	miBytes := desc.Metainfo
+	var before metainfo.MetaInfo
+	if err := bencode.Unmarshal(miBytes, &before); err != nil {
+		t.Fatalf("decode before: %v", err)
+	}
+
+	trackers := []string{"http://tracker.example:6969/announce"}
+	rewritten, err := artifact.ReAnnounce(miBytes, trackers)
+	if err != nil {
+		t.Fatalf("ReAnnounce: %v", err)
+	}
+	var after metainfo.MetaInfo
+	if err := bencode.Unmarshal(rewritten, &after); err != nil {
+		t.Fatalf("decode rewritten: %v", err)
+	}
+	if !bytes.Equal(before.InfoBytes, after.InfoBytes) {
+		t.Fatal("ReAnnounce changed the info bytes: the torrent would change identity")
+	}
+	announce, announceList := announceOf(t, rewritten)
+	if announce != trackers[0] {
+		t.Fatalf("rewritten announce = %q, want %q", announce, trackers[0])
+	}
+	if len(announceList) != 1 || announceList[0][0] != trackers[0] {
+		t.Fatalf("rewritten announce-list = %v, want one tier with the tracker", announceList)
+	}
+
+	// The info-hash the artifact layer reports is unchanged, which is what a
+	// cloner keys the cache on.
+	info, err := artifact.Parse(rewritten)
+	if err != nil {
+		t.Fatalf("Parse rewritten: %v", err)
+	}
+	if info.InfoHash != desc.InfoHash {
+		t.Fatalf("rewritten info-hash = %s, want %s", info.InfoHash, desc.InfoHash)
+	}
+
+	// Rewriting twice is stable, so a re-publication cannot churn stored
+	// metainfos.
+	again, err := artifact.ReAnnounce(rewritten, trackers)
+	if err != nil {
+		t.Fatalf("second ReAnnounce: %v", err)
+	}
+	if !bytes.Equal(again, rewritten) {
+		t.Fatal("second ReAnnounce produced different bytes")
+	}
+
+	// Garbage input is refused, never silently served.
+	if _, err := artifact.ReAnnounce([]byte("not a metainfo"), trackers); err == nil {
+		t.Fatal("ReAnnounce accepted garbage bytes")
 	}
 }

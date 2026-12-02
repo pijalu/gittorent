@@ -6,6 +6,7 @@ package magnet_test
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -310,5 +311,55 @@ func TestSnapshotNameRoundTrip(t *testing.T) {
 		if _, _, err := magnet.SplitSnapshotName(bad); err == nil {
 			t.Fatalf("SplitSnapshotName(%q) accepted an invalid name", bad)
 		}
+	}
+}
+
+// TestTrackerHintsRoundTrip covers the tr= parameter: reserved characters in
+// tracker URLs (? and &) survive one escape cycle, duplicates collapse, an
+// empty hint is dropped, and the publisher cannot emit a link whose tr= a
+// parser would refuse.
+func TestTrackerHintsRoundTrip(t *testing.T) {
+	id := repoID(t)
+	name := magnet.SnapshotName(id, 2)
+	trackers := []string{
+		"http://tracker.example:6969/announce",
+		"https://tracker.example/announce?key=value&extra=1",
+		"udp://tracker.example:6969/announce",
+	}
+	link, err := magnet.New(infoHash, name, 4096, nil, trackers)
+	if err != nil {
+		t.Fatalf("New with trackers: %v", err)
+	}
+	if !reflect.DeepEqual(link.Trackers, trackers) {
+		t.Fatalf("New trackers = %v, want %v", link.Trackers, trackers)
+	}
+	rendered := link.String()
+	if got := strings.Count(rendered, "&tr="); got != len(trackers) {
+		t.Fatalf("rendered link carries %d tr= parameters, want %d: %q", got, len(trackers), rendered)
+	}
+	// The query part of the second URL must be escaped, never raw: a raw &
+	// would split the parameter.
+	if strings.Contains(rendered, "?key=value") {
+		t.Fatalf("rendered link carries an unescaped tracker URL: %q", rendered)
+	}
+	parsed, err := magnet.Parse(rendered)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", rendered, err)
+	}
+	if !reflect.DeepEqual(parsed.Trackers, trackers) {
+		t.Fatalf("parsed trackers = %v, want %v", parsed.Trackers, trackers)
+	}
+	if parsed.String() != rendered {
+		t.Fatalf("re-encoded link = %q, want %q", parsed.String(), rendered)
+	}
+
+	// Duplicates collapse and empty strings drop: one announce per URL.
+	dup, err := magnet.New(infoHash, name, 4096, nil,
+		append(append([]string{"", trackers[0]}, trackers[1:]...), trackers[0]))
+	if err != nil {
+		t.Fatalf("New with duplicate trackers: %v", err)
+	}
+	if !reflect.DeepEqual(dup.Trackers, trackers) {
+		t.Fatalf("deduplicated trackers = %v, want %v", dup.Trackers, trackers)
 	}
 }

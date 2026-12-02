@@ -439,3 +439,87 @@ func TestResumeSkipsAPublicationWhoseFilesAreGone(t *testing.T) {
 		t.Fatalf("warnings %v do not name the skipped sequence", warnings)
 	}
 }
+
+// TestPublishCarriesTrackers covers the publish-side tracker surface of
+// plan/tracker.md §4: configured trackers land in the pointer (the consumer's
+// carrier), the magnet link (tr=), and the seeder announces live — while the
+// signed snapshot and every info-hash stay exactly what a trackerless
+// publish produces.
+func TestPublishCarriesTrackers(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	trackers := [][]string{{
+		"http://tracker.example:6969/announce",
+		"udp://backup.example:6969/announce",
+	}}
+	result, err := publish.Publish(ctx, publish.Options{
+		RepoPath: f.repoDir,
+		Now:      func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
+		Trackers: trackers,
+	})
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	t.Cleanup(result.Seeder.Close)
+
+	// The pointer names the trackers, in tier order, for a tracker-only
+	// consumer (gate 3's carrier).
+	resolved, err := pointer.FileResolver{Path: result.PointerPath}.Resolve(context.Background())
+	if err != nil {
+		t.Fatalf("resolve pointer: %v", err)
+	}
+	if len(resolved.Trackers) != 1 || strings.Join(resolved.Trackers[0], "|") != strings.Join(trackers[0], "|") {
+		t.Fatalf("pointer trackers = %v, want %v", resolved.Trackers, trackers)
+	}
+
+	// The magnet link carries them as escaped tr= parameters.
+	if got := strings.Count(result.Magnet, "&tr="); got != len(trackers[0]) {
+		t.Fatalf("magnet = %q carries %d tr= parameters, want %d", result.Magnet, got, len(trackers[0]))
+	}
+
+	// The seeder mounted every torrent with the tier merged in, and
+	// announcing is on: snapshot torrent plus every chunk.
+	if n := result.Seeder.TrackerAnnouncing(); n != int64(len(result.Chunks)+1) {
+		t.Fatalf("TrackerAnnouncing = %d, want %d (snapshot + chunks)", n, len(result.Chunks)+1)
+	}
+
+	// The carriers never touch what is published: the snapshot digest and
+	// every artifact info-hash are those of a trackerless publication.
+	assertFirstPublication(t, f, result)
+}
+
+// TestPublishNoAnnounceKeepsCarriers pins the §3 split at the publication:
+// --no-announce seeds silently, but the pointer and the magnet still name
+// the trackers, because a publication describes where its swarms live.
+func TestPublishNoAnnounceKeepsCarriers(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	trackers := [][]string{{"http://tracker.example:6969/announce"}}
+	result, err := publish.Publish(ctx, publish.Options{
+		RepoPath:   f.repoDir,
+		Now:        func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
+		Trackers:   trackers,
+		NoAnnounce: true,
+	})
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	t.Cleanup(result.Seeder.Close)
+
+	resolved, err := pointer.FileResolver{Path: result.PointerPath}.Resolve(context.Background())
+	if err != nil {
+		t.Fatalf("resolve pointer: %v", err)
+	}
+	if len(resolved.Trackers) != 1 || resolved.Trackers[0][0] != trackers[0][0] {
+		t.Fatalf("pointer trackers = %v, want %v: --no-announce governs announcing, not carriers", resolved.Trackers, trackers)
+	}
+	if !strings.Contains(result.Magnet, "&tr=") {
+		t.Fatalf("magnet = %q lost the tracker carrier", result.Magnet)
+	}
+	// The gauge measures announcing: a --no-announce seeder reports zero.
+	if n := result.Seeder.TrackerAnnouncing(); n != 0 {
+		t.Fatalf("TrackerAnnouncing = %d, want 0 under --no-announce", n)
+	}
+}
