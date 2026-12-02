@@ -77,8 +77,16 @@ func startDaemonWithPublisher(t *testing.T, bin, root string) string {
 // returns the ID for the remaining assertions.
 func assertRepoListed(t *testing.T, bin, root, gitDir string) string {
 	t.Helper()
+	// The registry stores the canonical source (symlinks resolved), which on
+	// Windows also expands 8.3 short names: the TempDir the test holds and
+	// the listed path are the same directory spelled differently, so the
+	// comparison must use the canonical form too.
+	canonical, err := filepath.EvalSymlinks(gitDir)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", gitDir, err)
+	}
 	out, err := runGot(t, bin, root, "daemon", "repo", "list")
-	if err != nil || !strings.Contains(out, gitDir) {
+	if err != nil || !strings.Contains(out, canonical) {
 		t.Fatalf("repo list: %v\n%s", err, out)
 	}
 	if !strings.HasPrefix(out, "got1") {

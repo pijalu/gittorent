@@ -94,10 +94,10 @@ func CopyFile(src, dst string, perm os.FileMode) error {
 // removeRetries bounds how long Remove retries a sharing violation: Windows
 // file deletion fails while any handle stays open, and a handle can outlive
 // the code that closed it — antivirus and search indexers scan freshly
-// written files, and the torrent client closes its last handle in a
-// background goroutine. Unix unlink never blocks, so the retry loop is a
-// no-op there (the first attempt always succeeds).
-const removeAttempts = 10
+// written files, and on a busy CI runner a scan can hold a file for many
+// seconds after its writer is gone. Unix unlink never blocks, so the retry
+// loop is a no-op there (the first attempt always succeeds).
+const removeAttempts = 100
 
 // Remove deletes path, retrying briefly while Windows reports the file still
 // in use. It is for cache and state files got itself owns; a file an operator

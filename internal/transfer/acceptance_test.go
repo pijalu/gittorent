@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pijalu/gittorent/internal/fsx"
 	"github.com/pijalu/gittorent/internal/gittest"
 	"github.com/pijalu/gittorent/internal/publish"
 	"github.com/pijalu/gittorent/internal/state"
@@ -86,6 +87,10 @@ func TestEngineServesGotCloneOverLoopback(t *testing.T) {
 	defer func() { _ = engine.Close() }()
 
 	consumerClonesPointer(t, tools, root, pointer, engine.Addrs(), cloneDir(root))
+	// Release what the consumer fetched before the TempDir removal runs
+	// (cleanups run last-registered-first): an antivirus that scanned the
+	// fresh packs must not turn the cleanup into a second failure.
+	t.Cleanup(func() { releaseConsumerCache(t, filepath.Join(root, "consumer-cache")) })
 	if got := strings.TrimSpace(gittest.Git(t, cloneDir(root), "rev-parse", "HEAD")); got != head {
 		t.Fatalf("clone HEAD = %s, want %s", got, head)
 	}
@@ -97,6 +102,29 @@ func TestEngineServesGotCloneOverLoopback(t *testing.T) {
 
 // cloneDir is where the consumer checks the publication out.
 func cloneDir(root string) string { return filepath.Join(root, "clone") }
+
+// releaseConsumerCache deletes the consumer's fetched cache before the
+// test's TempDir removal: fsx.Remove rides out the seconds an antivirus or
+// search indexer can still hold freshly written packs on Windows, and the
+// removal then has nothing left to trip over. A pack that genuinely cannot
+// be released is left in place, so the TempDir removal still fails and
+// surfaces the leak.
+func releaseConsumerCache(t *testing.T, cacheRoot string) {
+	t.Helper()
+	chunks := filepath.Join(cacheRoot, "chunks")
+	entries, err := os.ReadDir(chunks)
+	if err != nil {
+		return // nothing fetched: nothing to release
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if err := fsx.Remove(filepath.Join(chunks, entry.Name())); err != nil {
+			t.Logf("consumer cache file %s still held: %v", entry.Name(), err)
+		}
+	}
+}
 
 // publishForEngine publishes the current repository state with a pinned
 // timestamp.
@@ -144,6 +172,14 @@ func consumerClonesPointer(t *testing.T, tools, root, pointer string, addrs []st
 		"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GOT_CACHE="+filepath.Join(root, "consumer-cache"),
 		"GOT_DHT=off",
+		// This test is the direct loopback gate: the engine is the only
+		// seeder, so the consumer must not hand the fetched cache to a
+		// daemon for persistent seeding. Under the default auto policy
+		// `got clone` registers its cache root with the per-user daemon
+		// (starting one if none runs), and that daemon keeps the fetched
+		// chunk pack open for seeding after the clone — past the test's
+		// TempDir removal, which Windows cannot do while the file is open.
+		"GOT_NO_DAEMON=1",
 		"GOT_PEERS="+strings.Join(addrs, ","),
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
