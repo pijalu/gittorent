@@ -17,48 +17,10 @@ import (
 	"github.com/pijalu/gittorent/internal/version"
 )
 
-// daemonHelp is the `got help daemon` topic.
-const daemonHelp = `got daemon - control the local seeding daemon
-
-The daemon seeds every repository got knows, survives the CLI that started
-it, and has no idle shutdown. It is one daemon per user, started for local
-operations only; a remote host is administered by running got there.
-
-Usage:
-  got daemon start [--foreground] [--remote-listen ADDR --remote-tls-cert FILE
-      --remote-tls-key FILE --remote-basic-file FILE [--remote-source-roots DIRS]
-      [--remote-public]]
-                                  start (or reuse) the local daemon; the remote
-                                  flags opt this host into remote control access
-  got daemon stop                     graceful drain and exit
-  got daemon status [--json] [--remote-ca-file F --remote-basic-user U]
-                                  liveness, PID, version, uptime, swarm listen addrs
-  got daemon statistics [--json]      counters and gauges ('stats' alias)
-  got daemon repo add PATH            register a repository or cache source
-  got daemon repo list [--json]       show registered sources
-  got daemon repo show REPOSITORY [--json]
-  got daemon repo remove REPOSITORY   unregister (never deletes content)
-  got daemon repo rescan [REPOSITORY] re-verify and re-seed registered sources
-  got daemon jobs list [--json]       show known daemon jobs, newest first
-  got daemon jobs show JOB_ID [--json]
-  got daemon jobs cancel JOB_ID       stop a queued or running job
-  got daemon jobs watch JOB_ID        follow progress until the job ends
-
-Notes:
-  GOT_DAEMON_STATE_DIR isolates the state root (tests, profiles).
-  GOT_DAEMON_ENDPOINT selects a remote daemon for client commands (status,
-  statistics, repo); authenticate it with --remote-ca-file/$GOT_REMOTE_CA,
-  --remote-basic-user/$GOT_REMOTE_USER and a password from
-  $GOT_DAEMON_PASSWORD or an echo-free terminal prompt.
-  got daemon start/stop always administer the local host and refuse a remote
-  endpoint. Wildcard remote binds require the explicit --remote-public
-  confirmation.
-`
-
 // runDaemon dispatches `got daemon ...`.
 func runDaemon(args []string) error {
 	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, daemonHelp)
+		_ = printCommandHelp(os.Stderr, "daemon")
 		return errors.New("no daemon command given")
 	}
 	switch args[0] {
@@ -75,10 +37,9 @@ func runDaemon(args []string) error {
 	case "jobs":
 		return runDaemonJobs(args[1:])
 	case "help", "-h", "--help":
-		fmt.Print(daemonHelp)
-		return nil
+		return printCommandHelp(os.Stdout, "daemon")
 	default:
-		return fmt.Errorf("unknown daemon command %q (want start, stop, status, statistics, repo)", args[0])
+		return fmt.Errorf("unknown daemon command %q (want start, stop, status, statistics, repo, jobs)", args[0])
 	}
 }
 

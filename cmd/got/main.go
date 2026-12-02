@@ -62,6 +62,8 @@ Usage:
   got cache   info | prune [--keep N] [--dry-run] inspect the cache, drop unreferenced packs
   got daemon  start [--foreground]                 seed everything got knows
               stop | status [--json] | statistics [--json]
+              repo add/list/show/remove/rescan     manage what the daemon seeds
+              jobs list/show/cancel/watch          follow the daemon's work
   got version                                     print the build version
 
 Daemon policy flags (--daemon, --no-daemon, --daemon-endpoint,

@@ -16,7 +16,7 @@ func TestEveryCommandHasAHelpTopic(t *testing.T) {
 	dispatched := map[string]bool{
 		"init": true, "publish": true, "serve": true, "seed": true,
 		"resolve": true, "clone": true, "pull": true, "push": true,
-		"cache": true, "version": true, "help": true,
+		"cache": true, "daemon": true, "version": true, "help": true,
 	}
 	for name := range localCommands {
 		dispatched[name] = true
@@ -67,7 +67,7 @@ func TestHelpPrintsEveryTopic(t *testing.T) {
 // TestCommandHelpEqualsHelpTopic proves the two spellings are one topic, not two
 // texts that can drift apart.
 func TestCommandHelpEqualsHelpTopic(t *testing.T) {
-	for _, name := range []string{"add", "commit", "clone", "publish", "remote", "version"} {
+	for _, name := range []string{"add", "commit", "clone", "publish", "remote", "version", "daemon"} {
 		viaTopic := captureRun(t, "help", name)
 		viaFlag := captureRun(t, name, "--help")
 		if viaTopic != viaFlag {
