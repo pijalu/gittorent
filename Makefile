@@ -89,13 +89,33 @@ install:
 test:
 	$(GO) test ./... -count=1
 
-# tools installs the pinned lint binaries into GOBIN and then proves the
-# installed binaries really are the pinned versions (go install honours no lock
-# file for module@version installs, so the check is not redundant).
+# tools installs any pinned binary that is missing from GOBIN or was built
+# from a different version, then proves every installed binary really is the
+# pinned one (go install honours no lock file for module@version installs, so
+# the check is not redundant). Skipping already-current binaries keeps a
+# cached GOBIN — CI caches the directory keyed on this Makefile — a fast
+# no-op instead of six module downloads and compiles per run.
+#
+# Each spec is BIN MODULE CMD VERSION: BIN is where the binary lives, MODULE
+# the module path `go version -m` must report, CMD the package `go install`
+# builds when the binary needs (re)installing, VERSION the pin.
 tools:
-	GOBIN=$(GOBIN) $(GO) install $(STATICCHECK_MOD)/cmd/staticcheck@$(STATICCHECK_VERSION)
-	GOBIN=$(GOBIN) $(GO) install $(GOCCOGNIT_MOD)/cmd/gocognit@$(GOCCOGNIT_VERSION)
-	GOBIN=$(GOBIN) $(GO) install $(GOCYCLO_MOD)/cmd/gocyclo@$(GOCYCLO_VERSION)
+	@set -e; for spec in \
+		"$(STATICCHECK) $(STATICCHECK_MOD) $(STATICCHECK_MOD)/cmd/staticcheck $(STATICCHECK_VERSION)" \
+		"$(GOCCOGNIT) $(GOCCOGNIT_MOD) $(GOCCOGNIT_MOD)/cmd/gocognit $(GOCCOGNIT_VERSION)" \
+		"$(GOCYCLO) $(GOCYCLO_MOD) $(GOCYCLO_MOD)/cmd/gocyclo $(GOCYCLO_VERSION)" \
+		"$(BUF) $(BUF_MOD) $(BUF_MOD)/cmd/buf $(BUF_VERSION)" \
+		"$(PROTOC_GEN_GO) google.golang.org/protobuf $(PROTOC_GEN_GO_MOD) $(PROTOC_GEN_GO_VERSION)" \
+		"$(PROTOC_GEN_GO_GRPC) $(PROTOC_GEN_GO_GRPC_MOD) $(PROTOC_GEN_GO_GRPC_MOD) $(PROTOC_GEN_GO_GRPC_VERSION)"; do \
+		set -- $$spec; bin=$$1 mod=$$2 cmd=$$3 ver=$$4; \
+		if [ -x "$$bin" ] && $(GO) version -m "$$bin" 2>/dev/null | awk -v mod="$$mod" -v ver="$$ver" \
+			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {exit !found}'; then \
+			echo "tool $$bin already at $$mod $$ver"; \
+			continue; \
+		fi; \
+		echo "installing $$cmd@$$ver"; \
+		GOBIN=$(GOBIN) $(GO) install "$$cmd@$$ver"; \
+	done
 	@set -e; for spec in \
 		"$(STATICCHECK) $(STATICCHECK_MOD) $(STATICCHECK_VERSION)" \
 		"$(GOCCOGNIT) $(GOCCOGNIT_MOD) $(GOCCOGNIT_VERSION)" \
@@ -104,9 +124,6 @@ tools:
 		$(GO) version -m "$$1" | awk -v bin="$$1" -v mod="$$2" -v ver="$$3" \
 			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {if (!found) {print "tool mismatch: " bin " (want " mod " " ver ")"; exit 1}}'; \
 	done
-	GOBIN=$(GOBIN) $(GO) install $(BUF_MOD)/cmd/buf@$(BUF_VERSION)
-	GOBIN=$(GOBIN) $(GO) install $(PROTOC_GEN_GO_MOD)@$(PROTOC_GEN_GO_VERSION)
-	GOBIN=$(GOBIN) $(GO) install $(PROTOC_GEN_GO_GRPC_MOD)@$(PROTOC_GEN_GO_GRPC_VERSION)
 	@set -e; for spec in \
 		"$(BUF) $(BUF_MOD) $(BUF_VERSION)" \
 		"$(PROTOC_GEN_GO) google.golang.org/protobuf $(PROTOC_GEN_GO_VERSION)" \

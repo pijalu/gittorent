@@ -33,6 +33,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # The pinned tools live in GOBIN, outside go.sum, so setup-go's module
+      # cache does not carry them — and its save is skipped whenever the
+      # primary key hits, which freezes whatever GOMODCACHE snapshot saved
+      # first and makes `make tools` re-download all six tools every run.
+      # Caching the built binaries keyed on the Makefile avoids that trap
+      # entirely: `make tools` reinstalls only binaries the pins no longer
+      # match, so a Makefile bump restores the old cache and reinstalls just
+      # the tools that changed.
+      - name: Cache pinned dev tools
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin
+          key: go-tools-${{ runner.os }}-${{ hashFiles('Makefile') }}
+          restore-keys: go-tools-${{ runner.os }}-
       # The lint tools are installed by the Makefile, not by this workflow, so
       # local runs and CI share one pin list (see `make tools` in the Makefile).
       - name: Install pinned dev tools
