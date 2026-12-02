@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // helpEntry is one command's help topic: `got help COMMAND` and `got COMMAND
@@ -20,6 +21,16 @@ type helpEntry struct {
 	notes   []string // paragraphs printed under the synopsis
 	flags   []string // flag reference lines, one per flag
 }
+
+// daemonFlagsHelp is the shared flag block for the daemon policy that
+// plan/daemon.md §8 gives every transfer/publication command plus
+// registration-only init. One variable keeps the six topics consistent.
+var daemonFlagsHelp = strings.Join([]string{
+	`--daemon MODE        daemon policy: auto, off, local, or remote (default "auto")`,
+	`--no-daemon          run direct, without starting or contacting a daemon`,
+	`--daemon-endpoint HOST:PORT  administer a remote daemon instead of the local one`,
+	`--daemon-state-dir DIR  daemon state root (isolates registry, cache, IPC, logs)`,
+}, "\n")
 
 // helpTopics is the single place a command is documented. Every command run
 // dispatches must have an entry: TestEveryCommandHasAHelpTopic fails otherwise,
@@ -47,6 +58,7 @@ var helpTopics = map[string]helpEntry{
 			`--branch NAME        default branch when a repository is created here (default "main")`,
 			`--bare               create a bare repository (no worktree)`,
 			`--user "Name <email>"  identity to record in the repository`,
+			daemonFlagsHelp,
 		},
 	},
 	"publish": {
@@ -69,6 +81,7 @@ var helpTopics = map[string]helpEntry{
 			`--pointer PATH       pointer file location (default <git-dir>/got/pointer.json)`,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--torrent PATH       also write the publication as a .torrent file at this path`,
+			daemonFlagsHelp,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
@@ -94,6 +107,7 @@ var helpTopics = map[string]helpEntry{
 		},
 		flags: []string{
 			`--repo PATH          path inside the repository to serve (default ".")`,
+			daemonFlagsHelp,
 			`--pointer PATH       pointer file to re-seed (default <git-dir>/got/pointer.json)`,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--torrent PATH       also write the publication as a .torrent file at this path`,
@@ -117,6 +131,7 @@ var helpTopics = map[string]helpEntry{
 		},
 		flags: []string{
 			`--cache DIR          cache root to serve (default GOT_CACHE or the XDG cache)`,
+			daemonFlagsHelp,
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
@@ -190,6 +205,7 @@ var helpTopics = map[string]helpEntry{
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			daemonFlagsHelp,
 		},
 	},
 	"cache": {
@@ -260,6 +276,31 @@ var helpTopics = map[string]helpEntry{
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			daemonFlagsHelp,
+		},
+	},
+	"push": {
+		summary: "push commits to a got repository through the daemon's receive-pack",
+		usage: []string{
+			"got push [--] [<repository> [<refspec>…]]",
+		},
+		notes: []string{
+			"Runs `git push` with the got remote helper in front of it, so a push to a `got::` remote",
+			"rides the daemon's authenticated receive-pack: the daemon checks the update against the",
+			"push policy, commits it atomically, publishes the next sequence, and seeds it right away.",
+			"The pointer at the recorded location is rewritten, so consumers holding it see the push.",
+			"",
+			"Everything else is canonical git — refspecs, --force, upstream setup and progress behave",
+			"exactly as `git push` documents them. The push target is the repository's own pointer",
+			"file, `got::<git-dir>/got/pointer.json`, which `got clone` records as `origin`.",
+			"",
+			"A push needs the daemon that holds the signing key: the local one for the repository,",
+			"or a remote daemon with administrator credentials (GOT_REMOTE_CA, GOT_REMOTE_USER,",
+			"GOT_DAEMON_PASSWORD). Deletes, non-fast-forward updates and unpublished refs are denied",
+			"by the default push policy (plan/daemon.md §12).",
+		},
+		flags: []string{
+			"All other arguments are passed through to `git push` unchanged.",
 		},
 	},
 	"add": {

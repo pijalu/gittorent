@@ -27,8 +27,8 @@ type Source interface {
 // CloseSource releases whatever a resolver opened. Only a discovery-backed source
 // holds a socket and a torrent peer; a pointer file keeps nothing open, so it is
 // simply not a closer. Leaving that peer to process exit costs the cache lock for
-// as long as the process lives, which on Windows means a locked `.torrent.db`
-// inside the cache directory.
+// as long as the process lives, which on Windows means every seeded file inside
+// the cache directory stays locked against other got processes.
 func CloseSource(source Source) {
 	closer, ok := source.(io.Closer)
 	if !ok {

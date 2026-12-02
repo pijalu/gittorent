@@ -30,6 +30,7 @@ type pullFlags struct {
 	merge     bool
 	timeout   time.Duration
 	discovery dhtFlags
+	daemon    daemonFlags
 }
 
 // runPull brings an existing clone up to the newest published snapshot.
@@ -49,7 +50,15 @@ func runPull(args []string) error {
 		"merge the snapshot into a diverged branch instead of refusing it (a merge commit the next publish distributes)")
 	fs.DurationVar(&opts.timeout, "timeout", 0, "bound on discovery and transfer (default 5m)")
 	opts.discovery.register(fs, false)
+	opts.daemon.register(fs)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
+		return err
+	}
+	// The daemon policy validates before the update starts: a bypass with a
+	// remote endpoint is a usage error, and a remote endpoint never pulls
+	// through a local fork.
+	daemonSettings, err := opts.daemon.settings()
+	if err != nil {
 		return err
 	}
 	if err := applyDiscoveryFlags(&opts.discovery); err != nil {
@@ -97,6 +106,9 @@ func runPull(args []string) error {
 	}
 	reportPull(applied)
 	reportPinnedOrigin(applied, locator, result.Snapshot)
+	// The pulled artifacts are verified cache content now: the daemon takes
+	// over the persistent seeding the in-process peer cannot keep doing.
+	registerWithDaemon(daemonSettings, cacheRoot, "pull")
 	return nil
 }
 

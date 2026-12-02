@@ -20,6 +20,21 @@ STATICCHECK_VERSION ?= v0.8.2
 GOCCOGNIT_VERSION ?= v1.3.0
 GOCYCLO_VERSION ?= v0.6.0
 
+# --- protobuf pipeline -----------------------------------------------------
+# The control protocol (proto/gotd/v1/daemon.proto) is compiled and generated
+# with pinned Go tools only: buf (compiler + lint), protoc-gen-go, and
+# protoc-gen-go-grpc. protoc-gen-go's version always matches the
+# google.golang.org/protobuf runtime in go.mod so the generated code and the
+# linked runtime agree. `make proto` regenerates internal/gotd/v1 from the
+# committed .proto; generated files are checked in.
+BUF_MOD := github.com/bufbuild/buf
+PROTOC_GEN_GO_MOD := google.golang.org/protobuf/cmd/protoc-gen-go
+PROTOC_GEN_GO_GRPC_MOD := google.golang.org/grpc/cmd/protoc-gen-go-grpc
+
+BUF_VERSION ?= v1.75.0
+PROTOC_GEN_GO_VERSION ?= v1.36.12
+PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
+
 # Install into GOBIN, falling back to GOPATH/bin exactly like the go command,
 # and invoke the tools by absolute path: a stray copy earlier on PATH must not
 # be able to satisfy the gate.
@@ -32,6 +47,10 @@ STATICCHECK := $(GOBIN)/staticcheck
 GOCCOGNIT := $(GOBIN)/gocognit
 GOCYCLO := $(GOBIN)/gocyclo
 
+BUF := $(GOBIN)/buf
+PROTOC_GEN_GO := $(GOBIN)/protoc-gen-go
+PROTOC_GEN_GO_GRPC := $(GOBIN)/protoc-gen-go-grpc
+
 # VERSION stamps the binaries so `got version` reports what was built. A tagged
 # build reports the tag; a working copy reports the nearest tag plus a dirty
 # marker. Binaries installed with `go install module@version` do not need this:
@@ -39,7 +58,7 @@ GOCYCLO := $(GOBIN)/gocyclo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
 LDFLAGS := -X github.com/pijalu/gittorent/internal/version.stamped=$(VERSION)
 
-.PHONY: all build cross install tools test check vet lint license loc e2e clean
+.PHONY: all build cross install tools test check vet lint license loc proto e2e clean
 
 all: check
 
@@ -70,17 +89,45 @@ install:
 test:
 	$(GO) test ./... -count=1
 
-# tools installs the pinned lint binaries into GOBIN and then proves the
-# installed binaries really are the pinned versions (go install honours no lock
-# file for module@version installs, so the check is not redundant).
+# tools installs any pinned binary that is missing from GOBIN or was built
+# from a different version, then proves every installed binary really is the
+# pinned one (go install honours no lock file for module@version installs, so
+# the check is not redundant). Skipping already-current binaries keeps a
+# cached GOBIN — CI caches the directory keyed on this Makefile — a fast
+# no-op instead of six module downloads and compiles per run.
+#
+# Each spec is BIN MODULE CMD VERSION: BIN is where the binary lives, MODULE
+# the module path `go version -m` must report, CMD the package `go install`
+# builds when the binary needs (re)installing, VERSION the pin.
 tools:
-	GOBIN=$(GOBIN) $(GO) install $(STATICCHECK_MOD)/cmd/staticcheck@$(STATICCHECK_VERSION)
-	GOBIN=$(GOBIN) $(GO) install $(GOCCOGNIT_MOD)/cmd/gocognit@$(GOCCOGNIT_VERSION)
-	GOBIN=$(GOBIN) $(GO) install $(GOCYCLO_MOD)/cmd/gocyclo@$(GOCYCLO_VERSION)
+	@set -e; for spec in \
+		"$(STATICCHECK) $(STATICCHECK_MOD) $(STATICCHECK_MOD)/cmd/staticcheck $(STATICCHECK_VERSION)" \
+		"$(GOCCOGNIT) $(GOCCOGNIT_MOD) $(GOCCOGNIT_MOD)/cmd/gocognit $(GOCCOGNIT_VERSION)" \
+		"$(GOCYCLO) $(GOCYCLO_MOD) $(GOCYCLO_MOD)/cmd/gocyclo $(GOCYCLO_VERSION)" \
+		"$(BUF) $(BUF_MOD) $(BUF_MOD)/cmd/buf $(BUF_VERSION)" \
+		"$(PROTOC_GEN_GO) google.golang.org/protobuf $(PROTOC_GEN_GO_MOD) $(PROTOC_GEN_GO_VERSION)" \
+		"$(PROTOC_GEN_GO_GRPC) $(PROTOC_GEN_GO_GRPC_MOD) $(PROTOC_GEN_GO_GRPC_MOD) $(PROTOC_GEN_GO_GRPC_VERSION)"; do \
+		set -- $$spec; bin=$$1 mod=$$2 cmd=$$3 ver=$$4; \
+		if [ -x "$$bin" ] && $(GO) version -m "$$bin" 2>/dev/null | awk -v mod="$$mod" -v ver="$$ver" \
+			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {exit !found}'; then \
+			echo "tool $$bin already at $$mod $$ver"; \
+			continue; \
+		fi; \
+		echo "installing $$cmd@$$ver"; \
+		GOBIN=$(GOBIN) $(GO) install "$$cmd@$$ver"; \
+	done
 	@set -e; for spec in \
 		"$(STATICCHECK) $(STATICCHECK_MOD) $(STATICCHECK_VERSION)" \
 		"$(GOCCOGNIT) $(GOCCOGNIT_MOD) $(GOCCOGNIT_VERSION)" \
 		"$(GOCYCLO) $(GOCYCLO_MOD) $(GOCYCLO_VERSION)"; do \
+		set -- $$spec; \
+		$(GO) version -m "$$1" | awk -v bin="$$1" -v mod="$$2" -v ver="$$3" \
+			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {if (!found) {print "tool mismatch: " bin " (want " mod " " ver ")"; exit 1}}'; \
+	done
+	@set -e; for spec in \
+		"$(BUF) $(BUF_MOD) $(BUF_VERSION)" \
+		"$(PROTOC_GEN_GO) google.golang.org/protobuf $(PROTOC_GEN_GO_VERSION)" \
+		"$(PROTOC_GEN_GO_GRPC) $(PROTOC_GEN_GO_GRPC_MOD) $(PROTOC_GEN_GO_GRPC_VERSION)"; do \
 		set -- $$spec; \
 		$(GO) version -m "$$1" | awk -v bin="$$1" -v mod="$$2" -v ver="$$3" \
 			'$$1=="mod" && $$2==mod && $$3==ver {found=1} END {if (!found) {print "tool mismatch: " bin " (want " mod " " ver ")"; exit 1}}'; \
@@ -103,7 +150,7 @@ lint: loc
 # loc enforces the file-size budget: 500 lines is the target, 1000 the hard cap.
 # research/ is provenance and is exempt.
 loc:
-	@status=0; for f in $$(git ls-files '*.go' | grep -v '^research/'); do \
+	@status=0; for f in $$(git ls-files '*.go' | grep -v '^research/' | grep -v '\.pb\.go$$'); do \
 		lines=$$(wc -l < "$$f"); \
 		if [ "$$lines" -gt 1000 ]; then \
 			echo "$$f: $$lines lines exceeds the 1000-line hard cap"; status=1; \
@@ -119,9 +166,22 @@ license:
 
 check: vet lint license test cross
 
+# proto lints and regenerates the control protocol from proto/gotd/v1. It
+# uses the pinned tools from `make tools` and prepends the SPDX header to the
+# generated files so the license gate accepts them. Generated code is checked
+# in; a regeneration that changes checked-in files must be part of the change
+# that modifies daemon.proto.
+proto:
+	PATH="$(GOBIN):$(PATH)" $(BUF) lint --path proto/gotd/v1 .
+	PATH="$(GOBIN):$(PATH)" $(BUF) generate
+	sh scripts/add-generated-headers.sh internal/gotd/v1/*.pb.go
+	$(GO) fmt ./internal/gotd/...
+
 # end-to-end tests drive real git + loopback torrents; they are tagged e2e.
 e2e:
-	$(GO) test -tags e2e ./... -count=1 -run 'E2E' -v
+	# The full loopback suite takes ~13 minutes on a fast laptop and CI runners
+	# are slower; go's default 10m test timeout cuts it off mid-suite.
+	$(GO) test -tags e2e ./... -count=1 -run 'E2E' -v -timeout 25m
 
 # e2e-network proves the tool on a real network rather than loopback: it publishes this
 # repository, then clones it from a Linux container that dials the host's LAN address,

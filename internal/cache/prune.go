@@ -11,6 +11,7 @@ import (
 
 	"github.com/pijalu/gittorent/internal/chunk"
 	"github.com/pijalu/gittorent/internal/fetch"
+	"github.com/pijalu/gittorent/internal/fsx"
 )
 
 // Removal is one path a prune deleted, or would delete with DryRun.
@@ -168,7 +169,10 @@ func removePack(dir, name string, dryRun bool, result *PruneResult) error {
 		// Measure before deleting: afterwards the size is gone with the file.
 		size := fileSize(path)
 		if !dryRun {
-			if err := os.Remove(path); err != nil {
+			// fsx.Remove rides out Windows sharing violations: a seed's last
+			// handle closes in the background after the quiesce, and indexers
+			// may briefly hold a freshly written pack.
+			if err := fsx.Remove(path); err != nil {
 				return fmt.Errorf("remove %s: %w", path, err)
 			}
 		}
@@ -186,10 +190,7 @@ func removeFile(path string, dryRun bool) (bool, error) {
 	if dryRun {
 		return false, nil
 	}
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
-			return true, nil
-		}
+	if err := fsx.Remove(path); err != nil {
 		return false, fmt.Errorf("remove %s: %w", path, err)
 	}
 	return true, nil

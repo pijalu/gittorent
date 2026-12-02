@@ -1,0 +1,385 @@
+// gittorrent daemon control protocol, version 1.
+//
+// The service is deliberately narrower than "run any got command": it exposes
+// health, status, statistics, stop, registry administration, and named
+// repository jobs. BitTorrent payload bytes never cross this protocol; they
+// stay on the BitTorrent wire. Every request carries a RequestHeader with the
+// protocol version and, where a mutation can repeat, an idempotency key.
+//
+// Compatibility rules: callers and servers refuse to mutate across an
+// incompatible major protocol version before any state changes; unknown
+// optional fields and enum values are tolerated per protobuf rules.
+
+syntax = "proto3";
+
+package gotd.v1;
+
+option go_package = "github.com/pijalu/gittorent/internal/gotd/v1;gotdv1";
+
+// RequestHeader is common to every RPC. protocol must equal the server's
+// ProtocolVersion; the server fails the call before mutating anything
+// otherwise.
+message RequestHeader {
+  // Protocol version the caller was built against.
+  int32 protocol = 1;
+  // Idempotency key for repeatable mutations (may be empty for reads).
+  string idempotency_key = 2;
+}
+
+// ErrorCode is a stable, machine-readable outcome category. Text messages
+// are diagnostics for humans only; callers must branch on code.
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_OK = 1;
+  ERROR_CODE_NOT_FOUND = 2;
+  ERROR_CODE_CONFLICT = 3;
+  ERROR_CODE_PERMISSION_DENIED = 4;
+  ERROR_CODE_UNAUTHENTICATED = 5;
+  ERROR_CODE_INVALID_ARGUMENT = 6;
+  ERROR_CODE_RESOURCE_EXHAUSTED = 7;
+  ERROR_CODE_FAILED_PRECONDITION = 8;
+  ERROR_CODE_UNAVAILABLE = 9;
+  ERROR_CODE_INTERNAL = 10;
+  // Job cancellation is its own stable outcome, not a failure.
+  ERROR_CODE_CANCELLED = 11;
+}
+
+// JobState is the stable lifecycle of a named repository job.
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_QUEUED = 1;
+  JOB_STATE_RESOLVING = 2;
+  JOB_STATE_DOWNLOADING = 3;
+  JOB_STATE_VERIFYING = 4;
+  JOB_STATE_MATERIALIZING = 5;
+  JOB_STATE_DONE = 6;
+  JOB_STATE_FAILED = 7;
+  JOB_STATE_CANCELLED = 8;
+}
+
+// HealthRequest asks whether the daemon is alive, ready, and compatible.
+message HealthRequest {
+  RequestHeader header = 1;
+}
+
+// HealthReply reports daemon identity and readiness. ready means the
+// configuration/registry recovered and the control listener is usable; it
+// does not mean every historical torrent has finished loading.
+message HealthReply {
+  int32 protocol = 1;
+  string version = 2;
+  int32 pid = 3;
+  int64 uptime_seconds = 4;
+  bool ready = 5;
+}
+
+// StatusRequest asks for the daemon's full status snapshot.
+message StatusRequest {
+  RequestHeader header = 1;
+}
+
+// RegistrySummary counts registry records by serving state.
+message RegistrySummary {
+  int32 repositories = 1;
+  int32 degraded = 2;
+  int32 seeding = 3;
+}
+
+// JobsSummary counts active and queued jobs.
+message JobsSummary {
+  int32 active = 1;
+  int32 queued = 2;
+}
+
+// StatusReply is the human-facing status snapshot: configured/live endpoint,
+// PID and version, health, uptime, registry counts, jobs, listener state, and
+// the last error. It never contains secrets or client-local repository paths
+// when served by a remote daemon.
+message StatusReply {
+  bool running = 1;
+  int32 pid = 2;
+  string version = 3;
+  string endpoint = 4;
+  int64 uptime_seconds = 5;
+  int64 started_at = 6;
+  string listen = 7;
+  RegistrySummary registry = 8;
+  JobsSummary jobs = 9;
+  string last_error = 10;
+  // BitTorrent peer listen addresses (host:port) so clients and operators can
+  // hand out peer hints without parsing logs. Loopback-only daemons report
+  // their loopback addresses; every address is dialable from where the client
+  // can reach the daemon.
+  repeated string swarm_addrs = 11;
+}
+
+// StatisticsRequest asks for cumulative counters and interval gauges.
+message StatisticsRequest {
+  RequestHeader header = 1;
+}
+
+// StatisticsReply reports counters with explicit units. Downloaded/uploaded
+// byte counters are cumulative since first start and survive restart;
+// peer/announce/job gauges describe the live process only.
+message StatisticsReply {
+  int64 verified_bytes_downloaded = 1;
+  int64 verified_bytes_uploaded = 2;
+  int32 repositories = 3;
+  int32 torrents = 4;
+  int32 active_peers = 5;
+  int64 announces = 6;
+  int64 cache_bytes = 7;
+  int64 jobs_succeeded = 8;
+  int64 jobs_failed = 9;
+  int32 restart_recovery_failures = 10;
+}
+
+// StopRequest begins a graceful drain: stop accepting new jobs, finish or
+// cancel active work within the grace period, persist state, close
+// torrents/DHT/listeners, and release locks.
+message StopRequest {
+  RequestHeader header = 1;
+  // Grace period in seconds for active jobs; bounded by the server.
+  int32 grace_seconds = 2;
+}
+
+// StopReply acknowledges the drain has begun.
+message StopReply {
+  ErrorCode code = 1;
+  string message = 2;
+}
+
+// Repository is one registry record. source is meaningful only to the daemon
+// host: a remote daemon never returns a caller-local path.
+message Repository {
+  string repository_id = 1;
+  string uri = 2;
+  string source = 3;
+  bool enabled = 4;
+  bool degraded = 5;
+  string last_error = 6;
+  // kind selects the source adapter: "publisher" or "cache".
+  string kind = 7;
+  // repository is the snapshot repository name of a publisher record.
+  string repository = 8;
+  // repositories lists the repository names observed under a cache root.
+  repeated string repositories = 9;
+}
+
+// ListRepositoriesRequest lists registered repositories.
+message ListRepositoriesRequest {
+  RequestHeader header = 1;
+}
+
+// ListRepositoriesReply carries the registry snapshot.
+message ListRepositoriesReply {
+  repeated Repository repositories = 1;
+}
+
+// AddRepositoryRequest registers one local source path (administrator- and
+// source-root-restricted on a remote host). add validates the source and
+// schedules verified torrent recovery; it never publishes unsigned content.
+message AddRepositoryRequest {
+  RequestHeader header = 1;
+  string path = 2;
+  // Optional canonical repository URI; derived from the source when empty.
+  string repository_uri = 3;
+}
+
+// RepositoryReply returns one repository record with a stable outcome code.
+message RepositoryReply {
+  ErrorCode code = 1;
+  string message = 2;
+  Repository repository = 3;
+}
+
+// RemoveRepositoryRequest unregisters one repository. Unregistering never
+// deletes a Git repository, publisher state, or cached objects.
+message RemoveRepositoryRequest {
+  RequestHeader header = 1;
+  string repository_id = 2;
+}
+
+// RescanRepositoryRequest re-examines one record's known got directories and
+// cache roots, verifies candidates, and updates the registry.
+message RescanRepositoryRequest {
+  RequestHeader header = 1;
+  // Empty means rescan every record.
+  string repository_id = 2;
+}
+
+// JobReply identifies a submitted or queried job.
+message JobReply {
+  ErrorCode code = 1;
+  string message = 2;
+  string job_id = 3;
+  JobState state = 4;
+}
+
+// PullRequest resolves, fetches, verifies, and materializes a mirror for one
+// locator in a daemon-local destination and retains eligible artifacts for
+// seeding. It never mutates a remote caller's checkout.
+message PullRequest {
+  RequestHeader header = 1;
+  string locator = 2;
+}
+
+// PublishRequest stages, verifies, and resumes publication of one registered
+// source, then leaves the seed registered after the calling command exits.
+message PublishRequest {
+  RequestHeader header = 1;
+  string repository_id = 2;
+  string pointer_out = 3;
+}
+
+// GetJobRequest queries one job by ID.
+message GetJobRequest {
+  RequestHeader header = 1;
+  string job_id = 2;
+}
+
+// ListJobsRequest lists known jobs.
+message ListJobsRequest {
+  RequestHeader header = 1;
+}
+
+// ListJobsReply carries the known jobs.
+message ListJobsReply {
+  repeated JobReply jobs = 1;
+}
+
+// CancelJobRequest cancels one job.
+message CancelJobRequest {
+  RequestHeader header = 1;
+  string job_id = 2;
+}
+
+// JobEvent is one progress event on the watch stream. sequence numbers are
+// monotonic per job; a reconnecting client resumes from the last seen value
+// without replaying unbounded history.
+message JobEvent {
+  string job_id = 1;
+  int64 sequence = 2;
+  JobState state = 3;
+  string phase = 4;
+  int64 verified_bytes = 5;
+  int64 total_bytes = 6;
+  int32 peer_count = 7;
+  double rate = 8;
+  ErrorCode code = 9;
+  string message = 10;
+}
+
+// PruneRequest asks the daemon to run one coordinated prune of its owned
+// cache root: quiesce the affected torrents, run the exclusive prune, rescan
+// and resume. keep bounds how many snapshots per repository survive.
+message PruneRequest {
+  RequestHeader header = 1;
+  int32 keep = 2;
+  // dry_run reports what would be removed and changes nothing.
+  bool dry_run = 3;
+}
+
+// PruneReply reports what the coordinated prune did. Removals are the
+// daemon-host paths that went; they are never client-local paths.
+message PruneReply {
+  ErrorCode code = 1;
+  string message = 2;
+  int64 removed_bytes = 3;
+  repeated string removed_paths = 4;
+}
+
+// WatchJobRequest streams progress events for one job.
+message WatchJobRequest {
+  RequestHeader header = 1;
+  string job_id = 2;
+  // Resume after this sequence number; 0 starts from the beginning.
+  int64 after_sequence = 3;
+}
+
+// Publisher is the authenticated receive-pack service (plan/daemon.md §12).
+// It is enabled only for a daemon that holds a writable publisher repository's
+// signing key, authenticated like every other remote call, and bounded by
+// frame, pack, and session limits.
+service Publisher {
+  // ReceivePack runs one authenticated push session. The client streams the
+  // Git receive-pack protocol bytes after its header; the server streams the
+  // advertisement and report-status bytes back. Payload bytes are never
+  // transcoded into JSON.
+  rpc ReceivePack(stream ReceiveFrame) returns (stream ReceiveEvent);
+}
+
+// ReceiveHeader opens one ReceivePack session. repository_id names a
+// publisher-kind registry record whose source this daemon can write.
+message ReceiveHeader {
+  RequestHeader header = 1;
+  string repository_id = 2;
+}
+
+// ReceiveFrame carries one bounded chunk of the push exchange. The first
+// frame must be a header; every later frame carries raw Git protocol bytes
+// (pkt-line commands, then pack data) exactly as send-pack wrote them.
+message ReceiveFrame {
+  oneof payload {
+    ReceiveHeader header = 1;
+    bytes data = 2;
+  }
+}
+
+// ReceiveStatus is the terminal event of one ReceivePack session. job_id is
+// the stable transaction identifier a retry reuses to attach to an accepted
+// push; locator is the resulting magnet locator after a committed push.
+message ReceiveStatus {
+  ErrorCode code = 1;
+  string message = 2;
+  string job_id = 3;
+  string locator = 4;
+}
+
+// ReceiveEvent carries one bounded chunk of the server's half of the push:
+// the ref advertisement before commands, side-band/report-status bytes after
+// the pack, or the terminal status.
+message ReceiveEvent {
+  oneof payload {
+    bytes data = 1;
+    ReceiveStatus status = 2;
+  }
+}
+
+// Daemon is the got daemon control service. Deadlines, bounded message
+// sizes, bounded concurrent streams, cancellation, and authentication are
+// mandatory at both ends.
+service Daemon {
+  // Health reports readiness and protocol compatibility.
+  rpc Health(HealthRequest) returns (HealthReply);
+  // Status reports the full status snapshot.
+  rpc Status(StatusRequest) returns (StatusReply);
+  // Statistics reports cumulative counters and live gauges.
+  rpc Statistics(StatisticsRequest) returns (StatisticsReply);
+  // Stop performs a graceful drain and shuts the daemon down.
+  rpc Stop(StopRequest) returns (StopReply);
+
+  // ListRepositories lists the registry.
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesReply);
+  // AddRepository registers one source and schedules verified recovery.
+  rpc AddRepository(AddRepositoryRequest) returns (RepositoryReply);
+  // RemoveRepository unregisters one source without deleting content.
+  rpc RemoveRepository(RemoveRepositoryRequest) returns (RepositoryReply);
+  // RescanRepository re-verifies one (or every) registered source.
+  rpc RescanRepository(RescanRepositoryRequest) returns (JobReply);
+
+  // Pull runs a daemon-local fetch/verify/materialize job.
+  rpc Pull(PullRequest) returns (JobReply);
+  // Publish stages, verifies, and resumes publication of a registered source.
+  rpc Publish(PublishRequest) returns (JobReply);
+  // GetJob queries one job.
+  rpc GetJob(GetJobRequest) returns (JobReply);
+  // ListJobs lists known jobs.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsReply);
+  // CancelJob cancels one job.
+  rpc CancelJob(CancelJobRequest) returns (JobReply);
+  // WatchJob streams progress events for one job.
+  rpc WatchJob(WatchJobRequest) returns (stream JobEvent);
+
+  rpc Prune(PruneRequest) returns (PruneReply);
+}

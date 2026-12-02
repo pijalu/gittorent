@@ -19,6 +19,8 @@ import (
 func TestLocalCommandsDriveARealRepository(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
+	// Local vocabulary only: never spawn or contact a daemon from this test.
+	t.Setenv("GOT_NO_DAEMON", "1")
 
 	requireRun(t, "init", "--branch", "main", "--user", "got test <test@example.com>")
 	if got := strings.TrimSpace(gittest.Git(t, dir, "symbolic-ref", "--short", "HEAD")); got != "main" {
@@ -73,6 +75,7 @@ func TestLocalCommandsDriveARealRepository(t *testing.T) {
 func TestLocalCommandsCoverTheNewerVocabulary(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
+	t.Setenv("GOT_NO_DAEMON", "1")
 	requireRun(t, "init", "--branch", "main", "--user", "got test <test@example.com>")
 	writeFile(t, dir, "a.txt", "one\n")
 	requireRun(t, "add")
@@ -125,6 +128,7 @@ func TestLocalCommandsCoverTheNewerVocabulary(t *testing.T) {
 func TestLocalStatusReportsCleanWorktree(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
+	t.Setenv("GOT_NO_DAEMON", "1")
 	requireRun(t, "init", "--branch", "main", "--user", "got test <test@example.com>")
 	writeFile(t, dir, "a.txt", "one\n")
 	requireRun(t, "add", "a.txt")

@@ -15,10 +15,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
 
+	"github.com/pijalu/gittorent/internal/daemon"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitengine"
 	"github.com/pijalu/gittorent/internal/gitlocal"
@@ -56,8 +58,15 @@ Usage:
   got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
   got pull    --follow                            follow the newest publication of the origin
+  got push    [ARGS…]                             git push through the got remote helper
   got cache   info | prune [--keep N] [--dry-run] inspect the cache, drop unreferenced packs
+  got daemon  start [--foreground]                 seed everything got knows
+              stop | status [--json] | statistics [--json]
   got version                                     print the build version
+
+Daemon policy flags (--daemon, --no-daemon, --daemon-endpoint,
+--daemon-state-dir) apply to init, clone, pull, publish, serve, and seed:
+--no-daemon runs the command directly, without starting or contacting a daemon.
 
 Local Git commands (in-process through go-git, no git binary needed):
 ` + localUsage + `
@@ -108,27 +117,16 @@ func newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
-// dispatch routes one command name to its implementation.
+// dispatch routes one command name to its implementation. Most commands sit
+// in a name-to-handler table; the multi-name families (local Git plumbing,
+// version/help aliases) stay switch-based so their aliases read as a list.
 func dispatch(command string, rest []string) error {
+	if run, ok := dispatchTable()[command]; ok {
+		return run(rest)
+	}
 	switch command {
-	case "init":
-		return runInit(rest)
 	case "add", "status", "commit", "log", "diff", "show", "branch", "checkout", "switch", "tag", "merge", "rebase", "remote":
 		return runLocal(command, rest)
-	case "publish":
-		return runSeedCommand(rest, publish.Publish)
-	case "serve":
-		return runSeedCommand(rest, publish.Resume)
-	case "seed":
-		return runSeedCache(rest)
-	case "resolve":
-		return runResolve(rest)
-	case "clone":
-		return runClone(rest)
-	case "pull":
-		return runPull(rest)
-	case "cache":
-		return runCache(rest)
 	case "version", "--version":
 		return runVersion(os.Stdout)
 	case "help", "-h", "--help":
@@ -136,6 +134,22 @@ func dispatch(command string, rest []string) error {
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return errorfNoSuchCommand(command)
+	}
+}
+
+// dispatchTable maps one command name to its runner.
+func dispatchTable() map[string]func([]string) error {
+	return map[string]func([]string) error{
+		"init":    runInit,
+		"publish": func(args []string) error { return runSeedCommand(args, publish.Publish) },
+		"serve":   func(args []string) error { return runSeedCommand(args, publish.Resume) },
+		"seed":    runSeedCache,
+		"resolve": runResolve,
+		"clone":   runClone,
+		"pull":    runPull,
+		"push":    runPush,
+		"cache":   runCache,
+		"daemon":  runDaemon,
 	}
 }
 
@@ -154,6 +168,7 @@ type seedFlags struct {
 	chunkBytes string
 	limits     limitFlags
 	dht        dhtFlags
+	daemon     daemonFlags
 }
 
 func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
@@ -166,10 +181,17 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 		"chunk size to aim for, e.g. 256k or 2M (default 512k, or GOT_CHUNK_BYTES)")
 	f.limits.register(fs)
 	f.dht.register(fs, true)
+	f.daemon.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
 	return f, nil
+}
+
+// seedCommandDaemonSettings resolves the daemon policy the publish/serve flag
+// set carries, so both commands reject a forbidden combination up front.
+func seedCommandDaemonSettings(flags seedFlags) (daemon.Settings, error) {
+	return flags.daemon.settings()
 }
 
 func runInit(args []string) error {
@@ -178,7 +200,15 @@ func runInit(args []string) error {
 	branch := fs.String("branch", "main", "default branch when a repository is created here")
 	bare := fs.Bool("bare", false, "create a bare repository (no worktree)")
 	user := fs.String("user", "", "identity to record in the repository, as \"Name <email>\"")
+	var daemonPolicy daemonFlags
+	daemonPolicy.register(fs)
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	// Validate the daemon policy before anything is created: a combination
+	// the control plane forbids is a usage error, not a half-done init.
+	settings, err := daemonPolicy.settings()
+	if err != nil {
 		return err
 	}
 	// init is the one command that has to work on a directory that is not a
@@ -191,7 +221,14 @@ func runInit(args []string) error {
 	if err := recordIdentity(created, *user); err != nil {
 		return err
 	}
-	return initPublisherKey(created.Path())
+	if err := initPublisherKey(created.Path()); err != nil {
+		return err
+	}
+	// init registers only: the repository joins the daemon's registry so a
+	// later publish seeds without re-registering, but nothing is signed or
+	// published by init itself.
+	registerWithDaemon(settings, *repo, "init")
+	return nil
 }
 
 // recordIdentity writes the --user identity into the repository config, which is
@@ -226,9 +263,27 @@ func initPublisherKey(repoPath string) error {
 	return nil
 }
 
+// registerWithDaemon runs the automatic registration hook for one finished
+// got command, under the policy the command's daemon flags resolved to.
+// Registration failure never fails the command: the transfer or
+// publication already succeeded, and the CLI must only avoid claiming a
+// seed it does not have — so it warns, loudly and with the cause, instead.
+func registerWithDaemon(settings daemon.Settings, path, command string) {
+	if err := daemon.RegisterAfterCommandSettings(settings, path, func(msg string) { warnf("daemon registration after %s: %s", command, msg) }); err != nil {
+		warnf("daemon registration after %s failed: %v", command, err)
+	}
+}
+
 func runSeedCommand(args []string, run func(context.Context, publish.Options) (*publish.Result, error)) error {
 	fs := newFlagSet("publish")
 	flags, err := parseSeedFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	// The daemon policy validates before any staging starts: a bypass with a
+	// remote endpoint, or any other forbidden combination, is a usage error
+	// rather than a half-published repository.
+	daemonSettings, err := seedCommandDaemonSettings(flags)
 	if err != nil {
 		return err
 	}
@@ -256,6 +311,11 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		return err
 	}
 	defer result.Seeder.Close()
+	// The publication's data is staged and verified: the daemon now holds a
+	// durable seed for it, so it keeps serving after this command exits.
+	// The foreground seeder below stays until Ctrl-C; the ordering
+	// stage → verify → seed → pointer-last is publish's own and unchanged.
+	registerWithDaemon(daemonSettings, flags.repo, "publish")
 	// A ref this publication rewrites (a rebase, an amend) is the one move an
 	// existing clone cannot fast-forward to; say so before anything else, so
 	// the publisher knows to tell consumers about `got pull --merge`.
@@ -333,10 +393,19 @@ func runClone(args []string) error {
 	loc.register(fs)
 	var flags dhtFlags
 	flags.register(fs, false)
+	var daemonPolicy daemonFlags
+	daemonPolicy.register(fs)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
 		return err
 	}
 	location, target, err := cloneLocation(loc, fs.Args())
+	if err != nil {
+		return err
+	}
+	// The daemon policy validates before any transfer starts: the bypass and
+	// a remote endpoint cannot be combined, and a bad policy is a usage
+	// error rather than a silent direct fallback.
+	daemonSettings, err := daemonPolicy.settings()
 	if err != nil {
 		return err
 	}
@@ -347,7 +416,7 @@ func runClone(args []string) error {
 	if _, err := exec.LookPath("git"); err != nil {
 		// No canonical git: fetch the verified mirror and build the working copy
 		// from it with the local backend, so cloning a snapshot is a base feature.
-		return cloneWithoutGit(location, target, cacheRoot, &flags)
+		return cloneWithoutGit(location, target, cacheRoot, &flags, daemonSettings)
 	}
 	helperDir, err := helperInstallDir()
 	if err != nil {
@@ -373,9 +442,16 @@ func runClone(args []string) error {
 	if hints := flags.peerHints(); len(hints) > 0 {
 		cmd.Env = append(cmd.Env, swarm.EnvPeers+"="+strings.Join(hints, ","))
 	}
+	// git-remote-got is a child process, so its daemon policy travels in its
+	// environment too (plan/daemon.md §8): an explicit flag replaces the
+	// variable the shell exported, exactly as it did for the flags above.
+	cmd.Env = applyDaemonFlagsToEnv(cmd.Env, &daemonPolicy)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git clone got::%s: %w", location, err)
 	}
+	// The helper fetched into the shared cache: the daemon takes over the
+	// persistent seeding when the helper's process goes away.
+	registerWithDaemon(daemonSettings, cacheRoot, "clone")
 	return recordFollowOrigin(target, location)
 }
 
@@ -415,23 +491,41 @@ func followOrigin(location string) string {
 	return source.FollowPrefix + location
 }
 
+// helperBinaryNames lists the helper's file name per platform build, so the
+// beside-the-executable lookup works on Windows where Go appends .exe.
+func helperBinaryNames() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"git-remote-got.exe", "git-remote-got"}
+	}
+	return []string{"git-remote-got"}
+}
+
+// helperDirBeside returns the directory holding the helper next to this
+// executable, or "" when it is not there.
+func helperDirBeside() string {
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Dir(self)
+	for _, name := range helperBinaryNames() {
+		if _, statErr := os.Stat(filepath.Join(dir, name)); statErr == nil {
+			return dir
+		}
+	}
+	return ""
+}
+
 // helperInstallDir finds the directory holding git-remote-got so a clone works
 // without a global install. The binary sitting next to this `got` wins: got and
 // its helper are one protocol implementation, and picking a stale copy from PATH
 // would silently mix two versions of it.
 func helperInstallDir() (string, error) {
-	self, err := os.Executable()
-	if err == nil {
-		dir := filepath.Dir(self)
-		if _, statErr := os.Stat(filepath.Join(dir, "git-remote-got")); statErr == nil {
-			return dir, nil
-		}
+	if dir := helperDirBeside(); dir != "" {
+		return dir, nil
 	}
 	if path, lookErr := exec.LookPath("git-remote-got"); lookErr == nil {
 		return filepath.Dir(path), nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("locate got executable: %w", err)
 	}
 	dir := filepath.Dir(os.Args[0])
 	return "", fmt.Errorf("git-remote-got not found next to got in %s or on PATH; run `make build` or `make install` first", dir)

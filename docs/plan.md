@@ -4,6 +4,8 @@
 **Plan date:** 2026-11-27
 **Target:** vertical-slice MVP (spec §8) then first usable release (§8) — public, read-only Git replication.
 
+**Planned extension:** [`docs/plan/daemon.md`](plan/daemon.md) specifies M20–M25: a default persistent local/remote daemon whose primary purpose is verified seeding, with registry recovery, local auto-start, explicit remote startup, Protobuf/gRPC control, and a direct `--no-daemon` path. M26 separately specifies an authenticated `got push`/receive-pack publisher extension. M20–M26 are shipped on this plan's terms, and the extension does not make the public swarm writable or introduce a repository authority.
+
 ---
 
 ## 1. Spec review
@@ -73,6 +75,8 @@ internal/helper/         remote-helper protocol loop (transport-independent, tes
 ```
 
 Dependency direction: `cmd` → `internal/{helper,publish,fetch}` → `{gitx,snapshot,artifact,torrentx,pointer,state,identity}`. No package imports `cmd`.
+
+The M20+ daemon plan adds a versioned `proto/gotd/v1` control API, a small client/supervisor layer, and a shared transfer engine below fetch/publish/seed. It does not move Git checkout authority into the daemon or send BitTorrent payload through gRPC; the detailed ownership and cache boundaries are normative in [`docs/plan/daemon.md`](plan/daemon.md).
 
 ## 3. Contracts
 
@@ -223,6 +227,14 @@ Rejected alternatives:
 
 `GOT_CACHE` overrides `<cache>` (`$XDG_CACHE_HOME/got` default).
 
+The M20+ local daemon reuses these exact locations: publisher torrents are
+seeded in place from `<git-dir>/got/data`, and pulled artifacts from the
+existing `<cache>`; no second local publisher cache is introduced. Only a
+remote daemon adds a persistent server-local cache for its own mirrors and
+seed/recovery state. Those remote paths are never client-local paths. The
+registry, recovery, retention, and prune coordination rules are specified in
+[`docs/plan/daemon.md`](plan/daemon.md).
+
 ### 3.4 Local Git operations: the go-git backend (normative for this repo)
 
 `got` is a Git client for its user, not only a transport for a verified mirror. The user-facing
@@ -358,8 +370,15 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M17 | `got` as a Git client: CLI surface, UX and docs (G13) | `cmd/got` becomes a usable Git client rather than a backend harness: every command has a help topic (`cmd/got/help.go`), reachable as `got help`, `got help COMMAND` and `got COMMAND --help` with exit code 0; one message per failure on stderr; `--no-announce` exists as documented; `got add -A/--all` accepted; README documents the whole workflow and the exit-code contract | unit: every dispatched command has a topic, the two help spellings print the same text, an unknown topic and an unknown command are errors that name the remedy, `--no-announce` parses and disables announcing; `make check` + `make e2e` green with the torrent commands untouched |
 | M18 | Git optional: all-in-one client (G1) | `gitops.Ops` becomes the single contract (`internal/gitops`), canonical `git` its authoritative implementation and `internal/gitlocal` a complete second one: pack assembly (`PackObjects`), self-contained pack indexing (`IndexPack`), ref reconciliation, re-hash integrity check, reachability/log/object-size walks, and `internal/gitengine` selecting canonical git when present else the backend, and `got clone` growing a git-free path (`cmd/got/clone_nogit.go`: fetch the verified mirror, then check out from it with the local backend and point `origin` at the `got::` location) so cloning a snapshot no longer requires `git clone`. Ground rule restated: canonical git owns Git *semantics*, not the *requirement*; `upload-pack` (therefore `git clone got://`) stays canonical-only. Docs state the per-engine byte-determinism caveat and that git-on-PATH is a dev/test requirement only | publish and clone run with **no git on PATH**: `internal/fetch/nogit_test.go` (go-git-authored repository, `got publish` + `got clone` with `PATH` scrubbed, mirror then judged by canonical git through an absolute path: refs, annotated tag, `fsck --strict`) and `cmd/got/nogit_test.go` (init/add/commit/status/log/diff/branch/checkout/tag with `PATH` scrubbed) and `cmd/got/clone_nogit_test.go` (`got clone` with `PATH` scrubbed, working copy then read by canonical git through an absolute path); `internal/gitengine` tests pin both the preference and the fallback; `make check` + `make e2e` green with git present |
 | M19 | Cross-platform (G2) | darwin/linux/windows on amd64+arm64, build and run: the only two POSIX-only behaviours move behind build tags — `internal/fetch/lock_{unix,windows}.go` (`flock` vs `LockFileEx`, shared half in `lock.go`) and `internal/identity/perm_{unix,windows}.go` (the key-mode gate, which Windows cannot express) — `make cross` compiles all six targets with `CGO_ENABLED=0` and vets the Windows test files from any host, `make check` runs it, a native `windows-latest` CI job builds/vets/tests, release artifacts gain a windows `.zip` with `.exe` binaries, and `docs/platforms.md` records support and test status per target | `make cross` green for all six targets; `GOOS=windows go vet ./...` and `GOOS=windows go vet -tags e2e ./...` clean; unit suite green on macOS locally, on Ubuntu in CI and on Windows in the `windows-latest` job; the Windows lock backend is exercised by the untagged `TestLockRepoSerializes`, and unix-only assertions live in `_unix_test.go` files instead of silently skipping |
+| M20 | Daemon contracts and supervisor | versioned Protobuf/gRPC health/control API, durable config/state schema, local detached re-execution, readiness/single-starter handling, `start`/`stop`/`status`, graceful drain | concurrent starters create one daemon; repeated start/stop are idempotent; child exit/timeout are actionable; daemon survives CLI exit and has no idle timeout; Unix and Windows suites pass |
+| M21 | Shared transfer engine | explicit seed/fetch ownership shared by fetch, magnet, DHT, publish, and seed; one bounded engine across repositories and storage roots | closing a fetch result leaves a daemon-owned seed alive; two roots transfer concurrently; restart/close/cancel races pass; real loopback Git and torrent acceptance remains green |
+| M22 | Registry and persistent seed storage | durable repo registry and CRUD, automatic registration, direct local publisher seeding, pulled-cache recovery, persistent remote cache, coordinated prune | no arbitrary disk scan or duplicate local publisher cache; crash/restart resumes verified content only; remote seed survives client disconnect and daemon restart; prune can quiesce, lock, and resume safely |
+| M23 | Default local integration | local auto-start for enumerated transfer/publication operations, daemon jobs, local checkout boundary, `--no-daemon` and helper environment propagation | after the invoking command exits a fresh peer verifies every signed ref; direct mode neither contacts nor stops the daemon; startup failure never silently falls back |
+| M24 | Remote control and statistics | explicit operator-started remote CLI, authenticated TLS + Basic control, authorization/throttling/resource bounds, jobs/progress/statistics/logs | real remote topology seeds after disconnect; stopped remote fails without local/SSH auto-start; bad TLS/auth and resource-exhaustion tests pass without secret leakage |
+| M25 | Daemon operational acceptance | cross-platform IPC/service integration, schema upgrades/recovery, soak/resource tests, user/security/configuration docs and actual dependency notices | full race/fuzz/vet/Git/torrent gates plus multi-repository concurrent-client soak pass; local IPC ACLs and disk-full/fd exhaustion recovery are tested natively where applicable |
+| M26 | Optional authenticated publisher | separately gated `got push` and receive-pack streaming, quarantine/connectivity/atomic ref validation, then normal signed stage/verify/seed/pointer-last publication | real Git push and hostile-protocol tests pass; crash ordering cannot expose unverified refs/pointers; anonymous swarm stays read-only — shipped behind an explicit publisher registration, so an unregistered daemon still refuses every push |
 
-MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` and runs in `make e2e` like everything else, against a private in-process DHT relay rather than the public network, so the suite is deterministic without being less real. §9 is normative for the product claim and is reached through M7 (done) and M13; nothing in §3.1 changed when it landed.
+MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` and runs in `make e2e` like everything else, against a private in-process DHT relay rather than the public network, so the suite is deterministic without being less real. §9 is normative for the product claim and is reached through M7 (done) and M13; nothing in §3.1 changed when it landed. M20–M26 are shipped, expanded with ordering, implementation coupling, and acceptance tests in [`docs/plan/daemon.md`](plan/daemon.md).
 
 ## 5. Test strategy
 
@@ -369,7 +388,7 @@ MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` 
 - **Helper e2e:** build `got` + `git-remote-got` into `t.TempDir()/bin`, prepend to `PATH`, run real `git clone/fetch/pull`.
 - **Interop is tested in both directions** (§3.4): go-git-written repositories are checked with real `git` (`fsck --strict`, `rev-parse`, `log`), and canonical-git-written repositories are read through `internal/gitlocal`.
 - **No weakening:** a test that cannot run (missing binary, no network) is skipped explicitly with `t.Skip` and a reason, never silently passed.
-- **Every target must keep compiling** ([`docs/platforms.md`](docs/platforms.md)): `make cross`
+- **Every target must keep compiling** ([`docs/platforms.md`](platforms.md)): `make cross`
   compiles darwin/linux/windows on amd64+arm64 with `CGO_ENABLED=0` and vets the Windows test files
   (`go vet`, `e2e` tag included), so a POSIX-only syscall fails the gate on any host. Platform code
   is build-tagged (`_unix.go`/`_windows.go`), a test that needs unix-only facilities lives in a
@@ -379,7 +398,7 @@ MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` 
 
 ## 6. Out of scope (MVP)
 
-`git push` (explicit error), private repositories, shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents (`urn:btmh` magnets included), bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release"), tracker/webseed/discovery magnet parameters (no such service ships), discovery of a repository from its ID alone by a third-party client (got does it through the DHT, M7; magnet v1 has no such field).
+`git push` in the current read-only protocol (explicit error; the optional authenticated publisher extension is planned separately in M26 and is not MVP), private/confidential repositories (daemon authentication does not make public torrents private), shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents (`urn:btmh` magnets included), bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release"), tracker/webseed/discovery magnet parameters (no such service ships), discovery of a repository from its ID alone by a third-party client (got does it through the DHT, M7; magnet v1 has no such field).
 
 ---
 
@@ -399,7 +418,7 @@ Rules that keep the topology flat:
 - **Every consumer is a potential seeder.** A verified chunk lands in `<cache>/chunks/` and is immediately servable, so cloning a repository makes you able to serve those chunks. There is no consumer-only tier whose participation depends on an operator.
 - **No mandatory well-known endpoint.** Nothing in publish → share → clone requires a name, port, domain, account, certificate or index that someone else controls.
 - **Shared infrastructure is unprivileged.** DHT bootstrap nodes (§9.3) are entry points, not authorities: any node may be replaced by another (a friend's, your own), and no bootstrap node can change what a client accepts.
-- **Forbidden infrastructure** — rejected rather than tolerated, because tolerating it would make the decentralised claim false: trackers, webseeds, HTTP/DNS pointer feeds, relays or proxies in the data path, an "official" seeder, an account or key-distribution service, a certificate authority, and any central index of repositories.
+- **Forbidden infrastructure** — rejected rather than tolerated, because tolerating it would make the decentralised claim false: trackers, webseeds, HTTP/DNS pointer feeds, relays or proxies in the data path, an "official" seeder, a repository account or key-distribution service, a repository-identity certificate authority, and any central index of repositories. The optional M20+ daemon is a user-operated peer with a control API, not any of these authorities. Its operator-chosen TLS trust and Basic credentials protect only that control channel; they are never required for repository identity or swarm verification.
 
 ## 8. Interoperability with other BitTorrent clients
 
@@ -418,7 +437,7 @@ The product requirement this section specifies: `got` must support fully decentr
 
 ### 9.1 The claim, and what it forbids
 
-`got` must be usable with **no server anywhere in the path**: no component that is authoritative, none that must be operated by someone other than the participants, and none whose refusal changes *what* a client accepts — at most *whether* it can fetch.
+`got` must be usable with **no server anywhere in the path**: no component that is authoritative, none that must be operated by someone other than the participants, and none whose refusal changes *what* a client accepts — at most *whether* it can fetch. The M20+ default daemon does not remove this requirement: `--no-daemon` retains the complete direct in-process path, and neither the local control process nor an optional remote daemon becomes a swarm dependency or authority.
 
 This is already true of verification and must stay true (see §3.1): the trust anchor is the repository key plus content addresses, never a service. The share path needs no server either: a magnet that names only an info-hash resolves through DHT discovery (§3.2c), and the repository name resolves through the signed item (§9.3), so peer addresses and pointer files are conveniences that save a lookup, not requirements. What §9.3–§9.4 still guard is the boundary discovery must respect — it decides only *what to request*, never *what to accept* — and what §9.10 leaves open is reachability at scale (NAT, uTP, PEX, non-loopback dialing), not a missing discovery mechanism.
 
@@ -485,7 +504,7 @@ version of this table.
 | **Malicious network** (on-path, MITM) | drop, delay, reorder, block; observe that a given info-hash is being fetched; correlate addresses; replay old bytes | alter bytes undetected; forge a snapshot without the repository key; push a client below the sequence it already verified; prevent cache-only work |
 | **Malicious DHT node / eclipse** | refuse to store or return an item; return dead, slow or hostile peers; surround a victim with hostile neighbours; hide an update | forge the mutable item (signed with the repository key); forge the snapshot it points at; change the sequence a client accepts; read the victim's cache or key |
 | **Compromised publisher key** | sign arbitrary snapshots for that repository ID; keep doing so until the operator rotates | affect any other repository ID; be detected by the protocol — detection is out of band only |
-| **Malicious consumer** | download and re-host anything published; enumerate peers; withhold its own seeding | push (read-only by construction, `git push` errors); decrypt anything (nothing is encrypted); revoke a copy |
+| **Malicious consumer** | download and re-host anything published; enumerate peers; withhold its own seeding | write anonymously to the swarm; use receive-pack without the separate M26 endpoint and per-repository authorization (current `git push` errors); forge a publisher signature with Basic credentials; decrypt anything (nothing is encrypted); revoke a copy |
 | **Local attacker (same machine)** | read or modify the cache, key and mirror | nothing is promised here: file permissions (`0600` key, `0700` dirs) are the only control, and privilege separation is out of scope |
 
 Invariants that must hold for every row (each maps to a test in §5, §9.10):
@@ -507,7 +526,7 @@ seeder serves nothing; and no takedown or revocation mechanism exists, by constr
 ### 9.6 Transport
 
 - **Standard v1 BitTorrent** `[shipped]`: BEP-3 metainfo, TCP, single-file torrents, one torrent per chunk plus one per snapshot. `[M13]`: enable uTP (BEP-29) and PEX (BEP-11), keep trackers and webseeds off.
-- **Symmetric peers** `[shipped]`: `got serve` seeds and dials with equal standing. A consumer that verified chunks serves them while the rest of the publication is still arriving: the fetch path runs one hybrid peer per data directory (`torrentx.Peer`) that downloads what it lacks and uploads what it has, so a clone is a contribution and no "server mode" exists — only who happens to be online. `got seed` extends the same behaviour past the process that downloaded.
+- **Symmetric peers** `[shipped]`: `got serve` seeds and dials with equal standing. A consumer that verified chunks serves them while the rest of the publication is still arriving: the fetch path runs one hybrid peer per data directory (`torrentx.Peer`) that downloads what it lacks and uploads what it has, so a clone is a contribution. `got seed` extends the same behaviour past the process that downloaded. No privileged network-server role exists. M20+ adds a persistent daemon *process* with the same ordinary peer standing; it owns seeding and local/remote control lifetime, not repository truth or preferential protocol authority.
 - **NAT** `[M13]`: outbound alone is enough to consume; seeding across NAT needs a mapped port (UPnP/NAT-PMP when available) or an announced `implied_port`. **Relays are excluded** — a relay is a server in the data path. Stated plainly: behind a symmetric NAT a node can fetch and cannot be dialled.
 - **A known peer always works** `[shipped]`: given an explicit address there is no discovery prerequisite. §9 keeps that property, so a two-node deployment never needs a third party.
 
@@ -541,9 +560,9 @@ Two rules bind every row: **fail closed** (cache, client state and mirror unchan
 
 - **The cache is authoritative for what you verified** `[shipped]`: verified snapshots, chunks and the bare mirror are permanent local state. Verified data never expires locally — no lease, no TTL, no renewal, no "recheck online".
 - **Offline is a first-class mode, not an error path** `[shipped]`: `got clone --pointer/--magnet` served from cache, `got resolve … cached true`, and `git clone <cache>/repos/<id>/mirror.git` all work with no network at all. The mirror is a plain bare repository, so the last verified state stays usable by canonical `git` even if `got` is removed.
-- **No phone-home** `[shipped]`: no telemetry, no update check, no version ping, no counter, no licence server. `got` performs network I/O only when publishing/seeding, when explicitly fetching from a hint, or (`M13`) when resolving through DHT that the user enabled.
+- **No phone-home** `[shipped]`: no telemetry, no update check, no version ping, no counter, no licence server. `got` performs network I/O only when publishing/seeding, when explicitly fetching from a hint, or (`M13`) when resolving through DHT that the user enabled. `[M20+]`: the explicitly enabled persistent daemon continues protocol seeding/announcement traffic after commands exit; local control IPC is not phone-home, and no telemetry is added.
 - **Air-gapped behaviour is quiet and bounded** `[M13]`: with `GOT_DHT=off` and no hints, commands answerable from cache are answered with `cached true`; the rest are refused with a remedy inside the discovery timeout — never an indefinite hang.
-- **Restart-safe** `[shipped]`: publisher state persists the item's sequence and signing inputs, so `got serve` after a reboot republishes the same item instead of inventing a new one.
+- **Restart-safe** `[shipped]`: publisher state persists the item's sequence and signing inputs, so `got serve` after a reboot republishes the same item instead of inventing a new one. `[M20+]`: the daemon additionally recovers every registered verified publisher/cache seed and persists its remote cache; no restart resets sequence, invents content, or requires the original client to reconnect.
 - **Nothing to expire means nothing to revoke** `[shipped]`: offline copies stay valid forever, superseding a snapshot is advisory, and the only real revocation is a new key under a new `<repoID>`.
 
 ### 9.9 Non-goals, and why each is rejected
@@ -553,7 +572,7 @@ Two rules bind every row: **fail closed** (cache, client state and mirror unchan
 | Trackers, webseeds, HTTP/DNS pointer feeds | each is a server in the discovery or data path, i.e. a party whose refusal or cooperation decides reachability |
 | Relay / TURN-style proxying | moves payload through someone else's node — the definition of a server in a peer-to-peer claim |
 | An "official" seeder or mirror | reintroduces an operator the user must trust for availability |
-| Accounts, registration, key distribution service | creates an identity authority next to the self-certifying key |
+| Repository accounts, global registration, key distribution service | creates an identity authority next to the self-certifying key; M20+ local registry entries and remote Basic users are only daemon operation/storage records, never repository identities or a global repository index |
 | Private swarms via MSE/encryption (BEP-27) | encryption is not access control; it would imply a confidentiality promise the design does not make |
 | DHT PR inbox / multi-writer gossip | not needed for read-only replication; a separate milestone (feasibility §8) with its own spam and replay semantics |
 | v2 / hybrid torrents (`urn:btmh`) | v1 is the widest-compatibility choice; rejected loudly rather than half-supported (§3.2c) |

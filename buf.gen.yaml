@@ -1,0 +1,14 @@
+# Copyright (C) 2026 Pierre Poissinger
+# SPDX-License-Identifier: GPL-3.0-or-later
+version: v2
+plugins:
+  # paths=source_relative keeps the proto-file path relative to the module
+  # root (proto/): gotd/v1/daemon.proto -> out/gotd/v1/daemon.pb.go. With
+  # out: internal that lands exactly at internal/gotd/v1, matching the
+  # go_package import path.
+  - local: protoc-gen-go
+    out: internal
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: internal
+    opt: paths=source_relative

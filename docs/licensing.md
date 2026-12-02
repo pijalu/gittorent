@@ -59,8 +59,8 @@ and update this file in the same commit.
 ## Dependency audit
 
 Basis: modules whose packages actually compile into `got` / `git-remote-got` or into their
-tests — the union of `go list -deps ./...` module paths. That is 87 paths, one of which is this
-repository's own module, so **86 dependencies** are classified below (13 + 41 + 18 + 2 + 3 + 9).
+tests — the union of `go list -deps ./...` module paths. That is 90 paths, one of which is this
+repository's own module, so **89 dependencies** are classified below (15 + 42 + 18 + 2 + 3 + 9).
 Modules that appear only in the `go list -m all` graph are neither built nor distributed and are
 listed separately in `§ Graph-only modules`.
 
@@ -68,19 +68,20 @@ License detection: the `LICENSE*` / `COPYING*` / `LICENCE*` files inside each mo
 `$(go env GOMODCACHE)`, classified by their opening text; every non-trivial case was opened and
 read by hand.
 
-### Apache-2.0 (13)
+### Apache-2.0 (15)
 
 `github.com/anacrolix/btree`, `github.com/go-git/go-billy/v6`, `github.com/go-git/go-git/v6`,
 `github.com/go-logr/logr`, `github.com/go-logr/stdr`, `github.com/google/btree`,
 `github.com/mschoch/smat`, `github.com/pjbgf/sha1cd`, `github.com/RoaringBitmap/roaring/v2`,
 `go.opentelemetry.io/auto/sdk`, `go.opentelemetry.io/otel`, `go.opentelemetry.io/otel/metric`,
-`go.opentelemetry.io/otel/trace`.
+`go.opentelemetry.io/otel/trace`, `google.golang.org/genproto/googleapis/rpc`,
+`google.golang.org/grpc`.
 
 GPLv3-compatible (Apache-2.0 is explicitly listed as compatible by the FSF and by Apache's own
 compatibility notes). Obligation: keep `NOTICE` contents if a distributed form includes them,
 and preserve the license text. We do not modify these packages.
 
-### MIT (41)
+### MIT (42)
 
 `github.com/alecthomas/atomic`, `github.com/anacrolix/chansync`, `github.com/anacrolix/envpprof`,
 `github.com/anacrolix/go-libutp`, `github.com/anacrolix/go-utp`, `github.com/anacrolix/missinggo`,
@@ -96,7 +97,7 @@ and preserve the license text. We do not modify these packages.
 `github.com/pion/transport/v3`, `github.com/pion/transport/v4`, `github.com/pion/turn/v4`,
 `github.com/pion/webrtc/v4`, `github.com/protolambda/ctxlock`, `github.com/rs/dnscache`,
 `github.com/sergi/go-diff`, `github.com/tidwall/btree`, `go.etcd.io/bbolt`,
-`lukechampine.com/blake3`.
+`lukechampine.com/blake3`, `google.golang.org/protobuf`.
 
 GPLv3-compatible. Obligation: preserve copyright and permission notices in source
 distributions. (`github.com/pion/*` also ships a `LICENSES/` directory for its sub-dependencies;
@@ -161,10 +162,21 @@ unmodified, and carry no field-of-use or additional-restriction terms. The rest 
 `go-winio`) was classified above from its own license files; none is copyleft beyond
 Apache-2.0/BSD/MIT and none is patched by this project.
 
-`github.com/Microsoft/go-winio` is imported only under `//go:build windows`, so it is absent from
-the linux/darwin binaries the release workflow publishes and from the `go list -deps ./...` basis
-above (MIT, audited from the module cache). It stays in `go.mod` because `go mod tidy` is
-platform-independent.
+`github.com/Microsoft/go-winio` is imported only under `//go:build windows` for named-pipe IPC
+and is now also a direct dependency of the local daemon client (`internal/daemon`); MIT,
+audited from the module cache. It stays out of the linux/darwin binaries the release workflow
+publishes (build-tagged imports only).
+
+### The daemon control-protocol stack (plan/daemon.md §7)
+
+`google.golang.org/grpc` (Apache-2.0) and `google.golang.org/protobuf` (Go BSD-3-Clause) are
+the daemon's typed control channel; `google.golang.org/genproto/googleapis/rpc` (Apache-2.0)
+rides in as grpc's status/errors dependency. None is patched; all three are pinned exactly in
+`go.mod`/`go.sum`. The generated bindings in `internal/gotd/v1` are checked in and reproducible
+with the pinned pipeline in the Makefile: `buf` v1.75.0, `protoc-gen-go` matching the protobuf
+runtime version, and `protoc-gen-go-grpc`, all installed by `make tools` — they are build-time
+tools, not linked dependencies. `make proto` re-lints (`buf lint`) and regenerates them.
+`github.com/Microsoft/go-winio` stays Windows-only (named-pipe dial/listen for gRPC local IPC).
 
 ### No other licenses
 

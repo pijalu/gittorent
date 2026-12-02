@@ -37,6 +37,9 @@ func Command(t *testing.T, dir string, args ...string) *exec.Cmd {
 	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	// Global and system config are excluded so a runner cannot leak settings
+	// into the test (Git for Windows ships core.autocrlf=true, which rewrites
+	// every checked-out file and breaks byte comparisons).
 	cmd.Env = append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
@@ -46,6 +49,8 @@ func Command(t *testing.T, dir string, args ...string) *exec.Cmd {
 		"GIT_COMMITTER_EMAIL=test@example.com",
 		"GIT_AUTHOR_DATE=2026-11-27T00:00:00Z",
 		"GIT_COMMITTER_DATE=2026-11-27T00:00:00Z",
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CONFIG_SYSTEM="+os.DevNull,
 	)
 	return cmd
 }

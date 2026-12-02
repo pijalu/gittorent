@@ -37,10 +37,13 @@ func TestCapabilitiesAndOptions(t *testing.T) {
 	}
 }
 
-func TestPushIsRejected(t *testing.T) {
-	_, err := serve(t, "got::/tmp/pointer.json", "capabilities\nconnect git-receive-pack\n")
-	if !errors.Is(err, helper.ErrReadOnly) {
-		t.Fatalf("Serve error = %v, want ErrReadOnly", err)
+// TestPushNeedsPointerFile proves receive-pack is now attempted rather than
+// refused wholesale: a push whose URL does not name a pointer file fails with
+// the pointer remedy instead of a blanket read-only error.
+func TestPushNeedsPointerFile(t *testing.T) {
+	_, err := serve(t, "got::/tmp/no-such-pointer.json", "capabilities\nconnect git-receive-pack\n")
+	if !errors.Is(err, helper.ErrPushNeedsPointer) {
+		t.Fatalf("Serve error = %v, want ErrPushNeedsPointer", err)
 	}
 }
 
@@ -100,5 +103,41 @@ func TestEOFBeforeConnect(t *testing.T) {
 	}
 	if out != "" {
 		t.Fatalf("Serve wrote %q on empty input", out)
+	}
+}
+
+// TestRemoteEndpointRejectedWithRemedy pins the §7 contract: the helper
+// fetches onto the shared local verified mirror, so a remote daemon endpoint
+// in its environment is refused with a remedy when a fetch would actually
+// happen — never silently downloaded around (plan/daemon.md §7, §8).
+func TestRemoteEndpointRejectedWithRemedy(t *testing.T) {
+	t.Setenv("GOT_DAEMON_ENDPOINT", "remote.example:7073")
+	t.Setenv("GOT_NO_DAEMON", "")
+	_, err := serve(t, "got::/tmp/pointer.json", "capabilities\nconnect git-upload-pack\n")
+	if err == nil {
+		t.Fatal("Serve succeeded with a remote endpoint; want the §7 refusal")
+	}
+	if !errors.Is(err, helper.ErrRemoteEndpoint) {
+		t.Fatalf("error = %v, want ErrRemoteEndpoint", err)
+	}
+	for _, want := range []string{"unset", "GOT_NO_DAEMON=1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q, want the remedy to mention %s", err, want)
+		}
+	}
+}
+
+// TestRemoteEndpointBypassFetchesDirectly is the documented remedy: with
+// GOT_NO_DAEMON=1 beside the endpoint the helper runs the ordinary direct
+// path, so the capabilities handshake succeeds.
+func TestRemoteEndpointBypassFetchesDirectly(t *testing.T) {
+	t.Setenv("GOT_DAEMON_ENDPOINT", "remote.example:7073")
+	t.Setenv("GOT_NO_DAEMON", "1")
+	out, err := serve(t, "got::/tmp/pointer.json", "capabilities\n")
+	if err != nil {
+		t.Fatalf("Serve under the bypass: %v", err)
+	}
+	if !strings.HasPrefix(out, "option\nconnect\n\n") {
+		t.Fatalf("capabilities reply = %q", out)
 	}
 }

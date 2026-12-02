@@ -6,6 +6,7 @@ package fetch_test
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/publish"
 	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/gittorent/internal/transfer"
 )
 
 type fixture struct {
@@ -25,9 +27,17 @@ type fixture struct {
 	pointerPath string
 	head        string
 	seeder      *publish.Result
+	// peers goes into every fetch this fixture makes; nil keeps the default.
+	peers []string
 }
 
 func newFixture(t *testing.T) *fixture {
+	return newFixtureListen(t, "")
+}
+
+// newFixtureListen is newFixture with an explicit seeder listen address, so a
+// test can pin which machine the publication announces ("127.0.0.1:port").
+func newFixtureListen(t *testing.T, listenAddr string) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	repoDir := filepath.Join(root, "source")
@@ -38,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("publish.Init: %v", err)
 	}
 	pointerPath := filepath.Join(root, "pointer.json")
-	result := runPublish(t, repoDir, pointerPath)
+	result := runPublishListen(t, repoDir, pointerPath, listenAddr)
 	return &fixture{
 		cacheRoot:   filepath.Join(root, "cache"),
 		repoDir:     repoDir,
@@ -50,11 +60,60 @@ func newFixture(t *testing.T) *fixture {
 
 func runPublish(t *testing.T, repoDir, pointerPath string) *publish.Result {
 	t.Helper()
+	return runPublishListen(t, repoDir, pointerPath, "")
+}
+
+// takeoverSeed closes the fixture's publisher seeder and re-seeds the same
+// staged data from a daemon-style transfer engine on its own port — the
+// M23.3 handover a clone must ride when the command that published is gone.
+// It returns the engine's address, which becomes the only live hint.
+func (f *fixture) takeoverSeed(t *testing.T) string {
+	t.Helper()
+	engine, err := transfer.New(transfer.Config{
+		DataDir:    filepath.Join(t.TempDir(), "engine"),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatalf("transfer.New: %v", err)
+	}
+	t.Cleanup(func() { _ = engine.Close() })
+	gitDir := strings.TrimSpace(gittest.Git(t, f.repoDir, "rev-parse", "--absolute-git-dir"))
+	dataDir := filepath.Join(gitDir, "got", "data")
+	entries, rerr := os.ReadDir(dataDir)
+	if rerr != nil {
+		t.Fatalf("read staged data %s: %v", dataDir, rerr)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".torrent") {
+			continue
+		}
+		mi, rderr := os.ReadFile(filepath.Join(dataDir, e.Name()))
+		if rderr != nil {
+			t.Fatalf("read metainfo %s: %v", e.Name(), rderr)
+		}
+		if _, serr := engine.Seed(ctx, dataDir, mi); serr != nil {
+			t.Fatalf("engine.Seed %s: %v", e.Name(), serr)
+		}
+	}
+	addrs := engine.Addrs()
+	if len(addrs) == 0 {
+		t.Fatal("engine reports no addresses")
+	}
+	return addrs[0]
+}
+
+// runPublishListen is runPublish with an explicit listen address; empty keeps
+// the production default, which listens on every interface.
+func runPublishListen(t *testing.T, repoDir, pointerPath, listenAddr string) *publish.Result {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	result, err := publish.Publish(ctx, publish.Options{
 		RepoPath:    repoDir,
 		PointerPath: pointerPath,
+		ListenAddr:  listenAddr,
 		Now:         func() time.Time { return time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
@@ -71,6 +130,7 @@ func (f *fixture) fetch(t *testing.T) (*fetch.Result, error) {
 	result, err := fetch.Fetch(ctx, fetch.Options{
 		CacheDir: f.cacheRoot,
 		Source:   pointer.FileResolver{Path: f.pointerPath},
+		Peers:    f.peers,
 		Timeout:  120 * time.Second,
 	})
 	if err != nil {
@@ -78,6 +138,42 @@ func (f *fixture) fetch(t *testing.T) (*fetch.Result, error) {
 	}
 	t.Cleanup(result.Close)
 	return result, nil
+}
+
+// loopbackOf rewrites the first address the seeder announces to 127.0.0.1, so a
+// hint can point at the same port without depending on which interface the
+// announce picked.
+func loopbackOf(t *testing.T, addr string) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("seeder address %q is not host:port", addr)
+	}
+	return net.JoinHostPort("127.0.0.1", port)
+}
+
+// TestFetchReadsPeerHintsFromTheEnvironment pins the no-git clone contract:
+// an in-process fetch with no explicit peers still honors GOT_PEERS, the same
+// way the remote-helper route does. The publisher seeder closes and a daemon-
+// style transfer engine takes the seed over on its own port, so the pointer's
+// announce addresses are dead and the environment hint is the only peer that
+// can answer — a fetch that drops the hint cannot pass.
+func TestFetchReadsPeerHintsFromTheEnvironment(t *testing.T) {
+	f := newFixture(t)
+	dead := f.seeder.Seeder.Addrs()
+	if len(dead) == 0 {
+		t.Fatal("seeder reports no announce addresses")
+	}
+	f.seeder.Seeder.Close()
+	t.Setenv("GOT_PEERS", loopbackOf(t, f.takeoverSeed(t)))
+
+	result, err := f.fetch(t)
+	if err != nil {
+		t.Fatalf("fetch with only a GOT_PEERS hint: %v", err)
+	}
+	if result.Sequence != 1 {
+		t.Fatalf("fetch sequence = %d, want 1", result.Sequence)
+	}
 }
 
 // TestFetchHoldsTheCacheLockUntilClose proves the prune contract end to end:

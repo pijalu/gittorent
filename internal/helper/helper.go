@@ -21,15 +21,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pijalu/gittorent/internal/daemon"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitx"
 	"github.com/pijalu/gittorent/internal/source"
 	"github.com/pijalu/gittorent/internal/swarm"
 )
 
-// ErrReadOnly reports an attempted push. got repositories are public and
-// read-only in this release.
-var ErrReadOnly = errors.New("got repositories are read-only: git push is not supported")
+// ErrRemoteEndpoint reports a helper invocation that carries a remote daemon
+// endpoint: the helper's ordinary fetch works on the shared local verified
+// mirror, so remote-state administration is refused with a remedy instead of
+// silently downloading around it (plan/daemon.md §7).
+var ErrRemoteEndpoint = errors.New("git-remote-got works on the local verified mirror")
 
 // ErrUnsupportedCommand reports a helper command this build does not implement.
 var ErrUnsupportedCommand = errors.New("unsupported remote helper command")
@@ -46,8 +49,7 @@ type Options struct {
 	Timeout time.Duration
 }
 
-// Serve runs the remote-helper loop for one Git invocation. The url argument is
-// the remote URL with the "got::" prefix removed.
+// Serve runs the remote-helper loop for one Git invocation.
 func Serve(ctx context.Context, url string, opts Options) error {
 	in := bufio.NewReader(opts.Stdin)
 	out := bufio.NewWriter(opts.Stdout)
@@ -89,9 +91,15 @@ func handleCommand(ctx context.Context, url, line string, in *bufio.Reader, out 
 		// behaviour that depends on them.
 		return false, writeFlush(out, "ok\n")
 	case line == "connect git-upload-pack":
+		// The helper's ordinary fetch works on the shared local verified
+		// mirror, so a remote daemon endpoint is refused with the remedy
+		// instead of silently downloading around it (plan/daemon.md §7).
+		if endpoint, bypassed := daemon.RemoteEndpointRequest(); endpoint != "" && !bypassed {
+			return true, fmt.Errorf("%w: GOT_DAEMON_ENDPOINT=%s names a remote daemon; unset the endpoint or set GOT_NO_DAEMON=1 to fetch locally", ErrRemoteEndpoint, endpoint)
+		}
 		return true, connect(ctx, url, in, out, opts)
 	case line == "connect git-receive-pack":
-		return true, fmt.Errorf("%w (%s)", ErrReadOnly, url)
+		return true, connectReceivePack(ctx, url, in, out, opts)
 	case line == "":
 		return true, nil
 	default:

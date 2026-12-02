@@ -48,3 +48,10 @@ func Open(ctx context.Context) (*Engine, error) {
 
 // Canonical reports whether canonical git is the engine in use.
 func (e *Engine) Canonical() bool { return e.Name == "git" }
+
+// ExecEnv is the environment for spawning canonical Git directly: the
+// caller's repo-locating variables are stripped so explicit GIT_DIR-style
+// values are authoritative, and interactive prompts are disabled. It exists
+// for the receive-pack plumbing, which must drive canonical git's own wire
+// tools (plan/daemon.md §12.3) rather than reimplement them.
+func ExecEnv() []string { return gitx.Env() }

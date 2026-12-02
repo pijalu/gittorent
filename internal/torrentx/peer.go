@@ -16,6 +16,7 @@ import (
 
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/storage"
 
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/fsx"
@@ -52,6 +53,11 @@ type PeerConfig struct {
 	// defaults, which are unlimited: a laptop seeding a small repository should not
 	// have to think about it, and a service sets them once.
 	Limits Limits
+	// Storage replaces the peer's default data-directory storage when set: the
+	// daemon transfer engine routes each torrent to the directory that owns its
+	// bytes (plan/daemon.md §4). Zero value keeps the plain per-directory
+	// storage every direct-mode caller uses.
+	Storage storage.ClientImpl
 }
 
 // Peer is one torrent client on one data directory. Unlike a throwaway download
@@ -82,6 +88,9 @@ func OpenPeer(cfg PeerConfig) (*Peer, error) {
 	}
 	clientCfg.Seed = !cfg.NoSeed
 	cfg.Limits.Apply(clientCfg)
+	if cfg.Storage != nil {
+		clientCfg.DefaultStorage = cfg.Storage
+	}
 	client, err := torrent.NewClient(clientCfg)
 	if err != nil {
 		return nil, fmt.Errorf("start torrent peer: %w", err)
@@ -172,11 +181,18 @@ func (p *Peer) torrentFor(infoHash string) *torrent.Torrent {
 // the metainfo before serving: a peer that serves bytes it has not checked would
 // hand out corruption under a content address.
 func (p *Peer) Hold(ctx context.Context, miBytes []byte) (artifact.Info, error) {
+	return p.HoldIn(ctx, p.dataDir, miBytes)
+}
+
+// HoldIn is Hold for bytes that live outside the peer's own data directory,
+// which is how the transfer engine seeds a repository in place from the
+// directory that owns it (plan/daemon.md §4).
+func (p *Peer) HoldIn(ctx context.Context, dir string, miBytes []byte) (artifact.Info, error) {
 	info, err := artifact.Parse(miBytes)
 	if err != nil {
 		return artifact.Info{}, err
 	}
-	if _, _, err := fsx.HashFile(filepath.Join(p.dataDir, info.Name)); err != nil {
+	if _, _, err := fsx.HashFile(filepath.Join(dir, info.Name)); err != nil {
 		return artifact.Info{}, fmt.Errorf("hold data for %s: %w", info.Name, err)
 	}
 	t, err := p.register(miBytes, info)
@@ -187,6 +203,28 @@ func (p *Peer) Hold(ctx context.Context, miBytes []byte) (artifact.Info, error) 
 		return artifact.Info{}, fmt.Errorf("verify held data for %s: %w", info.Name, err)
 	}
 	return info, nil
+}
+
+// Drop forgets one torrent: the peer stops serving it and stops tracking it,
+// without touching the files on disk. It is how the transfer engine retires a
+// seed whose last registration went away. It reports whether the peer held it.
+func (p *Peer) Drop(infoHash string) bool {
+	p.mu.Lock()
+	t := p.byHash[infoHash]
+	if t == nil {
+		p.mu.Unlock()
+		return false
+	}
+	delete(p.byHash, infoHash)
+	for i, h := range p.hashes {
+		if h == infoHash {
+			p.hashes = append(p.hashes[:i], p.hashes[i+1:]...)
+			break
+		}
+	}
+	p.mu.Unlock()
+	t.Drop()
+	return true
 }
 
 // register adds metainfo to the client and remembers the torrent.
@@ -235,6 +273,11 @@ type FetchSpec struct {
 	Warn func(string)
 	// Timeout bounds the transfer when ctx has no deadline.
 	Timeout time.Duration
+	// DataDir is where this torrent's bytes live when that is not the peer's
+	// own data directory. The daemon transfer engine routes storage per
+	// info-hash and sets it so verification hashes the bytes the peer actually
+	// serves; direct-mode callers leave it empty.
+	DataDir string
 }
 
 // Fetch downloads one torrent on this peer, keeping it seeded afterwards. The
@@ -266,7 +309,11 @@ func (p *Peer) Fetch(ctx context.Context, spec FetchSpec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path, err := verifyArtifact(p.dataDir, complete, spec.WantSHA256)
+	verifyDir := p.dataDir
+	if spec.DataDir != "" {
+		verifyDir = spec.DataDir
+	}
+	path, err := verifyArtifact(verifyDir, complete, spec.WantSHA256)
 	if err != nil {
 		return "", err
 	}

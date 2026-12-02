@@ -42,7 +42,16 @@ func runSeedCache(args []string) error {
 	limits.register(fs)
 	var flags dhtFlags
 	flags.register(fs, true)
+	// seed stays the explicit foreground seeder during the daemon migration
+	// (plan/daemon.md §8), so its daemon flags validate the policy — a
+	// forbidden combination is a usage error — without registering anything:
+	// seed serves exactly the cache it was given, in this process.
+	var daemonPolicy daemonFlags
+	daemonPolicy.register(fs)
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if _, err := daemonPolicy.settings(); err != nil {
 		return err
 	}
 	caps, err := limits.resolve()

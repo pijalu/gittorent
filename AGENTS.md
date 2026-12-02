@@ -151,6 +151,14 @@ around a syscall — and the shared half stays in the untagged file. A test that
 facility lives in a `_unix_test.go` file or skips with `t.Skipf` naming the platform reason. Execution
 on Windows is gated by the `windows-latest` CI job, not by the unix gate, which can only compile it.
 
+**Run the slow gates locally, keep CI fast.** `make check` and `make e2e` run locally before
+push — CI exists to confirm on the platforms a developer does not have (a real Windows kernel,
+a privileged Linux network namespace), not to discover what a local run would have caught.
+Do not park a session watching CI poll; push after the local gates are green and continue with
+the next task, reading the results when they land. A job that only reproduces a local run is
+wasted minutes: if a workflow step duplicates something `make check`/`make e2e` already proves
+locally, make it cheap (caches, native-only steps) or drop it.
+
 **Close what you open.** A torrent peer keeps the cache's piece-completion database open, and
 Windows will not delete an open file, so a leaked peer surfaces as a sharing violation in an
 unrelated `t.TempDir` cleanup rather than as the leak it is. `fetch.Result.Close` releases the peer a

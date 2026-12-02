@@ -400,11 +400,11 @@ func chunkMetainfos(chunks []artifact.Descriptor, snapDesc artifact.Descriptor) 
 func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot, digest, stateDir string,
 	chunks []artifact.Descriptor, snapDesc artifact.Descriptor, seeder *torrentx.Seeder, rewritten []string,
 ) (*Result, error) {
-	if err := savePublisherState(stateDir, key, snap, digest, chunks, snapDesc); err != nil {
-		return nil, err
-	}
 	pointerFile, err := pointerPath(opts, stateDir)
 	if err != nil {
+		return nil, err
+	}
+	if err := savePublisherState(stateDir, key, snap, digest, chunks, snapDesc, pointerFile); err != nil {
 		return nil, err
 	}
 	if err := writePointer(pointerFile, stateDir, key, snap.Sequence, digest, chunks, seeder.Addrs()); err != nil {
@@ -423,8 +423,8 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 		return nil, err
 	}
 	return &Result{
-		Repository:       key.ID(),
-		Sequence:         snap.Sequence,
+		Repository: key.ID(),
+		Sequence:   snap.Sequence,
 		// Seeded lists every sequence this process is serving, ascending, newest
 		// last. Publish seeds exactly one; a resume seeds every recorded
 		// publication whose staged bytes are still present.

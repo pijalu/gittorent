@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/pijalu/gittorent/internal/daemon"
 	"github.com/pijalu/gittorent/internal/dhtx"
 	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitlocal"
@@ -25,7 +26,7 @@ import (
 // The clone's `origin` is rewritten to the `got::` location, so a later `git
 // fetch` (on a machine that does have git) uses the remote helper rather than a
 // stale path into the cache.
-func cloneWithoutGit(location, target, cacheRoot string, flags *dhtFlags) error {
+func cloneWithoutGit(location, target, cacheRoot string, flags *dhtFlags, daemonSettings daemon.Settings) error {
 	if err := applyDiscoveryFlags(flags); err != nil {
 		return err
 	}
@@ -60,6 +61,8 @@ func cloneWithoutGit(location, target, cacheRoot string, flags *dhtFlags) error 
 		return err
 	}
 	fmt.Printf("sequence %d\nchecked out %s at %s\nremote origin %s\n", result.Sequence, ref, commit, "got::"+location)
+	// The clone's verified artifacts seed persistently from the daemon.
+	registerWithDaemon(daemonSettings, cacheRoot, "clone")
 	return nil
 }
 
