@@ -34,6 +34,7 @@ guess about intent; each finding states the command, the output, and the consequ
 | 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | **fixed** |
 | 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | **fixed** |
 | 7 | A consumer arriving at a **seeder that is at its peer cap waits forever** instead of queueing | A capped seeder turns "busy" into "unreachable" for everyone who arrives later | [#17](https://github.com/pijalu/gittorent/issues/17) | **fixed** |
+| 8 | `got cache prune` does not **coordinate with a running daemon**: the engine holds no cache lock and the wired `PruneCacheLocal` has no CLI caller | Prune deletes packs the daemon is serving; its statistics keep counting them and consumers starve — or, on Windows, prune fails outright | [#38](https://github.com/pijalu/gittorent/issues/38) | **open** |
 
 ## 1. A pointer clone cannot move forward
 
@@ -209,6 +210,38 @@ the configured three connections. That is the concurrency half of scale, and it 
 rather than assumed. The network half — peers behind different NATs, thousands of consumers — is
 not reproducible on one host and is stated as a limitation in [`platforms.md`](platforms.md).
 
+## 8. Pruning a cache the daemon is seeding
+
+**Open** — [#38](https://github.com/pijalu/gittorent/issues/38). The daemon and the prune command
+were each built to be safe, and they are not safe together yet. `got cache prune` takes the
+cache's exclusive lock — the same lock that makes it wait for `got serve`, `got seed`, clones and
+fetches — but the daemon's transfer engine (`internal/transfer`) mounts cache roots without
+`fetch.LockCache`, so the lock does not exclude it. The coordination prune needs already exists
+inside the daemon: `internal/daemon/prune.go` quiesces the engine's roots, prunes under the
+exclusive lock, rescans and resumes, and `PruneCacheLocal` exposes it over RPC — but no CLI path
+calls it; `cmd/got/cache.go` runs `cache.Prune` directly.
+
+Reproduced on loopback with discovery off. A cache root holding three sequences is registered
+with a running daemon, which serves sequence 1 to a fresh consumer (`got daemon statistics`
+reports `uploaded 300296 B`); `got cache prune --keep 1` then deletes exactly that pack, 300296
+bytes plus its torrent document, without waiting — and `got daemon statistics` still reports
+`torrents 3` with the record still `enabled`. A second consumer cloning the same sequence 1 from
+the same daemon starves: `Cloning into …` and silence, killed after 60 s. The full transcript is
+in [#38](https://github.com/pijalu/gittorent/issues/38).
+
+The failure mode is platform-shaped, like the lock itself: on unix the daemon keeps serving stale
+claims — its statistics keep counting the deleted torrent and peers starve; on Windows
+`cache.Prune` fails outright, because a file the engine holds open cannot be deleted (see the
+sharing-violation notes in [`platforms.md`](platforms.md)).
+
+The blast radius is wider than explicit registrations: a plain `got clone` with default daemon
+policy registers its own consumer cache with the daemon as a side effect (the clone's cache root
+appears in `got daemon repo list`), so the ordinary consumer who later bounds their cache with
+`got cache prune --keep N` can hit this without ever running `got daemon repo add`.
+
+Until it is fixed: `got daemon stop`, prune, then `got daemon start` — the restart rescans the
+roots, so what the engine claims matches what the prune left behind.
+
 ## What is already production-shaped
 
 Worth stating so the list above is not mistaken for "nothing works":
@@ -238,6 +271,7 @@ Worth stating so the list above is not mistaken for "nothing works":
 6. ~~[#12](https://github.com/pijalu/gittorent/issues/12) self-dial~~ — done.
 7. ~~[#14](https://github.com/pijalu/gittorent/issues/14) NAT traversal~~, ~~[#15](https://github.com/pijalu/gittorent/issues/15) UPnP mapping~~, ~~[#16](https://github.com/pijalu/gittorent/issues/16) third-party client~~ — done, with `make e2e-nat` and `make e2e-interop`.
 8. ~~[#17](https://github.com/pijalu/gittorent/issues/17) a capped seeder starved consumers~~ — done, found by the swarm test.
+9. [#38](https://github.com/pijalu/gittorent/issues/38) prune does not coordinate with a running daemon — open, found by the docs audit for the daemon feature.
 
 What the four new proofs changed about this page: the blanket reservation at the bottom (“NAT/hairpin
 and public-swarm scale unproven”) is gone. NAT traversal, UPnP port mapping and third-party client
@@ -245,10 +279,11 @@ interop are now measured ([`platforms.md`](platforms.md)), and concurrency is as
 runs inside `make e2e`. What remains unproven is stated precisely instead of as a category:
 real-internet scale, carrier-grade or symmetric NATs, and magnet/DHT-only clients in a public swarm.
 
-Two things deliberately **not** on this list, because they are scope and not defects: a write path
-(`got` is read-only by design) and private repositories (BitTorrent has no access control; publishing
-is public, which `docs/seeding.md` §11 states). Trackers and webseeds are also out: the whole point is
-that nobody has to run one.
+Two things deliberately **not** on this list, because they are scope and not defects: anonymous
+writes (writes exist and are keyed — `got push` authenticates with the repository's signing key,
+[`docs/git.md`](git.md) — so what stays out of scope is a write that needs no key) and private
+repositories (BitTorrent has no access control; publishing is public, which `docs/seeding.md` §11
+states). Trackers and webseeds are also out: the whole point is that nobody has to run one.
 
 ## Related documents
 

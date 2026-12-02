@@ -75,9 +75,11 @@ The pieces, in plain language:
 - **You may refuse to announce.** Serving without announcing is legal; you are simply not
   findable.
 - **Everyone who holds bytes announces them.** `got publish` and `got serve` announce the chunks
-  and the snapshot they seed; `got seed` announces everything a client cache holds. Announces are
-  refreshed every 30 minutes and dropped on shutdown, which is what "leaving the swarm" means in a
-  protocol with no unannounce message.
+  and the snapshot they seed; `got seed` announces everything a client cache holds; `got daemon`
+  announces whatever its registry covers — publisher sources and consumer caches alike — and
+  keeps the announcements alive across sessions. Announces are refreshed every 30 minutes and
+  dropped on shutdown, which is what "leaving the swarm" means in a protocol with no unannounce
+  message.
 - **"No peer yet" is a wait, not a failure.** A transfer with a discovery source keeps asking while
   it runs, and the peer set for each chunk is merged from every source: the locator's hints, the
   DHT, and what earlier transfers learned. Two seeders holding different halves of a publication
@@ -101,6 +103,8 @@ difference:
 
 - **Leave it running.** `got serve` (publisher) or `got seed` (after a clone) is the whole
   contribution; both are boring foreground processes. `got seed` needs nothing but your cache.
+  `got daemon start` is the same contribution kept alive past the terminal — `got publish` hands
+  its swarm over on ctrl-c, and the daemon re-announces from its registry every time it starts.
 - **Share the disk cost, not the disk.** Chunks are content-addressed and stored once per cache
   root, so seeding a fork and its upstream serves both from one copy — and a partial holder (the
   chunks you have) is genuinely useful, because peers merge per-chunk peer sets.
@@ -244,7 +248,8 @@ than recoverable-but-slow.
 | Resolving a repository ID to its newest snapshot | shipped (signed DHT record) | — |
 | Peer discovery for an info-hash | shipped (`get_peers`/`announce_peer` per info-hash, so two seeders with disjoint chunk sets both serve, plus PEX) | — |
 | `git clone got::<repoID>` | shipped (name resolution half) | — |
-| Announcing what a node holds | shipped (`got publish`, `got serve`, `got seed`; 30-minute cadence, deregistration on exit) | — |
+| Announcing what a node holds | shipped (`got publish`, `got serve`, `got seed`, `got daemon`; 30-minute cadence, deregistration on exit) | — |
+| Persistent seeding past the terminal (`got daemon`) | shipped (auto-started by `init`/`clone`/`pull`/`publish`/`serve`/`seed`; plain JSON state, no server, no database) | — |
 | Serving while downloading (client-seeder hybrid) | shipped (`internal/torrentx.Peer`, one hybrid peer per data directory) | — |
 | `GOT_DHT=off` air-gap switch | shipped (also `--offline`) | — |
 

@@ -69,8 +69,8 @@ These are real differences in what the platform can express, not bugs to be fixe
   `TempDir RemoveAll cleanup` failure rather than as a leak. Every code path that opens a cache peer
   therefore closes it before returning: `fetch.Result.Close` releases the peer a fetch leaves
   serving, and `fetch.CloseSource` releases the peer and socket a discovery-backed resolver opened.
-  A long-running command (`got serve`, `got seed`) is the deliberate exception and holds its peer
-  for as long as it runs.
+  A long-running command (`got serve`, `got seed`, `got daemon`) is the deliberate exception and
+  holds its peer for as long as it runs.
 - **Release archive is a `.zip`** containing `got.exe` and `git-remote-got.exe`. The `.exe`
   extension is required: git finds the remote helper through `PATHEXT`, so an extensionless
   `git-remote-got` would never be executed. Unix targets ship `.tar.gz` with the bare names.
@@ -80,8 +80,10 @@ These are real differences in what the platform can express, not bugs to be fixe
 - **Go ≥ 1.26** (declared in `go.mod`) to build; no C toolchain — every target builds with
   `CGO_ENABLED=0`, which is what `make cross` and the release workflow use.
 - **git ≥ 2.40** (`internal/gitx.MinVersion`) is a *test and interop* requirement, not a runtime
-  one: `got` runs its whole local vocabulary and `got clone` with no git on `PATH`. The one
-  path that stays canonical-only is `upload-pack`, i.e. serving `git clone got://` to a third party.
+  one: `got` runs its whole local vocabulary — including `got clone`, `got pull` and `got daemon`
+  — with no git on `PATH`. The paths that stay canonical-only are `upload-pack`, i.e. serving
+  `git clone got://` to a third party, and `receive-pack`, i.e. a push through `got push`, which
+  needs git ≥ 2.40 on both ends (the client drives `git push`; the daemon runs the plumbing).
 - Nothing else: no shell, no `bash`, no unix socket, no `/tmp` assumption — temporary files come from
   `os.MkdirTemp`/`t.TempDir()`, and every path is `filepath.Join`ed.
 
@@ -181,7 +183,7 @@ wan (198.51.100.2) ─── router (198.51.100.1 / 10.9.0.1) ─── lan (10.
 
 The router masquerades outbound traffic, forwards TCP 7000 to the publisher at `10.9.0.2:6881`,
 drops private addresses arriving from outside, and deliberately **does not hairpin** — the
-condition behind [#12](https://github.com/pijalu/gittorrent/issues/12). Nothing on the host's
+condition behind [#12](https://github.com/pijalu/gittorent/issues/12). Nothing on the host's
 network is touched: every interface lives inside the container's own kernel.
 
 ```

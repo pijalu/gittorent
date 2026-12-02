@@ -266,21 +266,30 @@ deleted pack's torrent document. It never touches `state.json`, the mirror of th
 snapshot, or the torrent database, so the guard still refuses an older sequence and offline work
 still answers afterwards. A prune also waits for you: it takes the cache's exclusive lock, so it
 will not start while a clone, fetch, `got seed` or `got serve` is using the cache, and the
-serving commands hold that same lock so prune cannot delete a pack they have open.
+serving commands hold that same lock so prune cannot delete a pack they have open. One resident
+is invisible to that lock today: the daemon. `got daemon` seeds cache roots without holding the
+cache lock — and a plain `got clone` with default daemon policy registers its own cache root as
+a side effect — so a prune can delete packs the daemon is serving: the daemon's statistics keep
+counting the deleted torrent and a consumer that asks for it starves ([#38](https://github.com/pijalu/gittorent/issues/38)).
+Until that is fixed, coordinate by hand: `got daemon stop`, prune, then `got daemon start` —
+the restart rescans the roots, so what the daemon serves matches what the prune left behind.
 
 ## Git is optional
 
 `got` is an all-in-one Git client, not a wrapper: `init`, `add`, `commit`, `log`, `diff`, `show`,
-`branch`, `checkout`, `merge`, `rebase`, `tag`, `remote`, `publish`, `resolve` and `clone` all work with no
+`branch`, `checkout`, `merge`, `rebase`, `tag`, `remote`, `pull`, `publish`, `resolve`, `clone` and
+`daemon` all work with no
 `git` binary on `PATH`. If git is installed it is used, because it is the reference implementation
 and the authoritative path; on a machine without git the built-in
 [go-git](https://github.com/go-git/go-git) engine answers the same questions — pack assembly, pack
 indexing, ref reconciliation and a re-hash-based integrity check, in the same verification order,
 with the same refusals.
 
-One operation still needs canonical git: `git clone got://<repo>`, because that client *is* git —
-the helper serves the verified mirror through `git upload-pack`. `got clone` has no such
-requirement.
+Two operations still need canonical git. Serving `git clone got://<repo>` to a third party needs
+it because that client *is* git — the helper serves the verified mirror through `git upload-pack`.
+And a push (`got push`, or `git push` against a `got::` remote) needs it **on both ends**: the
+client drives `git push`, and the daemon receiving the pack runs `git receive-pack` plumbing
+([`git.md`](git.md) §Push). `got clone` and `got pull` have no such requirement.
 
 A repository `got` writes is an ordinary repository: canonical `git` opens it without repair and
 `git fsck --strict` stays clean, which is a gate in the test suite rather than a claim.
@@ -291,6 +300,7 @@ Every verified chunk stays servable, so a consumer is a peer, not a leecher:
 
 ```sh
 got seed --cache ~/.cache/got        # serve and announce everything this cache holds
+got daemon start                     # the same job, kept alive past this terminal
 got clone --peer 127.0.0.1:6881 --magnet 'magnet:?xt=…' dir   # dial an explicit peer for bytes
 ```
 
@@ -300,9 +310,10 @@ separately. A bare repository name still needs its DHT item; a pointer or a magn
 carries everything except the addresses.
 
 `got publish` and `got serve` announce what they seed immediately, refresh every 30 minutes, and
-deregister on exit. A partial holder is useful: peers merge their sources per chunk, so the
-chunks you happen to have count. [`seeding.md`](seeding.md) covers what a cache node serves
-and what it costs.
+deregister on exit. The daemon announces what it holds for as long as it runs — `got publish`
+hands its swarm over on ctrl-c, so the seed survives the terminal (`seeding.md` §7b). A partial
+holder is useful: peers merge their sources per chunk, so the chunks you happen to have count.
+[`seeding.md`](seeding.md) covers what a cache node serves and what it costs.
 
 ## Security model
 
@@ -310,7 +321,9 @@ Trust rests on the repository key, not on the transport:
 
 - a pointer or a magnet link is unauthenticated input, so a hostile one cannot inject content;
 - rollback and equal-sequence conflicts are fatal;
-- publishing is read-only, so there is no write path to attack;
+- the swarm is read-only and writes are keyed: a push (`got push`) authenticates with the
+  repository's own signing key, so there is no anonymous write path to attack — a stranger
+  gets a refusal, not a write;
 - published snapshots cannot be revoked, only superseded — if a secret reaches a published
   commit, rotate the secret;
 - torrents add no privacy: publishing reveals peer addresses and there is no access control.
