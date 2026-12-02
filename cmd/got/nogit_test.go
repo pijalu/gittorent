@@ -16,6 +16,9 @@ import (
 // commands never needed git in the first place.
 func TestBaseCommandsWithoutGitOnPath(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	// init registers with the local daemon under the default policy; the test
+	// must stay direct so it never starts or contacts the developer's daemon.
+	t.Setenv("GOT_NO_DAEMON", "1")
 	if found, err := exec.LookPath("git"); err == nil {
 		t.Fatalf("git is still reachable at %s; the test would prove nothing", found)
 	}

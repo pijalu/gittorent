@@ -12,6 +12,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"time"
 )
 
@@ -36,9 +37,18 @@ func RegisterAfterCommand(path string, warn func(string)) error {
 // command's own daemon flags resolved to: an explicit flag outranks the
 // environment the no-argument variant reads. The same rules apply — a bypass
 // or remote policy registers nothing, and failures are reported, not fatal.
+//
+// The path is resolved on the client side, here: the daemon may have been
+// started from any directory (it survives the command that started it), so a
+// relative spelling such as init's default "." would otherwise resolve
+// against the daemon's working directory and register — or refuse — the
+// wrong place.
 func RegisterAfterCommandSettings(settings Settings, path string, warn func(string)) error {
 	if !settings.UseDaemon || settings.IsRemote() {
 		return nil
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
 	}
 	if err := ensureRegistered(settings.StateDir, path); err != nil {
 		if warn != nil {

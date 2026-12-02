@@ -110,11 +110,17 @@ func (h *harness) publish() *publish.Result {
 // advertise anything, and a name lookup that reaches the public routers would only add
 // minutes of waiting before the pinned locator answers. A test that exercises discovery
 // asks for it with envWith.
+//
+// GOT_NO_DAEMON keeps the suite direct: a clone or pull that quietly started the per-user
+// daemon would register this test's temporary cache with the developer's real daemon state
+// and leave a process behind after the test ends. The daemon's own end-to-end coverage
+// (daemon, push and remote tests) starts daemons against explicit state roots instead.
 func (h *harness) gitEnv() []string {
 	return append(os.Environ(),
 		"PATH="+binaries+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GOT_CACHE="+h.cache,
 		"GOT_DHT=off",
+		"GOT_NO_DAEMON=1",
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
 	)

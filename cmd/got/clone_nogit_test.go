@@ -32,6 +32,10 @@ func TestCloneWithoutGitOnPath(t *testing.T) {
 	target := filepath.Join(root, "copy")
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("GOT_CACHE", filepath.Join(root, "cache"))
+	// The clone is direct: letting the default daemon policy auto-start the
+	// per-user daemon here would register this test's temporary cache with the
+	// developer's real daemon state and leave the process behind.
+	t.Setenv("GOT_NO_DAEMON", "1")
 	if found, err := exec.LookPath("git"); err == nil {
 		t.Fatalf("git is still reachable at %s; the test would prove nothing", found)
 	}
