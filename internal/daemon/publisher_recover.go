@@ -181,11 +181,12 @@ func (s *server) finalizeInterruptedPush(rec *pushTransaction) error {
 		Refs:             rec.Proposed,
 		Chunks:           chunks,
 		SnapshotArtifact: snapshot,
+		Trackers:         s.trackers,
 	}
 	if err := publish.FinalizeRecorded(key, rec.StateDir, pointerFile, s.engine.Addrs(), input); err != nil {
 		return fmt.Errorf("publish committed snapshot: %w", err)
 	}
-	link, err := magnet.New(rec.Snapshot.InfoHash, rec.Snapshot.Name, rec.Snapshot.Size, s.engine.Addrs())
+	link, err := magnet.New(rec.Snapshot.InfoHash, rec.Snapshot.Name, rec.Snapshot.Size, s.engine.Addrs(), s.flatTrackers())
 	if err != nil {
 		return fmt.Errorf("build locator: %w", err)
 	}

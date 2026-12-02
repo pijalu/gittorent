@@ -43,7 +43,7 @@ type stagedPublication struct {
 // before the snapshot is signed: nothing may be signed that does not already
 // reconstruct the ref state being published.
 func stageChunks(ctx context.Context, runner gitops.Ops, repo gitops.Repo, refSet *gitops.RefSet,
-	stateDir string, sequence int64, chunkBytes int64,
+	stateDir string, sequence int64, chunkBytes int64, trackers [][]string,
 ) (*stagedPublication, error) {
 	dataDir := DataDir(stateDir)
 	scratch := filepath.Join(stateDir, "scratch", strconv.FormatInt(sequence, 10))
@@ -59,7 +59,7 @@ func stageChunks(ctx context.Context, runner gitops.Ops, repo gitops.Repo, refSe
 	}
 	staged := &stagedPublication{Chunks: make([]artifact.Descriptor, 0, len(packs))}
 	for _, pack := range packs {
-		desc, reused, err := stageChunk(dataDir, pack)
+		desc, reused, err := stageChunk(dataDir, pack, trackers)
 		if err != nil {
 			return nil, err
 		}
@@ -74,16 +74,20 @@ func stageChunks(ctx context.Context, runner gitops.Ops, repo gitops.Repo, refSe
 // stageChunk puts one chunk into the data directory unless it is already there.
 // The name is the content address, so an existing file with its metainfo is the
 // same artifact this build would have written.
-func stageChunk(dataDir string, pack chunk.Pack) (artifact.Descriptor, bool, error) {
+func stageChunk(dataDir string, pack chunk.Pack, trackers [][]string) (artifact.Descriptor, bool, error) {
 	target := filepath.Join(dataDir, pack.Name)
 	if desc, ok := loadStagedChunk(target, pack); ok {
-		return desc, true, nil
+		upgraded, err := reannounce(desc, flattenTiers(trackers))
+		if err != nil {
+			return artifact.Descriptor{}, false, err
+		}
+		return upgraded, true, nil
 	}
 	dir, err := artifact.NewDir(dataDir)
 	if err != nil {
 		return artifact.Descriptor{}, false, err
 	}
-	desc, err := dir.Ingest(pack.Path, pack.Name)
+	desc, err := dir.IngestWithTrackers(pack.Path, pack.Name, flattenTiers(trackers))
 	if err != nil {
 		return artifact.Descriptor{}, false, err
 	}
@@ -134,9 +138,26 @@ func writeMetainfo(desc artifact.Descriptor) error {
 	return nil
 }
 
+// reannounce upgrades an already staged torrent's stored metainfo with the
+// configured trackers when the stored copy predates them, so a re-used chunk
+// announces like a freshly staged one. The announce keys sit outside the info
+// dict, so the info-hash and the signed snapshot digest are unchanged; with no
+// trackers configured the stored copy is kept byte-identical.
+func reannounce(desc artifact.Descriptor, trackers []string) (artifact.Descriptor, error) {
+	if len(trackers) == 0 {
+		return desc, nil
+	}
+	miBytes, err := artifact.ReAnnounce(desc.Metainfo, trackers)
+	if err != nil {
+		return artifact.Descriptor{}, err
+	}
+	desc.Metainfo = miBytes
+	return desc, writeMetainfo(desc)
+}
+
 // stageSnapshot doc publishes the signed snapshot document as its own single-file
 // torrent, whose info-hash is the magnet's locator.
-func stageSnapshotDoc(stateDir, repository string, sequence int64, snapshotBytes []byte) (artifact.Descriptor, error) {
+func stageSnapshotDoc(stateDir, repository string, sequence int64, snapshotBytes []byte, trackers [][]string) (artifact.Descriptor, error) {
 	name := magnet.SnapshotName(repository, sequence)
 	dir, err := artifact.NewDir(DataDir(stateDir))
 	if err != nil {
@@ -146,11 +167,29 @@ func stageSnapshotDoc(stateDir, repository string, sequence int64, snapshotBytes
 	if err := fsx.WriteFileAtomic(src, snapshotBytes, 0o600); err != nil {
 		return artifact.Descriptor{}, fmt.Errorf("write snapshot: %w", err)
 	}
-	desc, err := dir.Ingest(src, name)
+	desc, err := dir.IngestWithTrackers(src, name, flattenTiers(trackers))
 	if err != nil {
 		return artifact.Descriptor{}, err
 	}
 	return desc, writeMetainfo(desc)
+}
+
+// flattenTiers collapses announce tiers into one flat URL list for the staged
+// metainfo: every URL in every tier announced, order preserved, duplicates
+// dropped. The tier structure lives in the CLI/env configuration; a single
+// staged torrent carries the flat list, which BEP 12 clients treat as one tier.
+func flattenTiers(tiers [][]string) []string {
+	seen := make(map[string]bool)
+	flat := make([]string, 0, len(tiers))
+	for _, tier := range tiers {
+		for _, url := range tier {
+			if !seen[url] {
+				seen[url] = true
+				flat = append(flat, url)
+			}
+		}
+	}
+	return flat
 }
 
 // dataRel is the state-relative path of a file inside the seeding directory.

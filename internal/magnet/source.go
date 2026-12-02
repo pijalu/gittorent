@@ -86,6 +86,16 @@ func (s *Source) dataDir() string {
 	return filepath.Join(s.CacheRoot, "magnets", s.Link.SnapshotInfoHash)
 }
 
+// locatorTiers wraps the link's flat tr list as the one announce tier a
+// resolution reports downstream, so the fetch's serving peer announces on the
+// same trackers the link named. Empty for a trackerless link.
+func (s *Source) locatorTiers() [][]string {
+	if len(s.Link.Trackers) == 0 {
+		return nil
+	}
+	return [][]string{s.Link.Trackers}
+}
+
 // Resolve returns the snapshot torrent's bytes for this link. The cache is
 // consulted first, which makes re-resolving a pinned link (an origin kept by a
 // clone, a link pasted twice) instant instead of a two-minute wait for peers
@@ -116,6 +126,7 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 		DataDir:  dir,
 		InfoHash: s.Link.SnapshotInfoHash,
 		Peers:    s.Link.Peers,
+		Trackers: s.locatorTiers(),
 		Timeout:  s.Timeout,
 	})
 	if err != nil {
@@ -136,7 +147,7 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	if err := storeMetainfo(dir, info, miBytes); err != nil {
 		return pointer.Snapshot{}, err
 	}
-	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
+	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers, Trackers: s.locatorTiers()}, nil
 }
 
 // resolveDiscovered runs a peer-less resolution on the source's own hybrid
@@ -153,6 +164,7 @@ func (s *Source) resolveDiscovered(ctx context.Context) (pointer.Snapshot, error
 		InfoHash: s.Link.SnapshotInfoHash,
 		Peers:    s.discoveryPeers(ctx, s.Link.SnapshotInfoHash),
 		Discover: s.discover(s.Link.SnapshotInfoHash),
+		Trackers: s.locatorTiers(),
 		Timeout:  s.Timeout,
 	})
 	if err != nil {
@@ -169,7 +181,7 @@ func (s *Source) resolveDiscovered(ctx context.Context) (pointer.Snapshot, error
 		return pointer.Snapshot{}, err
 	}
 	s.serve(miBytes)
-	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
+	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers, Trackers: s.locatorTiers()}, nil
 }
 
 // resolveExact downloads the snapshot from metainfo the caller already holds. It is
@@ -203,7 +215,7 @@ func (s *Source) resolveExact(ctx context.Context, dir string) (pointer.Snapshot
 	if err := storeMetainfo(dir, info, s.Metainfo); err != nil {
 		return pointer.Snapshot{}, err
 	}
-	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers}, nil
+	return pointer.Snapshot{Bytes: bytes, Peers: s.Link.Peers, Trackers: s.locatorTiers()}, nil
 }
 
 // downloadExact transfers a snapshot whose metainfo the caller already holds:
@@ -216,6 +228,7 @@ func (s *Source) downloadExact(ctx context.Context, dir string, info artifact.In
 			DataDir:  dir,
 			Metainfo: s.Metainfo,
 			Peers:    s.Link.Peers,
+			Trackers: s.locatorTiers(),
 			Timeout:  s.Timeout,
 		})
 	}
@@ -228,6 +241,7 @@ func (s *Source) downloadExact(ctx context.Context, dir string, info artifact.In
 		Metainfo:   s.Metainfo,
 		Peers:      s.discoveryPeers(ctx, info.InfoHash),
 		Discover:   s.discover(info.InfoHash),
+		Trackers:   s.locatorTiers(),
 		WantSHA256: "",
 		Timeout:    s.Timeout,
 	})
@@ -260,6 +274,7 @@ func (s *Source) MetainfoFor(ctx context.Context, infoHash string) ([]byte, erro
 			DataDir:  s.dataDir(),
 			InfoHash: infoHash,
 			Peers:    s.Link.Peers,
+			Trackers: s.locatorTiers(),
 			Timeout:  s.Timeout,
 		})
 		return miBytes, err
@@ -272,6 +287,7 @@ func (s *Source) MetainfoFor(ctx context.Context, infoHash string) ([]byte, erro
 		InfoHash: infoHash,
 		Peers:    s.discoveryPeers(ctx, infoHash),
 		Discover: s.discover(infoHash),
+		Trackers: s.locatorTiers(),
 		Timeout:  s.Timeout,
 	})
 	return miBytes, err
@@ -368,7 +384,7 @@ func (s *Source) cachedEntry(dir, name string) (pointer.Snapshot, bool) {
 	if err := s.checkContent(info, data); err != nil {
 		return pointer.Snapshot{}, false
 	}
-	return pointer.Snapshot{Bytes: data, Peers: s.Link.Peers, Cached: true}, true
+	return pointer.Snapshot{Bytes: data, Peers: s.Link.Peers, Trackers: s.locatorTiers(), Cached: true}, true
 }
 
 // provenInfo accepts cached bytes only when the metainfo beside them names the

@@ -97,6 +97,14 @@ func (d *Dir) Path() string { return d.path }
 // FIFOs), and guarantees the hashed bytes and the seeded bytes are the same
 // file the torrent describes.
 func (d *Dir) Ingest(bundlePath, name string) (Descriptor, error) {
+	return d.IngestWithTrackers(bundlePath, name, nil)
+}
+
+// IngestWithTrackers is Ingest with an announce tier (BEP 12) embedded in the
+// metainfo. The URLs are top-level metainfo keys, so the info dict — and with
+// it every info-hash, chunk name and signed digest — is byte-identical to a
+// trackerless ingest of the same bytes.
+func (d *Dir) IngestWithTrackers(bundlePath, name string, trackers []string) (Descriptor, error) {
 	if err := ValidateName(name); err != nil {
 		return Descriptor{}, err
 	}
@@ -120,7 +128,7 @@ func (d *Dir) Ingest(bundlePath, name string) (Descriptor, error) {
 	if size > MaxArtifactBytes {
 		return Descriptor{}, fmt.Errorf("%w: artifact %s is %d bytes, limit is %d", ErrUnsafeMetainfo, name, size, MaxArtifactBytes)
 	}
-	miBytes, infoHash, err := buildMetainfo(dst)
+	miBytes, infoHash, err := buildMetainfo(dst, trackers)
 	if err != nil {
 		return Descriptor{}, err
 	}
@@ -147,8 +155,11 @@ func requireRegularFile(path string) error {
 	return nil
 }
 
-// buildMetainfo describes one regular file as a single-file v1 torrent.
-func buildMetainfo(path string) ([]byte, string, error) {
+// buildMetainfo describes one regular file as a single-file v1 torrent. The
+// trackers, when given, become the metainfo's announce (first URL) and
+// announce-list (one tier); they are availability hints outside the info dict,
+// so they never change what the torrent describes.
+func buildMetainfo(path string, trackers []string) ([]byte, string, error) {
 	info := metainfo.Info{PieceLength: PieceLength}
 	if err := info.BuildFromFilePath(path); err != nil {
 		return nil, "", fmt.Errorf("build torrent info for %s: %w", path, err)
@@ -158,6 +169,10 @@ func buildMetainfo(path string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("encode torrent info: %w", err)
 	}
 	mi := metainfo.MetaInfo{InfoBytes: infoBytes}
+	if len(trackers) > 0 {
+		mi.Announce = trackers[0]
+		mi.AnnounceList = [][]string{trackers}
+	}
 	var buf bytes.Buffer
 	if err := mi.Write(&buf); err != nil {
 		return nil, "", fmt.Errorf("encode metainfo: %w", err)
@@ -166,6 +181,31 @@ func buildMetainfo(path string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("%w: metainfo is %d bytes, limit is %d", ErrUnsafeMetainfo, buf.Len(), MaxMetainfoBytes)
 	}
 	return buf.Bytes(), mi.HashInfoBytes().HexString(), nil
+}
+
+// ReAnnounce rewrites a metainfo document's announce keys (announce, one
+// announce-list tier) to trackers. The info dict is preserved byte-for-byte, so
+// the info-hash of the returned document equals the input's; with no trackers
+// the input is returned unchanged. It exists so a re-publication can upgrade
+// already staged torrents whose stored metainfo predates the tracker list.
+func ReAnnounce(miBytes []byte, trackers []string) ([]byte, error) {
+	if len(trackers) == 0 {
+		return miBytes, nil
+	}
+	var mi metainfo.MetaInfo
+	if err := bencode.Unmarshal(miBytes, &mi); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnsafeMetainfo, err)
+	}
+	mi.Announce = trackers[0]
+	mi.AnnounceList = [][]string{trackers}
+	var buf bytes.Buffer
+	if err := mi.Write(&buf); err != nil {
+		return nil, fmt.Errorf("re-encode metainfo: %w", err)
+	}
+	if buf.Len() > MaxMetainfoBytes {
+		return nil, fmt.Errorf("%w: metainfo is %d bytes, limit is %d", ErrUnsafeMetainfo, buf.Len(), MaxMetainfoBytes)
+	}
+	return buf.Bytes(), nil
 }
 
 // ValidateName rejects torrent names that could escape the data directory.

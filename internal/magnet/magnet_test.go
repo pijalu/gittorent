@@ -144,8 +144,8 @@ func TestParseRejectsHostileInput(t *testing.T) {
 		{name: "short hash", uri: "magnet:?xt=urn:btih:0123&" + peer, want: "want 40 hex"},
 		{name: "non-hex hash", uri: "magnet:?xt=urn:btih:" + strings.Repeat("z", 40) + "&" + peer,
 			want: "not hexadecimal"},
-		{name: "tracker parameter", uri: "magnet:?xt=urn:btih:" + infoHash + "&tr=udp://t.example:1&" + peer,
-			want: `parameter "tr" is not supported`},
+		{name: "webseed parameter", uri: "magnet:?xt=urn:btih:" + infoHash + "&ws=http://example/x&" + peer,
+			want: `parameter "ws" is not supported`},
 		{name: "webseed parameter", uri: "magnet:?xt=urn:btih:" + infoHash + "&ws=http://example/x&" + peer,
 			want: `parameter "ws" is not supported`},
 		{name: "encoded key", uri: "magnet:?xt=urn:btih:" + infoHash + "&x%2Epe=127.0.0.1:1",
@@ -154,6 +154,8 @@ func TestParseRejectsHostileInput(t *testing.T) {
 			want: "appears 2 times"},
 		{name: "duplicate xl", uri: "magnet:?xt=urn:btih:" + infoHash + "&xl=1&xl=2&" + peer,
 			want: "appears 2 times"},
+		{name: "too many trackers", uri: "magnet:?xt=urn:btih:" + infoHash + "&" + manyTrackers(magnet.MaxTrackers+1) + "&" + peer,
+			want: "exceed limit"},
 		{name: "trailing separator", uri: "magnet:?xt=urn:btih:" + infoHash + "&" + peer + "&",
 			want: "empty query parameter"},
 		{name: "wildcard peer", uri: "magnet:?xt=urn:btih:" + infoHash + "&x.pe=0.0.0.0:6881",
@@ -204,11 +206,20 @@ func manyPeers(n int) string {
 	return strings.Join(parts, "&")
 }
 
+// manyTrackers renders n distinct, otherwise-valid tr parameters.
+func manyTrackers(n int) string {
+	parts := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		parts = append(parts, fmt.Sprintf("tr=http://t%d.example/announce", i))
+	}
+	return strings.Join(parts, "&")
+}
+
 // TestStringRoundTrip proves encode→parse is lossless and stable.
 func TestStringRoundTrip(t *testing.T) {
 	id := repoID(t)
 	name := magnet.SnapshotName(id, 7)
-	link, err := magnet.New(infoHash, name, 4096, []string{"127.0.0.1:51413", "127.0.0.1:51414"})
+	link, err := magnet.New(infoHash, name, 4096, []string{"127.0.0.1:51413", "127.0.0.1:51414"}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -247,7 +258,7 @@ func TestNewRejectsBadInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := magnet.New(tc.hash, tc.dn, tc.length, tc.peers); err == nil {
+			if _, err := magnet.New(tc.hash, tc.dn, tc.length, tc.peers, nil); err == nil {
 				t.Fatalf("New(%q, %q, %d, %v) accepted invalid input", tc.hash, tc.dn, tc.length, tc.peers)
 			}
 		})
@@ -259,7 +270,7 @@ func TestNewRejectsBadInput(t *testing.T) {
 func TestNewAcceptsPeerlessLink(t *testing.T) {
 	id := repoID(t)
 	name := magnet.SnapshotName(id, 3)
-	link, err := magnet.New(infoHash, name, 4096, nil)
+	link, err := magnet.New(infoHash, name, 4096, nil, nil)
 	if err != nil {
 		t.Fatalf("New with no peers: %v", err)
 	}

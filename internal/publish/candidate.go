@@ -43,7 +43,7 @@ type PreparedCandidate struct {
 func PrepareCandidate(ctx context.Context, opts Options, key *identity.Key, refSet *gitops.RefSet,
 	stateDir string, prev *state.Publisher, sequence int64, runner gitops.Ops, repo gitops.Repo,
 ) (*PreparedCandidate, error) {
-	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence, opts.ChunkBytes)
+	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence, opts.ChunkBytes, opts.Trackers)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func PrepareCandidate(ctx context.Context, opts Options, key *identity.Key, refS
 	if err != nil {
 		return nil, err
 	}
-	snapDesc, err := stageSnapshotDoc(stateDir, key.ID(), sequence, snapshotBytes)
+	snapDesc, err := stageSnapshotDoc(stateDir, key.ID(), sequence, snapshotBytes, opts.Trackers)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +107,10 @@ type FinalizeInput struct {
 	Refs             map[string]string
 	Chunks           []artifact.Descriptor
 	SnapshotArtifact artifact.Descriptor
+	// Trackers are announce URL tiers the finalized pointer advertises; they
+	// match the announce lists the staged torrents carry. Empty means the
+	// pointer stays trackerless.
+	Trackers [][]string
 }
 
 // FinalizeRecorded records the publisher state for one committed candidate
@@ -123,7 +127,7 @@ func FinalizeRecorded(key *identity.Key, stateDir, pointerPath string, peers []s
 	if err := savePublisherState(stateDir, key, snap, in.Digest, in.Chunks, in.SnapshotArtifact, pointerPath); err != nil {
 		return err
 	}
-	return writePointer(pointerPath, stateDir, key, in.Sequence, in.Digest, in.Chunks, peers)
+	return writePointer(pointerPath, stateDir, key, in.Sequence, in.Digest, in.Chunks, peers, in.Trackers)
 }
 
 // stagedBytesPresent reports whether one artifact's data file and metainfo

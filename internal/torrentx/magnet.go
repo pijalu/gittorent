@@ -36,6 +36,9 @@ type MetadataSpec struct {
 	// Discover is polled while the exchange runs, so a locator with no peer
 	// hints waits for discovery instead of failing outright (§9.6).
 	Discover func(ctx context.Context) ([]string, error)
+	// Trackers are announce tiers the locator carried (magnet tr=); they are
+	// merged into the exchange torrent so peers can come from the tracker too.
+	Trackers [][]string
 	// Timeout bounds the exchange when ctx has no deadline.
 	Timeout time.Duration
 }
@@ -43,7 +46,7 @@ type MetadataSpec struct {
 // Metadata performs a BEP-9 metadata exchange with explicit peers and returns
 // the validated view and the exact metainfo bytes.
 func Metadata(ctx context.Context, spec MetadataSpec) (artifact.Info, []byte, error) {
-	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true})
+	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers})
 	if err != nil {
 		return artifact.Info{}, nil, err
 	}
@@ -52,6 +55,7 @@ func Metadata(ctx context.Context, spec MetadataSpec) (artifact.Info, []byte, er
 		InfoHash: spec.InfoHash,
 		Peers:    spec.Peers,
 		Discover: spec.Discover,
+		Trackers: spec.Trackers,
 		Timeout:  spec.Timeout,
 	})
 }
@@ -68,6 +72,9 @@ type ByInfoHashSpec struct {
 	// Discover is polled while the transfer runs, so a locator with no peer
 	// hints waits for discovery instead of failing outright (§9.6).
 	Discover func(ctx context.Context) ([]string, error)
+	// Trackers are announce tiers the locator carried (magnet tr=); they are
+	// merged into the transfer torrent so peers can come from the tracker too.
+	Trackers [][]string
 	// Timeout bounds the whole transfer when ctx has no deadline.
 	Timeout time.Duration
 }
@@ -78,7 +85,7 @@ type ByInfoHashSpec struct {
 // torrent's own piece hashes, and the caller still verifies whatever digest it
 // holds.
 func DownloadByInfoHash(ctx context.Context, spec ByInfoHashSpec) (artifact.Info, []byte, string, error) {
-	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true})
+	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers})
 	if err != nil {
 		return artifact.Info{}, nil, "", err
 	}
@@ -87,6 +94,7 @@ func DownloadByInfoHash(ctx context.Context, spec ByInfoHashSpec) (artifact.Info
 		InfoHash: spec.InfoHash,
 		Peers:    spec.Peers,
 		Discover: spec.Discover,
+		Trackers: spec.Trackers,
 		Timeout:  spec.Timeout,
 	})
 	if err != nil {

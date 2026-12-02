@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/gittorent/internal/pointer"
 )
 
 // FormatVersion is the on-disk schema version of daemon.json and
@@ -89,6 +91,10 @@ type Config struct {
 	DownloadJobs int  `json:"downloadJobs"`
 	SeedLimit    int  `json:"seedLimit"`
 	RemoteOn     bool `json:"remoteOn"`
+	// Trackers are the announce URL tiers (BEP 12) the operator set at start
+	// (--tracker); they apply to every torrent the daemon mounts. Plain JSON
+	// like the rest of this file, so an operator can read what is in force.
+	Trackers [][]string `json:"trackers,omitempty"`
 }
 
 // PrepareState creates the state layout with user-only permissions. On unix
@@ -216,4 +222,59 @@ func CheckRemoteConfigMatches(root string, wantsRemote bool) error {
 			have, want)
 	}
 	return nil
+}
+
+// CheckTrackersMatch refuses a `got daemon start` whose tracker set
+// disagrees with the daemon already answering: trackers are process-wide
+// configuration (plan/tracker.md §3), and a second start must never leave
+// the operator announcing to a set they did not request — the same
+// never-silently-accept rule CheckRemoteConfigMatches applies to the remote
+// plane. An absent daemon state matches any request.
+func CheckTrackersMatch(root string, tiers [][]string) error {
+	cfg, err := LoadConfig(root)
+	if errors.Is(err, ErrNoState) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read running daemon configuration: %w", err)
+	}
+	want := pointer.TrackerTiers(tiers)
+	if trackerTiersEqual(want, cfg.Trackers) {
+		return nil
+	}
+	return fmt.Errorf(
+		"running daemon announces to %s but this start requests %s; stop it with 'got daemon stop' and start it again",
+		describeTrackerTiers(cfg.Trackers), describeTrackerTiers(want))
+}
+
+// trackerTiersEqual compares two tier sets element-wise (order matters: the
+// first tier is the one announce tries first).
+func trackerTiersEqual(a, b [][]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if len(a[i]) != len(b[i]) {
+			return false
+		}
+		for j := range a[i] {
+			if a[i][j] != b[i][j] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// describeTrackerTiers renders a tier set for a refusal message: "no
+// trackers" or the flat URL list.
+func describeTrackerTiers(tiers [][]string) string {
+	if len(tiers) == 0 {
+		return "no trackers"
+	}
+	var urls []string
+	for _, tier := range tiers {
+		urls = append(urls, tier...)
+	}
+	return strings.Join(urls, ", ")
 }

@@ -34,9 +34,11 @@ func pointerPath(opts Options, stateDir string) (string, error) {
 
 // magnetLink builds the shareable link for one publication. It names the
 // snapshot torrent, not the bundle: the snapshot is what a consumer must verify
-// first, and it carries the signed pointers to everything else.
-func magnetLink(snapDesc artifact.Descriptor, peers []string) (string, error) {
-	link, err := magnet.New(snapDesc.InfoHash, snapDesc.Name, snapDesc.Size, peers)
+// first, and it carries the signed pointers to everything else. trackers are
+// flattened into the link's tr hints, so a consumer with no pointer file can
+// still find the swarm the publisher chose.
+func magnetLink(snapDesc artifact.Descriptor, peers []string, trackers [][]string) (string, error) {
+	link, err := magnet.New(snapDesc.InfoHash, snapDesc.Name, snapDesc.Size, peers, flattenTiers(trackers))
 	if err != nil {
 		return "", fmt.Errorf("build magnet link: %w", err)
 	}
@@ -98,9 +100,11 @@ func writeTorrent(path string, snapDesc artifact.Descriptor, peers []string) (st
 
 // writePointer publishes the mutable pointer last, after the artifacts it names
 // are staged, hashed, and seeded. It links the metainfo of every chunk; the
-// snapshot document travels by magnet, so it is not repeated here.
+// snapshot document travels by magnet, so it is not repeated here. trackers are
+// the publisher-chosen announce tiers recorded alongside peers as availability
+// hints; empty leaves the pointer trackerless.
 func writePointer(path, stateDir string, key *identity.Key, sequence int64, digest string,
-	chunks []artifact.Descriptor, peers []string,
+	chunks []artifact.Descriptor, peers []string, trackers [][]string,
 ) error {
 	dir := filepath.Dir(path)
 	snapshotLocation, err := relativeTo(dir, filepath.Join(stateDir, snapshotRel(sequence)))
@@ -119,6 +123,7 @@ func writePointer(path, stateDir string, key *identity.Key, sequence int64, dige
 		SnapshotSHA256: digest,
 		Artifacts:      links,
 		Peers:          peers,
+		Trackers:       pointer.TrackerTiers(trackers),
 	}
 	data, err := json.Marshal(p)
 	if err != nil {

@@ -58,6 +58,15 @@ type PeerConfig struct {
 	// bytes (plan/daemon.md §4). Zero value keeps the plain per-directory
 	// storage every direct-mode caller uses.
 	Storage storage.ClientImpl
+	// Trackers are announce URL tiers (BEP 12) merged into every torrent this
+	// peer mounts, on top of whatever announce lists the mounted metainfos
+	// carry. They are availability hints only: announce failures are logged,
+	// never returned. Empty keeps the peer trackerless, which is the default.
+	Trackers [][]string
+	// NoAnnounce forces tracker announcing off for this peer, even when a
+	// mounted metainfo names trackers. It is the --no-announce switch: seed
+	// silently overrides every announce carrier.
+	NoAnnounce bool
 }
 
 // Peer is one torrent client on one data directory. Unlike a throwaway download
@@ -65,9 +74,10 @@ type PeerConfig struct {
 // the ones it still needs, which is what makes a verified cache servable and the
 // network self-sustaining (plan.md §9.6, G10 item 4).
 type Peer struct {
-	client  *torrent.Client
-	dataDir string
-	addrs   []string
+	client   *torrent.Client
+	dataDir  string
+	addrs    []string
+	trackers [][]string
 
 	mu     sync.Mutex
 	hashes []string
@@ -91,15 +101,26 @@ func OpenPeer(cfg PeerConfig) (*Peer, error) {
 	if cfg.Storage != nil {
 		clientCfg.DefaultStorage = cfg.Storage
 	}
+	if len(cfg.Trackers) > 0 {
+		// A configured tracker turns announcing on even for a loopback peer,
+		// where a test pins a tracker on 127.0.0.1.
+		clientCfg.DisableTrackers = false
+	}
+	if cfg.NoAnnounce {
+		// The --no-announce switch outranks every carrier: seed silently means
+		// no tracker announce either, whatever the metainfo names.
+		clientCfg.DisableTrackers = true
+	}
 	client, err := torrent.NewClient(clientCfg)
 	if err != nil {
 		return nil, fmt.Errorf("start torrent peer: %w", err)
 	}
 	peer := &Peer{
-		client:  client,
-		dataDir: cfg.DataDir,
-		addrs:   listenAddrs(client),
-		byHash:  make(map[string]*torrent.Torrent),
+		client:   client,
+		dataDir:  cfg.DataDir,
+		addrs:    listenAddrs(client),
+		trackers: cfg.Trackers,
+		byHash:   make(map[string]*torrent.Torrent),
 	}
 	if len(peer.addrs) == 0 {
 		partErr := peer.Close()
@@ -136,6 +157,23 @@ func (p *Peer) Hashes() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string(nil), p.hashes...)
+}
+
+// TrackerAnnouncing reports how many mounted torrents carry at least one
+// announce URL, so a statistics consumer can see tracker announcing is live.
+// It is a gauge of torrents with trackers, not an announce success count: the
+// announce schedule belongs to the client library.
+func (p *Peer) TrackerAnnouncing() int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var n int64
+	for _, t := range p.byHash {
+		mi := t.Metainfo()
+		if mi.Announce != "" || len(mi.AnnounceList) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // Uploaded reports the payload bytes this peer has sent for one info-hash. It is
@@ -195,7 +233,7 @@ func (p *Peer) HoldIn(ctx context.Context, dir string, miBytes []byte) (artifact
 	if _, _, err := fsx.HashFile(filepath.Join(dir, info.Name)); err != nil {
 		return artifact.Info{}, fmt.Errorf("hold data for %s: %w", info.Name, err)
 	}
-	t, err := p.register(miBytes, info)
+	t, err := p.register(miBytes, info, nil)
 	if err != nil {
 		return artifact.Info{}, err
 	}
@@ -227,9 +265,15 @@ func (p *Peer) Drop(infoHash string) bool {
 	return true
 }
 
-// register adds metainfo to the client and remembers the torrent.
-func (p *Peer) register(miBytes []byte, info artifact.Info) (*torrent.Torrent, error) {
+// register adds metainfo to the client and remembers the torrent. extraTiers
+// are announce tiers this particular mount adds on top of the peer's own
+// configured trackers (the magnet tr= case); both merge with whatever announce
+// list the metainfo already carries.
+func (p *Peer) register(miBytes []byte, info artifact.Info, extraTiers [][]string) (*torrent.Torrent, error) {
 	if existing := p.torrentFor(info.InfoHash); existing != nil {
+		if err := p.mergeTrackers(existing, extraTiers); err != nil {
+			return nil, err
+		}
 		return existing, nil
 	}
 	mi, err := metainfo.Load(bytes.NewReader(miBytes))
@@ -239,6 +283,9 @@ func (p *Peer) register(miBytes []byte, info artifact.Info) (*torrent.Torrent, e
 	t, err := p.client.AddTorrent(mi)
 	if err != nil {
 		return nil, fmt.Errorf("add torrent %s: %w", info.Name, err)
+	}
+	if err := p.mergeTrackers(t, extraTiers); err != nil {
+		return nil, err
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -266,6 +313,10 @@ type FetchSpec struct {
 	Discover func(ctx context.Context) ([]string, error)
 	// WantSHA256 is the digest the downloaded file must match.
 	WantSHA256 string
+	// Trackers are announce tiers this one transfer adds to the peer's own
+	// (the magnet tr= case). The library announces per torrent, so a second
+	// magnet on the same peer never inherits another link's trackers.
+	Trackers [][]string
 	// OnDone observes a torrent that is complete and verified, which is when a
 	// node may honestly announce it.
 	OnDone func(info artifact.Info)
@@ -328,18 +379,52 @@ func (p *Peer) Fetch(ctx context.Context, spec FetchSpec) (string, error) {
 // info-hash alone when the info dict still has to be exchanged.
 func (p *Peer) attach(ctx context.Context, spec FetchSpec, info artifact.Info) (*torrent.Torrent, error) {
 	if len(spec.Metainfo) > 0 {
-		return p.register(spec.Metainfo, info)
+		return p.register(spec.Metainfo, info, spec.Trackers)
 	}
 	hash, err := ParseInfoHash(spec.InfoHash)
 	if err != nil {
 		return nil, err
 	}
-	t, _ := p.client.AddTorrentOpt(torrent.AddTorrentOpts{InfoHash: hash})
+	// AddTorrentSpec, not AddTorrentOpt: the spec's tracker tiers are merged
+	// into the bare info-hash torrent, which is how a magnet with only tr=
+	// hints finds a swarm before any info dict exists (BEP-9 needs peers).
+	t, _, err := p.client.AddTorrentSpec(&torrent.TorrentSpec{
+		AddTorrentOpts: torrent.AddTorrentOpts{InfoHash: hash},
+		Trackers:       p.trackerTiers(spec.Trackers),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("add torrent %s to peer: %w", spec.InfoHash, err)
+	}
 	if t == nil {
 		return nil, fmt.Errorf("add torrent %s to peer", spec.InfoHash)
 	}
 	_ = ctx
 	return t, nil
+}
+
+// trackerTiers is the announce tier set for one torrent: the peer's configured
+// trackers first, then the transfer's own.
+func (p *Peer) trackerTiers(extra [][]string) [][]string {
+	if len(p.trackers) == 0 {
+		return extra
+	}
+	if len(extra) == 0 {
+		return p.trackers
+	}
+	return append(append([][]string(nil), p.trackers...), extra...)
+}
+
+// mergeTrackers adds tiers to an already mounted torrent. Announcing is a hint
+// upgrade, so a failure is reported but never undoes the mount itself.
+func (p *Peer) mergeTrackers(t *torrent.Torrent, extra [][]string) error {
+	tiers := p.trackerTiers(extra)
+	if len(tiers) == 0 {
+		return nil
+	}
+	if err := t.MergeSpec(&torrent.TorrentSpec{Trackers: tiers}); err != nil {
+		return fmt.Errorf("merge trackers into torrent: %w", err)
+	}
+	return nil
 }
 
 // track records a torrent the peer now holds, so it can be served, announced and

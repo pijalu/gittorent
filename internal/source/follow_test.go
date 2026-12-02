@@ -44,7 +44,7 @@ func testPackedLink(t *testing.T) string {
 func testMagnet(t *testing.T, name string) string {
 	t.Helper()
 	link, err := magnet.New("b73d4b9215cf138fc16d56bae909f494df863696", name, 801,
-		[]string{"192.168.0.137:58540"})
+		[]string{"192.168.0.137:58540"}, nil)
 	if err != nil {
 		t.Fatalf("build magnet: %v", err)
 	}

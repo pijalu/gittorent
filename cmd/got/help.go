@@ -65,7 +65,7 @@ var helpTopics = map[string]helpEntry{
 		summary: "publish a snapshot of the repository and seed it",
 		usage: []string{
 			"got publish [--repo PATH] [--pointer PATH] [--listen ADDR] [--torrent PATH]",
-			"            [--bootstrap NODES] [--peer ADDRS] [--no-announce] [--offline]",
+			"            [--bootstrap NODES] [--peer ADDRS] [--tracker URL] [--no-announce] [--offline]",
 		},
 		notes: []string{
 			"Packs the reachable history, signs a manifest with the repository key, splits it into",
@@ -84,6 +84,7 @@ var helpTopics = map[string]helpEntry{
 			daemonFlagsHelp,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
+			`--tracker URL        announce URL to name in the publication and announce to (repeatable; default $GOT_TRACKERS)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
 			`--offline            forbid network discovery; use only hints and the cache`,
 			`--chunk-bytes SIZE   chunk size to aim for, e.g. 256k (default 512k, or GOT_CHUNK_BYTES)`,
@@ -96,7 +97,7 @@ var helpTopics = map[string]helpEntry{
 		summary: "re-seed every recorded publication without publishing a new snapshot",
 		usage: []string{
 			"got serve [--repo PATH] [--pointer PATH] [--listen ADDR] [--torrent PATH]",
-			"          [--bootstrap NODES] [--peer ADDRS] [--no-announce] [--offline]",
+			"          [--bootstrap NODES] [--peer ADDRS] [--tracker URL] [--no-announce] [--offline]",
 		},
 		notes: []string{
 			"Reads the pointer `got publish` left behind, verifies it still matches the local",
@@ -113,6 +114,7 @@ var helpTopics = map[string]helpEntry{
 			`--torrent PATH       also write the publication as a .torrent file at this path`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
+			`--tracker URL        announce URL to announce to while re-seeding (repeatable; default $GOT_TRACKERS)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
 			`--offline            forbid network discovery; use only hints and the cache`,
 			`--max-upload RATE    cap what this seeder sends, e.g. 500k (default unlimited, or GOT_MAX_UPLOAD)`,
@@ -123,7 +125,7 @@ var helpTopics = map[string]helpEntry{
 	"seed": {
 		summary: "serve and announce everything the cache holds (be a peer)",
 		usage: []string{
-			"got seed [--cache DIR] [--listen ADDR] [--bootstrap NODES] [--no-announce] [--offline]",
+			"got seed [--cache DIR] [--listen ADDR] [--bootstrap NODES] [--tracker URL] [--no-announce] [--offline]",
 		},
 		notes: []string{
 			"Serves the chunks and snapshot documents already downloaded into the got cache, so a",
@@ -135,6 +137,7 @@ var helpTopics = map[string]helpEntry{
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
+			`--tracker URL        announce URL for everything the cache holds (repeatable; default $GOT_TRACKERS)`,
 			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
 			`--offline            forbid network discovery; use only hints and the cache`,
 			`--max-upload RATE    cap what this seeder sends, e.g. 500k (default unlimited, or GOT_MAX_UPLOAD)`,
@@ -241,7 +244,7 @@ var helpTopics = map[string]helpEntry{
 	"daemon": {
 		summary: "control the local seeding daemon",
 		usage: []string{
-			"got daemon start [--foreground]",
+			"got daemon start [--foreground] [--tracker URL]",
 			"got daemon start --remote-listen ADDR --remote-tls-cert FILE --remote-tls-key FILE",
 			"                 --remote-basic-file FILE [--remote-source-roots DIRS] [--remote-public]",
 			"got daemon stop",
@@ -265,6 +268,7 @@ var helpTopics = map[string]helpEntry{
 		},
 		flags: []string{
 			`--foreground         run in this terminal instead of detaching (service managers use this)`,
+			`--tracker URL        announce URL the daemon adds to every swarm it mounts (repeatable; default $GOT_TRACKERS)`,
 			`--json               machine-readable output (status, statistics, repo list/show, jobs list/show)`,
 			`--remote-listen ADDR  opt-in remote control listener, host:port (requires the other remote flags)`,
 			`--remote-tls-cert FILE  TLS server certificate PEM for the remote listener`,

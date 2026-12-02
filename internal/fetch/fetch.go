@@ -62,6 +62,15 @@ type Options struct {
 	// is a contribution rather than a pure download (plan.md §9.6). A nil
 	// announcer still fetches and still seeds: it just cannot say where.
 	Announce swarm.Announcer
+	// NoAnnounce is the --no-announce switch: with it set, the serving peer
+	// does not announce to trackers either, whatever the metainfo and pointer
+	// carriers name.
+	NoAnnounce bool
+	// Trackers are the announce tiers the locator carried (pointer array,
+	// magnet tr=), set by the run from its resolution — never a user flag.
+	// They are merged into the serving peer's announce set alongside
+	// GOT_TRACKERS (plan/tracker.md §3, §5).
+	Trackers [][]string
 	// Warn receives degraded-discovery and serving complaints. Git protocol
 	// traffic owns stdout, so a caller passes something that writes to stderr.
 	Warn func(string)
@@ -164,6 +173,10 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The locator's trackers govern every torrent this run mounts: the
+	// serving peer announces chunk fetches to the same URLs the snapshot was
+	// found through (plan/tracker.md §3 consumer contract).
+	opts.Trackers = resolved.Trackers
 	cacheHeld := false
 	defer func() {
 		if !cacheHeld {

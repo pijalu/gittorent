@@ -26,11 +26,12 @@ const Format = 1
 // MaxPointerBytes bounds a pointer document read from an untrusted source.
 const MaxPointerBytes = 1 << 20
 
-// MaxPeers bounds the peer list. MaxArtifacts bounds the artifact links, so a
-// hostile pointer cannot make a consumer allocate unboundedly; it matches the
-// snapshot's own artifact ceiling.
+// MaxPeers bounds the peer list. MaxTrackers bounds the announce URLs, and
+// MaxArtifacts bounds the artifact links, so a hostile pointer cannot make a
+// consumer allocate unboundedly; it matches the snapshot's own artifact ceiling.
 const (
 	MaxPeers     = 64
+	MaxTrackers  = 16
 	MaxArtifacts = 4096
 )
 
@@ -56,6 +57,10 @@ type Pointer struct {
 	SnapshotSHA256 string         `json:"snapshotSha256"`
 	Artifacts      []ArtifactLink `json:"artifacts"`
 	Peers          []string       `json:"peers"`
+	// Trackers are announce URL tiers (BEP 12) the publisher chose. Like peers,
+	// they are availability hints: a tracker decides where bytes can be found,
+	// never what a client accepts.
+	Trackers [][]string `json:"trackers,omitempty"`
 }
 
 // Parse strictly decodes a pointer document.
@@ -108,6 +113,17 @@ func validatePointer(p *Pointer) error {
 	if len(p.Peers) > MaxPeers {
 		return fmt.Errorf("%w: %d peers exceeds limit %d", ErrBadPointer, len(p.Peers), MaxPeers)
 	}
+	if len(p.Trackers) > MaxTrackers {
+		return fmt.Errorf("%w: %d tracker tiers exceeds limit %d", ErrBadPointer, len(p.Trackers), MaxTrackers)
+	}
+	for i, tier := range p.Trackers {
+		if len(tier) == 0 {
+			return fmt.Errorf("%w: tracker tier %d is empty", ErrBadPointer, i)
+		}
+		if len(p.Trackers)+len(tier) > MaxTrackers*MaxTrackers {
+			return fmt.Errorf("%w: tracker tier %d is unreasonably large", ErrBadPointer, i)
+		}
+	}
 	if len(p.Artifacts) == 0 {
 		return fmt.Errorf("%w: pointer lists no artifacts", ErrBadPointer)
 	}
@@ -145,6 +161,21 @@ func validateArtifactLinks(links []ArtifactLink) error {
 	return nil
 }
 
+// TrackerTiers normalizes configured tracker tiers for a pointer document:
+// nil slices become an omitted field, empty tiers are dropped.
+func TrackerTiers(tiers [][]string) [][]string {
+	out := make([][]string, 0, len(tiers))
+	for _, tier := range tiers {
+		if len(tier) > 0 {
+			out = append(out, tier)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // Snapshot is what a resolver hands to the fetch stage: the raw signed bytes and
 // the peers that serve the artifacts, plus a reader for artifact metainfo.
 type Snapshot struct {
@@ -152,6 +183,8 @@ type Snapshot struct {
 	Bytes []byte
 	// Peers are explicit peer addresses advertising the artifacts.
 	Peers []string
+	// Trackers are the announce URLs the locator carries (a pointer file only).
+	Trackers [][]string
 	// Cached reports that the bytes came from a local cache because the
 	// resolver could not reach the publisher. It is never a freshness claim:
 	// the signature and sequence checks still run.
@@ -194,7 +227,7 @@ func (r FileResolver) Resolve(_ context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{Bytes: snapshotBytes, Peers: p.Peers, SnapshotSHA256: p.SnapshotSHA256}, nil
+	return Snapshot{Bytes: snapshotBytes, Peers: p.Peers, Trackers: p.Trackers, SnapshotSHA256: p.SnapshotSHA256}, nil
 }
 
 // MetainfoFor returns the metainfo bytes this pointer links for infoHash. The

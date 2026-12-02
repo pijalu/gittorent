@@ -714,8 +714,13 @@ type StatisticsReply struct {
 	JobsSucceeded           int64                  `protobuf:"varint,8,opt,name=jobs_succeeded,json=jobsSucceeded,proto3" json:"jobs_succeeded,omitempty"`
 	JobsFailed              int64                  `protobuf:"varint,9,opt,name=jobs_failed,json=jobsFailed,proto3" json:"jobs_failed,omitempty"`
 	RestartRecoveryFailures int32                  `protobuf:"varint,10,opt,name=restart_recovery_failures,json=restartRecoveryFailures,proto3" json:"restart_recovery_failures,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Mounted torrents that carry at least one announce URL: the live gauge
+	// that tracker announcing is in force (plan/tracker.md §6). It counts
+	// torrents, not announce requests; the announce schedule is the torrent
+	// client library's.
+	TrackerAnnouncing int64 `protobuf:"varint,11,opt,name=tracker_announcing,json=trackerAnnouncing,proto3" json:"tracker_announcing,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *StatisticsReply) Reset() {
@@ -814,6 +819,13 @@ func (x *StatisticsReply) GetJobsFailed() int64 {
 func (x *StatisticsReply) GetRestartRecoveryFailures() int32 {
 	if x != nil {
 		return x.RestartRecoveryFailures
+	}
+	return 0
+}
+
+func (x *StatisticsReply) GetTrackerAnnouncing() int64 {
+	if x != nil {
+		return x.TrackerAnnouncing
 	}
 	return 0
 }
@@ -2398,7 +2410,7 @@ const file_gotd_v1_daemon_proto_rawDesc = "" +
 	"\vswarm_addrs\x18\v \x03(\tR\n" +
 	"swarmAddrs\"C\n" +
 	"\x11StatisticsRequest\x12.\n" +
-	"\x06header\x18\x01 \x01(\v2\x16.gotd.v1.RequestHeaderR\x06header\"\xab\x03\n" +
+	"\x06header\x18\x01 \x01(\v2\x16.gotd.v1.RequestHeaderR\x06header\"\xda\x03\n" +
 	"\x0fStatisticsReply\x12:\n" +
 	"\x19verified_bytes_downloaded\x18\x01 \x01(\x03R\x17verifiedBytesDownloaded\x126\n" +
 	"\x17verified_bytes_uploaded\x18\x02 \x01(\x03R\x15verifiedBytesUploaded\x12\"\n" +
@@ -2412,7 +2424,8 @@ const file_gotd_v1_daemon_proto_rawDesc = "" +
 	"\vjobs_failed\x18\t \x01(\x03R\n" +
 	"jobsFailed\x12:\n" +
 	"\x19restart_recovery_failures\x18\n" +
-	" \x01(\x05R\x17restartRecoveryFailures\"b\n" +
+	" \x01(\x05R\x17restartRecoveryFailures\x12-\n" +
+	"\x12tracker_announcing\x18\v \x01(\x03R\x11trackerAnnouncing\"b\n" +
 	"\vStopRequest\x12.\n" +
 	"\x06header\x18\x01 \x01(\v2\x16.gotd.v1.RequestHeaderR\x06header\x12#\n" +
 	"\rgrace_seconds\x18\x02 \x01(\x05R\fgraceSeconds\"M\n" +

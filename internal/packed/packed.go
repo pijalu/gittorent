@@ -93,7 +93,10 @@ func (l Link) String() (string, error) {
 // encoding of the same four facts, so a consumer that understands v1 magnets
 // already knows how to fetch and verify it.
 func (l Link) Magnet() (string, error) {
-	link, err := magnet.New(l.SnapshotInfoHash, l.Name(), 0, l.Peers)
+	// The packed body is frozen in v1, so it carries no tracker field; the
+	// magnet equivalent stays trackerless even when the locator came with
+	// peers. Trackers travel in the metainfo, the pointer and plain magnets.
+	link, err := magnet.New(l.SnapshotInfoHash, l.Name(), 0, l.Peers, nil)
 	if err != nil {
 		return "", err
 	}

@@ -52,6 +52,13 @@ type Options struct {
 	// Announce advertises the torrents served. Nil serves without advertising,
 	// which is legal: you are then simply not findable (§9.3).
 	Announce swarm.Announcer
+	// Trackers are announce URL tiers merged into every mounted torrent
+	// (--tracker, GOT_TRACKERS): the operator points the whole seed at its
+	// tracker (plan/tracker.md §3 explicit configuration).
+	Trackers [][]string
+	// NoAnnounce is the --no-announce switch: with it set, mounted torrents do
+	// not announce to trackers either, whatever their metainfo names.
+	NoAnnounce bool
 	// Interval is the re-announce cadence; zero means swarm.AnnounceInterval.
 	Interval time.Duration
 	// Limits bounds what the server may consume. Zero fields mean unlimited, so a small
@@ -205,7 +212,8 @@ func Serve(ctx context.Context, opts Options) (*Server, error) {
 
 // holdGroup starts one peer for a group and registers its verified torrents.
 func holdGroup(ctx context.Context, group Group, opts Options) (*torrentx.Peer, error) {
-	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: group.DataDir, ListenAddr: opts.ListenAddr, Public: true, Limits: opts.Limits})
+	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: group.DataDir, ListenAddr: opts.ListenAddr, Public: true,
+		Limits: opts.Limits, Trackers: opts.Trackers, NoAnnounce: opts.NoAnnounce})
 	if err != nil {
 		return nil, err
 	}

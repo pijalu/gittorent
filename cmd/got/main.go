@@ -171,6 +171,7 @@ type seedFlags struct {
 	limits     limitFlags
 	dht        dhtFlags
 	daemon     daemonFlags
+	trackers   trackerFlags
 }
 
 func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
@@ -183,6 +184,7 @@ func parseSeedFlags(fs *flag.FlagSet, args []string) (seedFlags, error) {
 		"chunk size to aim for, e.g. 256k or 2M (default 512k, or GOT_CHUNK_BYTES)")
 	f.limits.register(fs)
 	f.dht.register(fs, true)
+	f.trackers.register(fs)
 	f.daemon.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return f, err
@@ -300,6 +302,17 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 	if err != nil {
 		return err
 	}
+	// Trackers resolve before any staging starts: a bad URL is a usage error,
+	// never a half-published repository. --no-announce keeps the carrier
+	// (the publication still names its trackers) and silences the announces.
+	trackerTiers, err := flags.trackers.announceTiers(flags.dht.announcing())
+	if err != nil {
+		return err
+	}
+	trackerList, err := flags.trackers.flatTrackers()
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -310,6 +323,8 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		TorrentPath: flags.torrent,
 		Limits:      limits,
 		ChunkBytes:  chunkBytes,
+		Trackers:    trackerTiers,
+		NoAnnounce:  !flags.dht.announcing(),
 		Warn:        warn,
 	})
 	if err != nil {
@@ -337,6 +352,12 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		result.Packed, result.Repository, result.Sequence, len(result.Chunks), result.NewChunkCount(),
 		result.ReusedChunks, result.SnapshotArtifact.InfoHash, result.Magnet, result.PointerPath,
 		result.Seeder.Addrs())
+	// One line per tracker the publication names, parseable like every other
+	// `key value` line — a publisher confirms at a glance where the swarm
+	// also lives (plan/tracker.md §5).
+	for _, url := range trackerList {
+		fmt.Printf("tracker %s\n", url)
+	}
 	// A resume that revived more than the newest publication says so: each of
 	// these sequences answers the pinned links that name it.
 	if len(result.Seeded) > 1 {

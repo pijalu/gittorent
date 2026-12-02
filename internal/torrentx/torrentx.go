@@ -94,8 +94,11 @@ func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 // PublicConfig returns the configuration a real swarm runs on: the socket listens
 // on every interface so other machines can dial in, and peer discovery is enabled
 // (DHT, PEX, uTP, IPv6) because that is the only way to find peers without being
-// handed their addresses. Trackers and webseeds stay off — they are servers, and
-// this protocol has none.
+// handed their addresses. Tracker announcing is enabled: a torrent whose
+// metainfo names no tracker announces to nothing, so trackerless stays the
+// observable default; one that names trackers (BEP 12) announces to them, which
+// is the ordinary BitTorrent contract. Explicit --no-announce sets
+// PeerConfig.NoAnnounce and turns even that off.
 //
 // Port forwarding is left to the library, which asks the router over UPnP/NAT-PMP
 // for the same port it listens on. A user behind a home router therefore seeds
@@ -107,7 +110,8 @@ func PublicConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 	cfg.DefaultStorage = DirStorage(dataDir)
 	cfg.ListenHost = func(string) string { return "" } // all interfaces
 	cfg.ListenPort = 0
-	cfg.DisableTrackers = true
+	// Webseeds stay off: this protocol has none, so honouring a ws hint would
+	// promise a fetch path got does not implement.
 	cfg.DisableWebseeds = true
 	cfg.DisableWebtorrent = true
 	cfg.NoDefaultPortForwarding = false
@@ -168,18 +172,22 @@ func listenHostOf(listenAddr string) string {
 // at dataDir/<torrent name>. Every metainfo is validated and its data verified
 // before it is served, so a caller cannot seed an unsafe or corrupt descriptor.
 func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) (*Seeder, error) {
-	return SeedWithLimits(ctx, dataDir, listenAddr, Limits{}, metainfos...)
+	return SeedWithLimits(ctx, dataDir, listenAddr, Limits{}, nil, false, metainfos...)
 }
 
 // SeedWithLimits is Seed under explicit resource bounds. A seeder someone leaves running
 // needs to be able to say how much of the host it may use, so the limits travel with the
-// call rather than through package state.
+// call rather than through package state. trackers are announce URL tiers merged into
+// every torrent the seeder mounts; empty keeps it trackerless. noAnnounce is the
+// --no-announce switch: it silences tracker announcing even when the mounted
+// metainfos name trackers (plan/tracker.md §3).
 func SeedWithLimits(ctx context.Context, dataDir, listenAddr string, limits Limits,
-	metainfos ...[]byte) (*Seeder, error) {
+	trackers [][]string, noAnnounce bool, metainfos ...[]byte) (*Seeder, error) {
 	if len(metainfos) == 0 {
 		return nil, errors.New("seed: no metainfo supplied")
 	}
-	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr, Public: true, Limits: limits})
+	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr, Public: true, Limits: limits,
+		Trackers: trackers, NoAnnounce: noAnnounce})
 	if err != nil {
 		return nil, err
 	}
@@ -261,6 +269,9 @@ type DownloadSpec struct {
 	Metainfo []byte
 	// Peers are explicit "host:port" addresses; swarm discovery is disabled.
 	Peers []string
+	// Trackers are announce tiers the locator carried (magnet tr=), merged
+	// into the transfer torrent as availability hints.
+	Trackers [][]string
 	// WantSHA256 is the digest the downloaded file must match.
 	WantSHA256 string
 	// Timeout bounds the transfer when ctx has no deadline.
@@ -271,7 +282,7 @@ type DownloadSpec struct {
 // before returning the local path. It is the one-shot form; a client that should
 // keep serving what it fetched uses Peer directly.
 func Download(ctx context.Context, spec DownloadSpec) (string, error) {
-	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true})
+	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers})
 	if err != nil {
 		return "", err
 	}
@@ -279,6 +290,7 @@ func Download(ctx context.Context, spec DownloadSpec) (string, error) {
 	return peer.Fetch(ctx, FetchSpec{
 		Metainfo:   spec.Metainfo,
 		Peers:      spec.Peers,
+		Trackers:   spec.Trackers,
 		WantSHA256: spec.WantSHA256,
 		Timeout:    spec.Timeout,
 	})

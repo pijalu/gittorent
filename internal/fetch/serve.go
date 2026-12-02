@@ -33,14 +33,26 @@ type Serving struct {
 	warn     func(string)
 }
 
-// openServing starts the peer a fetch runs on and, when discovery is configured,
-// the announce set it joins.
+// openServing starts the peer a fetch runs on and, when discovery is
+// configured, the announce set it joins. Tracker carriers decide the peer's
+// announce URLs: the locator's trackers (pointer array, magnet tr=) merged
+// with the process-wide GOT_TRACKERS, and --no-announce silences every
+// carrier (plan/tracker.md §3).
 func openServing(opts Options) (*Serving, error) {
 	dir := ChunkDir(opts.CacheDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create chunk cache directory: %w", err)
 	}
-	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: dir, Public: true})
+	tiers := opts.Trackers
+	if !opts.NoAnnounce {
+		envTiers, err := torrentx.TrackerTiersFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		tiers = append(append([][]string(nil), tiers...), envTiers...)
+	}
+	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: dir, Public: true,
+		Trackers: tiers, NoAnnounce: opts.NoAnnounce})
 	if err != nil {
 		return nil, err
 	}

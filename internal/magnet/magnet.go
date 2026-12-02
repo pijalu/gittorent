@@ -44,15 +44,20 @@ const (
 	BTIHPrefix = "urn:btih:"
 )
 
-// Parameter names this implementation accepts. Everything else is rejected:
-// accepting a tracker or webseed hint would promise reachability the client
-// cannot deliver.
+// Parameter names this implementation accepts. Everything else is rejected.
+// Tracker hints (tr) are accepted since tracker support: a publisher-chosen
+// tracker is a named endpoint the client can announce to, unlike a webseed,
+// which would promise a fetch path v1 does not implement.
 const (
 	paramExactTopic = "xt"
 	paramDisplayNm  = "dn"
 	paramExactLen   = "xl"
 	paramPeer       = "x.pe"
+	paramTracker    = "tr"
 )
+
+// MaxTrackers bounds the tr hint list, matching the pointer limit.
+const MaxTrackers = 16
 
 var (
 	// ErrBadMagnet reports a link this build refuses to act on.
@@ -72,6 +77,10 @@ type Link struct {
 	// be empty: a link may name its swarm by info-hash alone and leave the
 	// peers to discovery, so a link is usable wherever the DHT is.
 	Peers []string
+	// Trackers are the tr hints as one announce tier (BEP 12): every URL the
+	// link carries, in link order, deduplicated. They may be empty; they are
+	// availability hints and never trust inputs.
+	Trackers []string
 }
 
 // String renders the canonical link. Round-tripping a parsed link is stable.
@@ -94,12 +103,18 @@ func (l Link) String() string {
 		// readable and less like what other clients emit.
 		b.WriteString("&" + paramPeer + "=" + peer)
 	}
+	for _, tracker := range l.Trackers {
+		// Tracker URLs contain reserved characters (?, &), so each is escaped
+		// into its own parameter; Parse decodes them back.
+		b.WriteString("&" + paramTracker + "=" + url.QueryEscape(tracker))
+	}
 	return b.String()
 }
 
-// New builds a link for a snapshot torrent. Peers are validated exactly as a
-// parsed link's hints are, so a publisher cannot emit an unusable link.
-func New(snapshotInfoHash, name string, length int64, peers []string) (Link, error) {
+// New builds a link for a snapshot torrent. Peers and trackers are validated
+// exactly as a parsed link's hints are, so a publisher cannot emit an unusable
+// link.
+func New(snapshotInfoHash, name string, length int64, peers []string, trackers []string) (Link, error) {
 	l := Link{SnapshotInfoHash: snapshotInfoHash, Name: name, Length: length}
 	if err := validateInfoHash(snapshotInfoHash); err != nil {
 		return Link{}, err
@@ -117,6 +132,11 @@ func New(snapshotInfoHash, name string, length int64, peers []string) (Link, err
 		return Link{}, err
 	}
 	l.Peers = validated
+	flat, err := validateTrackers(trackers)
+	if err != nil {
+		return Link{}, err
+	}
+	l.Trackers = flat
 	return l, nil
 }
 
@@ -142,7 +162,11 @@ func Parse(uri string) (*Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Link{SnapshotInfoHash: hash, Name: name, Length: length, Peers: peers}, nil
+	trackers, err := validateTrackers(values[paramTracker])
+	if err != nil {
+		return nil, err
+	}
+	return &Link{SnapshotInfoHash: hash, Name: name, Length: length, Peers: peers, Trackers: trackers}, nil
 }
 
 // parseQuery bounds the URI, checks the scheme, and rejects parameters this
@@ -184,12 +208,12 @@ func checkParamNames(query string) error {
 			key = part[:i]
 		}
 		switch key {
-		case paramExactTopic, paramDisplayNm, paramExactLen, paramPeer:
+		case paramExactTopic, paramDisplayNm, paramExactLen, paramPeer, paramTracker:
 		default:
 			return fmt.Errorf("%w: parameter %q is not supported in magnet v1", ErrBadMagnet, key)
 		}
 		seen[key]++
-		if seen[key] > 1 && key != paramPeer {
+		if seen[key] > 1 && key != paramPeer && key != paramTracker {
 			return fmt.Errorf("%w: parameter %q appears %d times", ErrBadMagnet, key, seen[key])
 		}
 	}
@@ -335,6 +359,36 @@ func validatePeers(raw []string) ([]string, error) {
 		peers = append(peers, validated)
 	}
 	return peers, nil
+}
+
+// validateTrackers validates the tr hints with the same policy the publisher
+// flag uses: http, https or udp URLs only, bounded in count. An empty list is
+// accepted — trackerless stays the default — and duplicates collapse so the
+// same URL announced twice through one tier is one announce.
+func validateTrackers(raw []string) ([]string, error) {
+	hints := make([]string, 0, len(raw))
+	for _, url := range raw {
+		if url != "" {
+			hints = append(hints, url)
+		}
+	}
+	if len(hints) > MaxTrackers {
+		return nil, fmt.Errorf("%w: %d tracker hints exceed limit %d", ErrBadMagnet, len(hints), MaxTrackers)
+	}
+	trackers := make([]string, 0, len(hints))
+	seen := make(map[string]bool, len(hints))
+	for _, hint := range hints {
+		validated, err := torrentx.ValidateTrackerURL(hint)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s %q: %v", ErrBadMagnet, paramTracker, hint, err)
+		}
+		if seen[validated] {
+			continue
+		}
+		seen[validated] = true
+		trackers = append(trackers, validated)
+	}
+	return trackers, nil
 }
 
 // SnapshotName is the torrent name and file name of a published snapshot.

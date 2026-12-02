@@ -42,6 +42,8 @@ func runSeedCache(args []string) error {
 	limits.register(fs)
 	var flags dhtFlags
 	flags.register(fs, true)
+	var trackers trackerFlags
+	trackers.register(fs)
 	// seed stays the explicit foreground seeder during the daemon migration
 	// (plan/daemon.md §8), so its daemon flags validate the policy — a
 	// forbidden combination is a usage error — without registering anything:
@@ -71,10 +73,16 @@ func runSeedCache(args []string) error {
 	if node != nil {
 		defer func() { _ = node.Close() }()
 	}
+	trackerTiers, err := trackers.announceTiers(flags.announcing())
+	if err != nil {
+		return err
+	}
 	server, err := seed.Serve(ctx, seed.Options{
 		CacheRoot:  cacheRoot,
 		ListenAddr: *listen,
 		Announce:   announceTarget(node, flags.announcing()),
+		Trackers:   trackerTiers,
+		NoAnnounce: !flags.announcing(),
 		Limits:     caps,
 		Warn:       warn,
 	})

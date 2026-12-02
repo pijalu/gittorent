@@ -29,6 +29,7 @@ import (
 
 	"github.com/pijalu/gittorent/internal/fetch"
 	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/publish"
 	"github.com/pijalu/gittorent/internal/state"
 	"github.com/pijalu/gittorent/internal/transfer"
@@ -262,6 +263,10 @@ type server struct {
 	// cacheRoot is the owned local cache root: the engine's own download
 	// directory is its chunk directory.
 	cacheRoot string
+	// trackers are the operator-configured announce tiers (daemon start
+	// --tracker): merged into every torrent the engine mounts and recorded in
+	// daemon.json so status can show what is in force.
+	trackers [][]string
 	// countersPath and the counters base are the restart-persistent byte
 	// counters (counters.json); live deltas come from the engine. The base
 	// is loaded once at startup and guarded by mu afterwards.
@@ -290,6 +295,7 @@ type serveOpts struct {
 	public    bool
 	remote    *RemoteAccess
 	push      *pushPolicy
+	trackers  [][]string
 }
 
 // ServeOption adjusts one daemon startup.
@@ -315,6 +321,13 @@ func WithPushPolicy(policy pushPolicy) ServeOption {
 	return func(o *serveOpts) { o.push = &policy }
 }
 
+// WithTrackers pins the announce URL tiers (BEP 12) the daemon merges into
+// every torrent it mounts. Empty keeps the daemon trackerless; the URLs have
+// been validated by the caller (the CLI flag path).
+func WithTrackers(trackers [][]string) ServeOption {
+	return func(o *serveOpts) { o.trackers = trackers }
+}
+
 // newServer builds the server with its transfer engine. The engine's socket
 // is open before recoverState runs, so recovery can seed immediately.
 func newServer(root string, opts ...ServeOption) (*server, error) {
@@ -334,6 +347,7 @@ func newServer(root string, opts ...ServeOption) (*server, error) {
 		DataDir:    fetch.ChunkDir(cacheRoot),
 		ListenAddr: o.listen,
 		Public:     o.public,
+		Trackers:   o.trackers,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start transfer engine: %w", err)
@@ -347,6 +361,7 @@ func newServer(root string, opts ...ServeOption) (*server, error) {
 		jobs:         newJobManager(defaultJobLimits),
 		seeds:        make(map[string][][]byte),
 		cacheRoot:    cacheRoot,
+		trackers:     o.trackers,
 		countersPath: countersPath,
 		countersUp:   baseUp,
 		countersDown: baseDown,
@@ -503,6 +518,7 @@ func (s *server) persist() error {
 		DownloadJobs: 4,
 		SeedLimit:    16,
 		RemoteOn:     s.remoteListen != "",
+		Trackers:     pointer.TrackerTiers(s.trackers),
 	}
 	if err := SaveConfig(s.root, &cfg); err != nil {
 		return fmt.Errorf("write daemon.json: %w", err)
@@ -613,7 +629,27 @@ func (s *server) Statistics(ctx context.Context, req *gotdv1.StatisticsRequest) 
 	reply.VerifiedBytesUploaded = up
 	reply.VerifiedBytesDownloaded = down
 	reply.Announces = int64(len(s.engine.Hashes()))
+	// The tracker gauge answers "is tracker announcing live here": mounted
+	// torrents that carry announce URLs. The announce schedule itself is the
+	// client library's (plan/tracker.md §6).
+	reply.TrackerAnnouncing = s.engine.TrackerAnnouncing()
 	return reply, nil
+}
+
+// flatTrackers is the configured announce tiers collapsed into one flat URL
+// list, the shape a magnet link's tr hints carry. Order-preserving, deduped.
+func (s *server) flatTrackers() []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, tier := range pointer.TrackerTiers(s.trackers) {
+		for _, url := range tier {
+			if !seen[url] {
+				seen[url] = true
+				out = append(out, url)
+			}
+		}
+	}
+	return out
 }
 
 // engineTotals sums the engine's live byte counters across every torrent.

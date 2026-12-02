@@ -67,6 +67,14 @@ type Options struct {
 	// staged bytes are gone is skipped with a warning instead of failing the
 	// re-seed. Nil warnings are dropped.
 	Warn func(string)
+	// Trackers are announce tiers (BEP 12) embedded in every staged torrent and
+	// written into the pointer. Empty or nil means the publication names no
+	// tracker and discovery stays DHT/PEX-only. Each inner slice is one tier.
+	Trackers [][]string
+	// NoAnnounce is the --no-announce switch: the publication still names its
+	// trackers (in metainfo, pointer and magnet), but this process announces
+	// to nothing — no DHT item announces, no tracker announces.
+	NoAnnounce bool
 	// Now supplies the publication timestamp; tests pin it.
 	Now func() time.Time
 }
@@ -80,7 +88,7 @@ type Result struct {
 	// (key, staged publications) live. Automatic daemon registration hands
 	// this path to the daemon, because a working copy's records are not at
 	// the working-copy path the command was given.
-	GitDir           string
+	GitDir string
 	// Seeded lists every sequence this process is serving, ascending, newest
 	// last. Publish seeds exactly one; a resume seeds every recorded
 	// publication whose staged bytes are still present.
@@ -134,7 +142,7 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits,
+	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, opts.Trackers, opts.NoAnnounce,
 		seedMetainfos(archived, previous)...)
 	if err != nil {
 		return nil, err
@@ -226,7 +234,7 @@ func republish(ctx context.Context, opts Options, key *identity.Key, stateDir st
 	}
 	record := previous.record
 	return writePointer(pointerFile, stateDir, key, record.Sequence, record.SnapshotDigest,
-		previous.chunks, seeder.Addrs())
+		previous.chunks, seeder.Addrs(), opts.Trackers)
 }
 
 // resumeResult reports a re-seeded publication. Seeded lists every sequence the
@@ -238,7 +246,7 @@ func resumeResult(previous *previousPublication, archived []*previousPublication
 	if err != nil {
 		return nil, err
 	}
-	link, err := magnetLink(previous.snapshot, seeder.Addrs())
+	link, err := magnetLink(previous.snapshot, seeder.Addrs(), opts.Trackers)
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +358,7 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 		sequence = prev.Sequence + 1
 	}
 	rewritten := rewrittenRefs(ctx, runner, repo, prev, refSet)
-	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence, opts.ChunkBytes)
+	staged, err := stageChunks(ctx, runner, repo, refSet, stateDir, sequence, opts.ChunkBytes, opts.Trackers)
 	if err != nil {
 		return nil, err
 	}
@@ -375,11 +383,11 @@ func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSe
 	if err != nil {
 		return nil, err
 	}
-	snapDesc, err := stageSnapshotDoc(stateDir, key.ID(), sequence, snapshotBytes)
+	snapDesc, err := stageSnapshotDoc(stateDir, key.ID(), sequence, snapshotBytes, opts.Trackers)
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits,
+	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, opts.Trackers, opts.NoAnnounce,
 		chunkMetainfos(staged.Chunks, snapDesc)...)
 	if err != nil {
 		return nil, err
@@ -415,10 +423,10 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 	if err := savePublisherState(stateDir, key, snap, digest, chunks, snapDesc, pointerFile); err != nil {
 		return nil, err
 	}
-	if err := writePointer(pointerFile, stateDir, key, snap.Sequence, digest, chunks, seeder.Addrs()); err != nil {
+	if err := writePointer(pointerFile, stateDir, key, snap.Sequence, digest, chunks, seeder.Addrs(), opts.Trackers); err != nil {
 		return nil, err
 	}
-	link, err := magnetLink(snapDesc, seeder.Addrs())
+	link, err := magnetLink(snapDesc, seeder.Addrs(), opts.Trackers)
 	if err != nil {
 		return nil, err
 	}

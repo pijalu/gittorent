@@ -26,7 +26,7 @@ func TestUploadCapBoundsARealTransfer(t *testing.T) {
 
 	bundle, _, dataDir := stageOne(t, root, size)
 	seeder, err := torrentx.SeedWithLimits(ctx, dataDir, "127.0.0.1:0",
-		torrentx.Limits{UploadBytesPerSecond: capBytes}, bundle.Metainfo)
+		torrentx.Limits{UploadBytesPerSecond: capBytes}, nil, false, bundle.Metainfo)
 	if err != nil {
 		t.Fatalf("SeedWithLimits: %v", err)
 	}

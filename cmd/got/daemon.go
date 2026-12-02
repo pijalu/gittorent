@@ -227,6 +227,8 @@ func runDaemonStart(args []string) (err error) {
 	fs := newFlagSet("daemon start")
 	foreground := fs.Bool("foreground", false, "run in this terminal instead of detaching (service managers use this)")
 	remote := registerRemoteServeFlags(fs)
+	trackers := &trackerFlags{}
+	trackers.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -243,22 +245,45 @@ func runDaemonStart(args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	// Resolve the tracker set before any fork: a malformed announce URL is a
+	// usage error, never a daemon that starts and quietly ignores it (§3:
+	// flag over environment, and the environment survives the sanitized
+	// child, so a bare start picks GOT_TRACKERS up on both sides of the
+	// fork).
+	trackerTiers, err := trackers.tiers()
+	if err != nil {
+		return err
+	}
 	if *foreground {
 		opts := []daemon.ServeOption{}
 		if wantsRemote {
 			opts = append(opts, daemon.WithRemote(cfg))
 		}
+		if len(trackerTiers) > 0 {
+			opts = append(opts, daemon.WithTrackers(trackerTiers))
+		}
 		fmt.Fprintf(os.Stderr, "got: daemon %s serving %s (Ctrl+C drains and stops)\n", version.String(), settings.StateDir)
 		return daemon.Serve(context.Background(), settings.StateDir, opts...)
 	}
-	result, err := daemon.StartDetached(settings.StateDir, 0, remote.childArgs()...)
+	// The detached child re-runs `daemon start --foreground` with these args;
+	// the raw values ride the command line the way remote flags do. An
+	// env-only configuration needs no forwarding: GOT_TRACKERS is not one of
+	// the variables the child environment drops.
+	child := remote.childArgs()
+	for _, raw := range trackers.values {
+		child = append(child, "--tracker", raw)
+	}
+	result, err := daemon.StartDetached(settings.StateDir, 0, child...)
 	if err != nil {
 		return err
 	}
 	if result.AlreadyRunning {
-		// A daemon already answering may carry a different remote
+		// A daemon already answering may carry different remote or tracker
 		// configuration: never silently accept flags the process ignores.
 		if err := daemon.CheckRemoteConfigMatches(settings.StateDir, wantsRemote); err != nil {
+			return err
+		}
+		if err := daemon.CheckTrackersMatch(settings.StateDir, trackerTiers); err != nil {
 			return err
 		}
 		fmt.Printf("daemon already running: pid %d, version %s, protocol %d\n",
@@ -306,6 +331,7 @@ type daemonStatusJSON struct {
 	Listen       string   `json:"listen"`
 	UptimeSecs   int64    `json:"uptimeSeconds"`
 	SwarmAddrs   []string `json:"swarmAddrs"`
+	Trackers     []string `json:"trackers,omitempty"`
 	StateDir     string   `json:"stateDir,omitempty"`
 	LastKnownPID int      `json:"lastKnownPid,omitempty"`
 	LastError    string   `json:"lastError,omitempty"`
@@ -329,6 +355,12 @@ func runDaemonStatus(args []string) error {
 		return remoteDaemonStatus(context.Background(), settings, remote, *asJSON)
 	}
 	st := daemonStatusJSON{StateDir: settings.StateDir}
+	// The tracker set is configuration persisted in daemon.json, not an RPC:
+	// it reports even while the daemon is down, because it describes the
+	// process the state root configures (§6).
+	if cfg, cfgErr := daemon.LoadConfig(settings.StateDir); cfgErr == nil {
+		st.Trackers = flattenTrackerTiers(cfg.Trackers)
+	}
 	health, err := daemon.Probe(settings.StateDir)
 	switch {
 	case err == nil:
@@ -363,6 +395,9 @@ func runDaemonStatus(args []string) error {
 	}
 	fmt.Printf("daemon running: pid %d, version %s, protocol %d, uptime %ds\n",
 		st.PID, st.Version, st.Protocol, st.UptimeSecs)
+	if len(st.Trackers) > 0 {
+		fmt.Printf("trackers: %s\n", strings.Join(st.Trackers, ", "))
+	}
 	if st.Listen != "" && st.Listen != "local" {
 		fmt.Printf("remote control: listening on %s\n", st.Listen)
 	}

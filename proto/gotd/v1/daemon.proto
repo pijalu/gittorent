@@ -132,6 +132,11 @@ message StatisticsReply {
   int64 jobs_succeeded = 8;
   int64 jobs_failed = 9;
   int32 restart_recovery_failures = 10;
+  // Mounted torrents that carry at least one announce URL: the live gauge
+  // that tracker announcing is in force (plan/tracker.md §6). It counts
+  // torrents, not announce requests; the announce schedule is the torrent
+  // client library's.
+  int64 tracker_announcing = 11;
 }
 
 // StopRequest begins a graceful drain: stop accepting new jobs, finish or

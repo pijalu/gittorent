@@ -81,7 +81,10 @@ func Read(path string) (*File, error) {
 // Magnet renders the link that names the same publication: the info-hash and name
 // the document carries, plus the hints it lists.
 func (f *File) Magnet() (string, error) {
-	link, err := magnet.New(f.Info.InfoHash, f.Info.Name, f.Info.Length, f.Peers)
+	// The document's own announce list becomes the link's tr hints: a torrent
+	// file built with trackers renders a link that finds the same swarm
+	// without reading the file again.
+	link, err := magnet.New(f.Info.InfoHash, f.Info.Name, f.Info.Length, f.Peers, f.Trackers())
 	if err != nil {
 		return "", err
 	}
@@ -130,6 +133,35 @@ func nodePeers(data []byte) ([]string, error) {
 		}
 	}
 	return peers, nil
+}
+
+// Trackers returns the announce URLs the document carries (announce plus its
+// announce-list tiers, flattened in document order). A URL that is not a
+// tracker this build would act on is skipped rather than fatal: the document is
+// a hint, and an unusable hint is no hint.
+func (f *File) Trackers() []string {
+	mi, err := metainfo.Load(bytes.NewReader(f.Metainfo))
+	if err != nil {
+		return nil
+	}
+	var raw []string
+	for _, tier := range mi.UpvertedAnnounceList() {
+		raw = append(raw, tier...)
+	}
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, url := range raw {
+		validated, err := torrentx.ValidateTrackerURL(url)
+		if err != nil || seen[validated] {
+			continue
+		}
+		seen[validated] = true
+		out = append(out, validated)
+		if len(out) == magnet.MaxTrackers {
+			break
+		}
+	}
+	return out
 }
 
 // Source fetches the publication a torrent file names. It runs the magnet path —

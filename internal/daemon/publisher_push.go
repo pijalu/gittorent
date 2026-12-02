@@ -451,7 +451,7 @@ func (s *server) preparePushCandidate(ctx context.Context, work *pushWork) error
 	}
 	headOID := work.record.Proposed[headRef]
 	refSet := wireRefSet(headRef, work.record.Proposed)
-	candidate, err := publish.PrepareCandidate(ctx, publish.Options{Now: time.Now},
+	candidate, err := publish.PrepareCandidate(ctx, publish.Options{Now: time.Now, Trackers: s.trackers},
 		work.key, refSet, sess.stateDir, prev, work.record.Sequence, work.runner, repo)
 	if err != nil {
 		return status.Errorf(codes.Internal, "build candidate: %v", err)
@@ -555,12 +555,13 @@ func (s *server) finalizePush(work *pushWork) error {
 		Refs:             work.record.Proposed,
 		Chunks:           work.candidate.Chunks,
 		SnapshotArtifact: work.candidate.SnapshotArtifact,
+		Trackers:         s.trackers,
 	}
 	if err := publish.FinalizeRecorded(work.key, sess.stateDir, pointerFile, s.engine.Addrs(), input); err != nil {
 		return status.Errorf(codes.Internal, "publish committed snapshot: %v", err)
 	}
 	link, err := magnet.New(work.record.Snapshot.InfoHash,
-		work.record.Snapshot.Name, work.record.Snapshot.Size, s.engine.Addrs())
+		work.record.Snapshot.Name, work.record.Snapshot.Size, s.engine.Addrs(), s.flatTrackers())
 	if err != nil {
 		return status.Errorf(codes.Internal, "build locator: %v", err)
 	}
