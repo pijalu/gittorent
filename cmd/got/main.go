@@ -223,13 +223,15 @@ func runInit(args []string) error {
 	if err := recordIdentity(created, *user); err != nil {
 		return err
 	}
-	if err := initPublisherKey(created.Path()); err != nil {
+	gitDir, err := initPublisherKey(created.Path())
+	if err != nil {
 		return err
 	}
 	// init registers only: the repository joins the daemon's registry so a
 	// later publish seeds without re-registering, but nothing is signed or
-	// published by init itself.
-	registerWithDaemon(settings, *repo, "init")
+	// published by init itself. The registered source is the git dir, where
+	// got's records live — a working copy's path holds none of them.
+	registerWithDaemon(settings, gitDir, "init")
 	return nil
 }
 
@@ -246,23 +248,24 @@ func recordIdentity(repo *gitlocal.Repo, user string) error {
 // initPublisherKey mints the repository signing key `got publish` needs, and
 // reports both the repository ID and where the key lives. The selected engine
 // resolves the git dir, because that is the path the key's location is defined
-// against — the same answer whether git is installed or not.
-func initPublisherKey(repoPath string) error {
+// against — the same answer whether git is installed or not. The git dir is
+// also what the daemon must register: it is where got's records live.
+func initPublisherKey(repoPath string) (string, error) {
 	ctx := context.Background()
 	runner, err := gitengine.Open(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	opened, err := runner.Open(ctx, repoPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	id, err := publish.Init(opened.GitDir())
 	if err != nil {
-		return err
+		return "", err
 	}
 	fmt.Printf("repository %s\nkey %s\n", id, filepath.Join(opened.GitDir(), "got", publish.KeyPath))
-	return nil
+	return opened.GitDir(), nil
 }
 
 // registerWithDaemon runs the automatic registration hook for one finished
@@ -317,7 +320,9 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 	// durable seed for it, so it keeps serving after this command exits.
 	// The foreground seeder below stays until Ctrl-C; the ordering
 	// stage → verify → seed → pointer-last is publish's own and unchanged.
-	registerWithDaemon(daemonSettings, flags.repo, "publish")
+	// The daemon registers the git dir — where the staged bytes live — not
+	// the working-copy path the command was given.
+	registerWithDaemon(daemonSettings, result.GitDir, "publish")
 	// A ref this publication rewrites (a rebase, an amend) is the one move an
 	// existing clone cannot fast-forward to; say so before anything else, so
 	// the publisher knows to tell consumers about `got pull --merge`.

@@ -76,6 +76,11 @@ type Options struct {
 type Result struct {
 	Repository string
 	Sequence   int64
+	// GitDir is the repository's git directory — where got's own records
+	// (key, staged publications) live. Automatic daemon registration hands
+	// this path to the daemon, because a working copy's records are not at
+	// the working-copy path the command was given.
+	GitDir           string
 	// Seeded lists every sequence this process is serving, ascending, newest
 	// last. Publish seeds exactly one; a resume seeds every recorded
 	// publication whose staged bytes are still present.
@@ -138,7 +143,7 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 		seeder.Close()
 		return nil, err
 	}
-	return resumeResult(previous, archived, seeder, opts, stateDir, key)
+	return resumeResult(previous, archived, seeder, opts, stateDir, key, repo.GitDir())
 }
 
 // loadArchivedPublications validates every archived record against the staged
@@ -227,7 +232,7 @@ func republish(ctx context.Context, opts Options, key *identity.Key, stateDir st
 // resumeResult reports a re-seeded publication. Seeded lists every sequence the
 // process is serving, ascending, newest last.
 func resumeResult(previous *previousPublication, archived []*previousPublication,
-	seeder *torrentx.Seeder, opts Options, stateDir string, key *identity.Key,
+	seeder *torrentx.Seeder, opts Options, stateDir string, key *identity.Key, gitDir string,
 ) (*Result, error) {
 	pointerFile, err := pointerPath(opts, stateDir)
 	if err != nil {
@@ -254,6 +259,7 @@ func resumeResult(previous *previousPublication, archived []*previousPublication
 	return &Result{
 		Repository:       key.ID(),
 		Sequence:         record.Sequence,
+		GitDir:           gitDir,
 		Seeded:           seeded,
 		Snapshot:         previous.snapshotDoc,
 		SnapshotPath:     filepath.Join(stateDir, record.Snapshot),
@@ -348,13 +354,14 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return publishSnapshot(ctx, opts, key, refSet, stateDir, prev, sequence, staged, rewritten)
+	return publishSnapshot(ctx, opts, key, refSet, stateDir, prev, sequence, staged, rewritten, repo.GitDir())
 }
 
 // publishSnapshot signs the snapshot, stages it as its own torrent, seeds every
 // chunk plus the snapshot, and only then writes state and the pointer.
 func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSet *gitops.RefSet,
 	stateDir string, prev *state.Publisher, sequence int64, staged *stagedPublication, rewritten []string,
+	gitDir string,
 ) (*Result, error) {
 	snap, err := buildSnapshot(opts, key, refSet, prev, sequence, staged.Chunks)
 	if err != nil {
@@ -377,7 +384,7 @@ func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSe
 	if err != nil {
 		return nil, err
 	}
-	result, err := recordPublication(opts, key, snap, digest, stateDir, staged.Chunks, snapDesc, seeder, rewritten)
+	result, err := recordPublication(opts, key, snap, digest, stateDir, staged.Chunks, snapDesc, seeder, rewritten, gitDir)
 	if err != nil {
 		seeder.Close()
 		return nil, err
@@ -399,6 +406,7 @@ func chunkMetainfos(chunks []artifact.Descriptor, snapDesc artifact.Descriptor) 
 // recordPublication persists the publication and advertises it.
 func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot, digest, stateDir string,
 	chunks []artifact.Descriptor, snapDesc artifact.Descriptor, seeder *torrentx.Seeder, rewritten []string,
+	gitDir string,
 ) (*Result, error) {
 	pointerFile, err := pointerPath(opts, stateDir)
 	if err != nil {
@@ -425,6 +433,7 @@ func recordPublication(opts Options, key *identity.Key, snap *snapshot.Snapshot,
 	return &Result{
 		Repository: key.ID(),
 		Sequence:   snap.Sequence,
+		GitDir:     gitDir,
 		// Seeded lists every sequence this process is serving, ascending, newest
 		// last. Publish seeds exactly one; a resume seeds every recorded
 		// publication whose staged bytes are still present.

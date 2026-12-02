@@ -59,6 +59,46 @@ func TestCLIInitRegistersTheClientPath(t *testing.T) {
 	}
 }
 
+// TestCLIInitRegistersTheWorktreeGitDir pins the publisher source for an
+// ordinary working copy: got records live in the git directory, so the
+// registration the default `got init` performs must land as the repository's
+// git dir — otherwise the default flow never registers at all and every
+// command warns about it.
+func TestCLIInitRegistersTheWorktreeGitDir(t *testing.T) {
+	bin := buildGot(t)
+	root := stateDirForTest(t)
+
+	stopDaemon(t, bin, root)
+	if out, err := runGot(t, bin, root, "daemon", "start"); err != nil {
+		t.Fatalf("daemon start: %v\n%s", err, out)
+	}
+
+	client := filepath.Join(root, "client")
+	if err := os.MkdirAll(client, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// No --bare: the default worktree layout, whose got records live under
+	// <repo>/.git/got.
+	out, err := runGotIn(t, bin, client, root, "init", "--repo", "project")
+	if err != nil {
+		t.Fatalf("got init: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "daemon registration after init") {
+		t.Fatalf("init warned about registration instead of registering the git dir:\n%s", out)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(client, "project", ".git"))
+	if err != nil {
+		t.Fatalf("canonicalize git dir: %v", err)
+	}
+	out, err = runGot(t, bin, root, "daemon", "repo", "list")
+	if err != nil {
+		t.Fatalf("repo list: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, want) {
+		t.Fatalf("repo list %q, want the git dir %s registered as a publisher source", out, want)
+	}
+}
+
 // runGotIn is runGotEnv with the command's working directory pinned, so a
 // test can put the client and the daemon in different directories.
 func runGotIn(t *testing.T, bin, dir, stateDir string, args ...string) (string, error) {
