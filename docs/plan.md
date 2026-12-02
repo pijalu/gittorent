@@ -164,7 +164,7 @@ magnet:?xt=urn:btih:<40 hex snapshot info-hash>&dn=<repoID>.<seq>.snapshot.json&
 - `xt`: exactly one, `urn:btih:` only, 40 hex digits or 32 base32 characters; accepted forms are normalised to lowercase hex. `urn:btmh` and any other scheme ⇒ reject (this build supports v1 torrents only, §6).
 - `x.pe`: zero or more parameters naming seeder listen addresses (cap 64), each validated by the same dialability policy as pointer peers. Present hints are the locator's whole network definition: a hinted link dials exactly those addresses and never touches the DHT. A link with no `x.pe` names its swarm by info-hash alone and resolves through discovery (§9.3): with `GOT_DHT=off`/`--offline` it is refused at source construction with the `dhtx.ErrDiscoveryOff` remedy text (`set GOT_DHT=on (and GOT_DHT_BOOTSTRAP for a private swarm), pass --peer, or ask the publisher for the link got serve prints, which carries its address`); with discovery on but no peer answering it is an availability failure, never an integrity one. `got publish` still prints its own address as `x.pe` — the hint is an optimisation that saves the lookup, not a requirement.
 - `dn` and `xl` are optional cross-checks only: when present they must equal the fetched snapshot torrent's name and byte length.
-- Unknown parameters — including `tr`, `ws`, `as`, `xs`, `kt`, `so` — ⇒ reject with an explicit "not supported in magnet v1" error. This build has no tracker, webseed or discovery service, and silently ignoring the parameter would promise reachability the client cannot deliver. Trackers arrive with a tracker milestone, not by tolerating the parameter.
+- Unknown parameters — `ws`, `as`, `xs`, `kt`, `so`, and anything else unnamed — ⇒ reject with an explicit "not supported in magnet v1" error. This build has no webseed or discovery service, and silently ignoring the parameter would promise reachability the client cannot deliver. `tr` was on this list until the tracker milestone honoured it ([`plan/tracker.md`](plan/tracker.md)); the rest are still refused, with the same error text.
 - The whole URI is bounded at 2048 bytes; the parser percent-decodes once and rejects malformed escapes and a repeated `xt`.
 
 **Resolution order** (extends §3.1; the trust anchor is unchanged — signature plus signed digests, nothing else):
@@ -398,7 +398,7 @@ MVP = M0–M6. DHT (M7) is implemented behind `pointer.Resolver`/`fetch.Source` 
 
 ## 6. Out of scope (MVP)
 
-`git push` in the current read-only protocol (explicit error; the optional authenticated publisher extension is planned separately in M26 and is not MVP), private/confidential repositories (daemon authentication does not make public torrents private), shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents (`urn:btmh` magnets included), bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release"), tracker/webseed/discovery magnet parameters (no such service ships), discovery of a repository from its ID alone by a third-party client (got does it through the DHT, M7; magnet v1 has no such field).
+`git push` in the current read-only protocol (explicit error; the optional authenticated publisher extension is planned separately in M26 and is not MVP), private/confidential repositories (daemon authentication does not make public torrents private), shallow/partial clones, alternates, LFS payloads, submodule contents, SHA-256 repositories (explicit error), hybrid/v2 torrents (`urn:btmh` magnets included), bare-export/dumb-HTTP payload, PR protocol (M8+ per spec §8 "First usable release"), tracker/webseed/discovery magnet parameters (no such service ships; `tr=` is honoured since the tracker milestone, [`plan/tracker.md`](plan/tracker.md)), discovery of a repository from its ID alone by a third-party client (got does it through the DHT, M7; magnet v1 has no such field).
 
 ---
 
@@ -418,7 +418,7 @@ Rules that keep the topology flat:
 - **Every consumer is a potential seeder.** A verified chunk lands in `<cache>/chunks/` and is immediately servable, so cloning a repository makes you able to serve those chunks. There is no consumer-only tier whose participation depends on an operator.
 - **No mandatory well-known endpoint.** Nothing in publish → share → clone requires a name, port, domain, account, certificate or index that someone else controls.
 - **Shared infrastructure is unprivileged.** DHT bootstrap nodes (§9.3) are entry points, not authorities: any node may be replaced by another (a friend's, your own), and no bootstrap node can change what a client accepts.
-- **Forbidden infrastructure** — rejected rather than tolerated, because tolerating it would make the decentralised claim false: trackers, webseeds, HTTP/DNS pointer feeds, relays or proxies in the data path, an "official" seeder, a repository account or key-distribution service, a repository-identity certificate authority, and any central index of repositories. The optional M20+ daemon is a user-operated peer with a control API, not any of these authorities. Its operator-chosen TLS trust and Basic credentials protect only that control channel; they are never required for repository identity or swarm verification.
+- **Forbidden infrastructure** — rejected rather than tolerated, because tolerating it would make the decentralised claim false: trackers nobody can decline (a publisher-chosen tracker is opt-in and `--no-announce` declines it — [`plan/tracker.md`](plan/tracker.md)), webseeds, HTTP/DNS pointer feeds, relays or proxies in the data path, an "official" seeder, a repository account or key-distribution service, a repository-identity certificate authority, and any central index of repositories. The optional M20+ daemon is a user-operated peer with a control API, not any of these authorities. Its operator-chosen TLS trust and Basic credentials protect only that control channel; they are never required for repository identity or swarm verification.
 
 ## 8. Interoperability with other BitTorrent clients
 
@@ -525,7 +525,7 @@ seeder serves nothing; and no takedown or revocation mechanism exists, by constr
 
 ### 9.6 Transport
 
-- **Standard v1 BitTorrent** `[shipped]`: BEP-3 metainfo, TCP, single-file torrents, one torrent per chunk plus one per snapshot. `[M13]`: enable uTP (BEP-29) and PEX (BEP-11), keep trackers and webseeds off.
+- **Standard v1 BitTorrent** `[shipped]`: BEP-3 metainfo, TCP, single-file torrents, one torrent per chunk plus one per snapshot. `[M13]`: enable uTP (BEP-29) and PEX (BEP-11), keep webseeds off; tracker announce shipped with the tracker milestone ([`plan/tracker.md`](plan/tracker.md)) and stays off unless a publication or its operator names one.
 - **Symmetric peers** `[shipped]`: `got serve` seeds and dials with equal standing. A consumer that verified chunks serves them while the rest of the publication is still arriving: the fetch path runs one hybrid peer per data directory (`torrentx.Peer`) that downloads what it lacks and uploads what it has, so a clone is a contribution. `got seed` extends the same behaviour past the process that downloaded. No privileged network-server role exists. M20+ adds a persistent daemon *process* with the same ordinary peer standing; it owns seeding and local/remote control lifetime, not repository truth or preferential protocol authority.
 - **NAT** `[M13]`: outbound alone is enough to consume; seeding across NAT needs a mapped port (UPnP/NAT-PMP when available) or an announced `implied_port`. **Relays are excluded** — a relay is a server in the data path. Stated plainly: behind a symmetric NAT a node can fetch and cannot be dialled.
 - **A known peer always works** `[shipped]`: given an explicit address there is no discovery prerequisite. §9 keeps that property, so a two-node deployment never needs a third party.
@@ -569,7 +569,7 @@ Two rules bind every row: **fail closed** (cache, client state and mirror unchan
 
 | Candidate | Why it is not in the model |
 |---|---|
-| Trackers, webseeds, HTTP/DNS pointer feeds | each is a server in the discovery or data path, i.e. a party whose refusal or cooperation decides reachability |
+| Trackers, webseeds, HTTP/DNS pointer feeds | each is a server in the discovery or data path, i.e. a party whose refusal or cooperation decides reachability. An optional publisher-chosen tracker arrived with the tracker milestone ([`plan/tracker.md`](plan/tracker.md)): chosen, declinable with `--no-announce`, and never an authority over verification |
 | Relay / TURN-style proxying | moves payload through someone else's node — the definition of a server in a peer-to-peer claim |
 | An "official" seeder or mirror | reintroduces an operator the user must trust for availability |
 | Repository accounts, global registration, key distribution service | creates an identity authority next to the self-certifying key; M20+ local registry entries and remote Basic users are only daemon operation/storage records, never repository identities or a global repository index |
@@ -590,7 +590,7 @@ Two rules bind every row: **fail closed** (cache, client state and mirror unchan
 6. **Hostile peer**: one seeder serves corrupted chunks; it is dropped after 3 failures, the clone completes from the honest seeder, and the bad peer is named.
 7. **Offline**: network blocked, warm cache — clone, resolve and fetch succeed and say `cached true`.
 8. **Bounded failure**: `got::<repoID>` on a cold cache with no network fails inside the timeout with a remedy.
-9. **No server**: the suite runs with trackers, webseeds and HTTP feeds unreachable, and fails if the discovery path ever dials one (asserted on config, not on comments).
+9. **No server**: the suite runs with trackers, webseeds and HTTP feeds unreachable, and fails if the discovery path ever dials one (asserted on config, not on comments). The tracker gates ([`plan/tracker.md`](plan/tracker.md)) dial only the in-process test tracker they spin up themselves.
 
 10. **Multi-seeder swarm (G10)**: a client with only `got1…` clones a publication whose chunks no single seeder holds — one seeder has the chunks a fork reused, another only the chunks the fork added — and both contribute, asserted on each seeder's per-torrent upload counters rather than on success alone.
 11. **Every holder announces (G10)**: `got publish`, `got serve` and `got seed` announce every torrent they hold, re-announce on the 30-minute cadence, deregister on shutdown, and log-and-continue when no DHT node answers.

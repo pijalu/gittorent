@@ -1,10 +1,10 @@
 # Tracker announce plan
 
-Status: design. This document extends [`../plan.md`](../plan.md) and
+Status: shipped. This document extends [`../plan.md`](../plan.md) and
 [`plan/daemon.md`](daemon.md). It does not change the verification order, the
 read-only nature of the swarm, or any acceptance gate already shipped. The key
 words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** have their usual RFC 2119
-meanings.
+meanings. Gate results are recorded under [§7](#7-acceptance-gates).
 
 ## 1. The decision
 
@@ -141,9 +141,14 @@ field.
   client accept anything.
 - Announces reveal the publisher's/consumer's IP to the tracker operator —
   the same disclosure the DHT and PEX already make to peers. Docs state it.
-- Statistics: `got daemon statistics` gains a tracker announce counter in the
-  same style as the existing announce count, so an operator can see the
-  tracker was actually contacted.
+- Statistics: `got daemon statistics` prints a `tracker_announcing` gauge in
+  the same style as the existing announce count (`TrackerAnnouncing` in the
+  `--json` document): how many mounted torrents carry announce URLs and are
+  being announced. It is a liveness gauge, not a contact count — 0 under
+  `--no-announce` or on a daemon with no configured trackers — and the
+  announce schedule belongs to the client library. That a tracker was
+  actually contacted is proven by the gate tests, which read the tracker
+  side ([§7](#7-acceptance-gates)).
 
 ## 7. Acceptance gates
 
@@ -163,6 +168,39 @@ field.
    torrents; `daemon.json` carries the list; `status` prints it.
 7. `--no-announce` suppresses tracker announces; `--offline` + `--tracker`
    still publishes and announces.
+
+**Results** — all seven gates are green on the tree that shipped this
+document; each proof reads the tracker side, never just the client's word:
+
+| Gate | Proof |
+|---|---|
+| 1 | `internal/artifact` `TestIngestWithTrackersNamesAnnounce` and `TestReAnnounceKeepsTheTorrent`: the announce-list round-trips through stage and re-stage, the info dict (and therefore every info-hash) is unchanged |
+| 2, 4 | `internal/e2e` `TestE2ETrackerDiscovery`: the seeding publisher `started` for the snapshot and every chunk, and `stopped` on exit; the event pair is pinned at unit level by `internal/torrentx` `TestPeerAnnouncesStartedAndStopped` |
+| 3 | the same e2e test clones through a pointer with the peers stripped (`--offline`, tracker tier the only discovery), and `internal/torrentx` `TestFetchThroughTrackerAlone` proves the fetch alone |
+| 5 | `TestE2ETrackerMagnet`: a magnet whose carriers include `tr=` announces and transfers with the DHT off; the still-refused parameters keep their exact texts (`TestE2EMagnetRejectsHostileLinks`, `internal/pointer` `TestPointerTrackerTiers`, `internal/artifact` `TestParseRejectsHostileDocuments`) |
+| 6 | `TestE2EDaemonTracker`: `got daemon start --tracker` announces from the daemon process, persists the list in `daemon.json`, and `status` prints it |
+| 7 | `TestE2ETrackerNoAnnounce` plus `internal/torrentx` `TestNoAnnounceSilencesTheGauge`: the carriers survive, the announces do not happen |
+
+### What shipped, precisely
+
+- Carriers: `announce` + `announce-list` (BEP 12 tiers) in every staged
+  torrent and `--torrent` file, a `trackers` tier array in the pointer, and
+  `tr=` on the magnet `got publish` prints.
+- Announcing: `--tracker` / `GOT_TRACKERS` on `publish`, `serve`, `seed`, and
+  `daemon start`. A daemon announces only what its operator configured;
+  `got daemon start --tracker` against a running trackerless daemon refuses
+  with the stop-and-restart remedy instead of silently disagreeing.
+  `--no-announce` outranks every carrier.
+- `got daemon status` prints the active tracker list; `got daemon statistics`
+  prints the `tracker_announcing` gauge (§6).
+- Magnet nuance: a link that carries only `tr=` — no `x.pe` — still meets the
+  ordinary locator gate, which wants a peer hint or discovery on: with the DHT
+  off it is refused with the standard discovery-off remedy, never a strictness
+  refusal. With discovery on it resolves; `tr=` is carried, announced to, and
+  becomes a peer source once the torrent mounts (gate 5's clone reaches the
+  publisher through its `x.pe` and announces through `tr=`). Pointer carriers
+  are richer: a pointer whose tracker tier is the only discovery clones with
+  `--offline` (gate 3).
 
 ## 8. Milestones
 

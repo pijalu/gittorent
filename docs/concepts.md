@@ -138,8 +138,19 @@ records the **magnet link** it names as the origin, not the path, because a path
 the next machine.
 
 Magnet v1 is strict on purpose: `xt` must be exactly one `urn:btih` hash (40 hex or 32 base32),
-tracker/webseed/discovery parameters (`tr`, `ws`, `as`, `xs`) are **rejected with a reason**
-instead of being ignored — nothing here would honour them:
+and every parameter nothing here can honour — the webseed and discovery hints (`ws`, `as`, `xs`),
+and anything else unknown — is **rejected with a reason** instead of being ignored, because a
+silently dropped parameter would promise reachability the client cannot deliver. `tr` is the one
+exception since trackers shipped: it names announce targets the swarm honours (see
+[`seeding.md`](seeding.md#trackers-optional-announce-targets) and
+[`plan/tracker.md`](plan/tracker.md)):
+
+```console
+$ got resolve --magnet 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&ws=http://webseed.example/file'
+got: invalid magnet link: parameter "ws" is not supported in magnet v1
+```
+
+The hash rule refuses v2 links the same way:
 
 ```console
 $ got resolve --magnet 'magnet:?xt=urn:btmh:1220deadbeef&x.pe=127.0.0.1:6881'

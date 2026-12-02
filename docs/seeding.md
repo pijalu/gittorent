@@ -1087,8 +1087,9 @@ got::magnet:?xt=urn:btih:a8e8888ccca4c4f6104a9f77650eed4d04d72bc4&dn=got1lfq…s
 
 The file works as the first argument too (`got clone repo.torrent copy`), and `got pull --torrent`
 updates an existing clone from a newer file. A document with an empty `nodes` list names the
-snapshot but no machine to ask, so add the address you can reach with `--peer ADDR`: got has no
-tracker and no webseed, by design.
+snapshot but no machine to ask, so add the address you can reach with `--peer ADDR`, or rely on
+discovery: the DHT, or a tracker the publication names (see [Trackers](#trackers-optional-announce-targets))
+— got ships no tracker of its own.
 
 ### Why a link is not a trust root
 
@@ -1104,8 +1105,8 @@ content, and it cannot roll you back — the sequence rule is enforced from your
 the link. Rejected forms exit non-zero with the reason, e.g.:
 
 ```console
-$ got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&tr=udp://tracker.example:6969&x.pe=127.0.0.1:56023'
-got: invalid magnet link: parameter "tr" is not supported in magnet v1
+$ got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&ws=http://webseed.example/file'
+got: invalid magnet link: parameter "ws" is not supported in magnet v1
 
 $ got clone 'gotp1:!!!!' copy
 got: invalid packed link: illegal base64 data at input byte 0
@@ -1132,6 +1133,86 @@ got: invalid magnet link: x.pe "0.0.0.0:6882": peer address "0.0.0.0:6882" is no
 Every one of those is a pin, and every pin follows: a clone records the locator it was given with a
 `follow:` marker in front of it, including a pointer file, whose own document names the repository.
 The clone itself stays exactly what was shared.
+
+### Trackers (optional announce targets)
+
+A tracker is BitTorrent's original way for swarm members to find each other, and `got` treats it
+as what it is: an optional extra a publisher may choose, never a requirement. No tracker ships
+with got; a publication with no tracker works exactly as documented everywhere else on this page.
+When the publisher names one, the whole swarm honours the choice — the full contract, with
+acceptance gates and their tests, is [`plan/tracker.md`](plan/tracker.md).
+
+`got publish --tracker URL` writes the announce URL into every torrent the publication stages,
+into the pointer, and onto the printed magnet; the same `--tracker` flag (repeatable;
+`GOT_TRACKERS` in the environment) exists on `got serve`, `got seed`, and `got daemon start`.
+A tracker that is down costs nothing: announce failures are debug-level noise, never a failed
+publish, clone or fetch. The transcript uses a stand-in URL on purpose — nothing has to answer:
+
+```console
+$ got publish --tracker http://tracker.example:6969/announce
+share gotp1:AdLSJYDuBid-sCI-qW_wRtrTVs9lbsbgvvqWlMXmS9_oASVrizWxP_43q2DHa29bPqXIvtWcAQTAqACJ8X4
+repository got12ljclahoaytx5mbch2uw74cg3ljvnt3fn3dobpx2s2kmlzsl37ua
+sequence 1
+chunks 1 (new 1, already staged 0)
+infohash 256b8b35b13ffe37ab60c76b6f5b3ea5c8bed59c
+magnet magnet:?xt=urn:btih:256b8b35b13ffe37ab60c76b6f5b3ea5c8bed59c&dn=got12ljclahoaytx5mbch2uw74cg3ljvnt3fn3dobpx2s2kmlzsl37ua.1.snapshot.json&xl=801&x.pe=192.168.0.137:61822&tr=http%3A%2F%2Ftracker.example%3A6969%2Fannounce
+pointer /private/tmp/got-session/repoB/.git/got/pointer.json
+seeders [192.168.0.137:61822]
+tracker http://tracker.example:6969/announce
+serving; press ctrl-c to stop
+to let someone else clone this repository, send them the line above starting with "share"
+```
+
+The pointer carries the same list as a BEP 12 tier array, next to `peers`:
+
+```console
+$ grep -o '"trackers":.*' /private/tmp/got-session/repoB/.git/got/pointer.json
+"trackers":[["http://tracker.example:6969/announce"]]}
+```
+
+Seeding and announcing: `got publish` announces `started` itself and keeps announcing while it
+runs; the daemon it hands the seed to announces to no tracker until its operator configures one.
+That is `got daemon start --tracker` (or `GOT_TRACKERS`), and it applies to everything the daemon
+seeds. The examples below isolate the daemon's state root with `GOT_DAEMON_STATE_DIR` — the
+documented isolation switch — so they do not touch a daemon you may already be running:
+
+```console
+$ GOT_DAEMON_STATE_DIR=/tmp/got-session/dstate got daemon start --tracker http://tracker.example:6969/announce
+daemon started: pid 45604, version v0.1.2-147-g5d1e6c9, protocol 1, state /tmp/got-session/dstate
+$ GOT_DAEMON_STATE_DIR=/tmp/got-session/dstate got daemon repo add /tmp/got-session/repoB/.git
+registered got12ljclahoaytx5mbch2uw74cg3ljvnt3fn3dobpx2s2kmlzsl37ua (publisher, enabled): /private/tmp/got-session/repoB/.git
+$ GOT_DAEMON_STATE_DIR=/tmp/got-session/dstate got daemon status
+daemon running: pid 45604, version v0.1.2-147-g5d1e6c9, protocol 1, uptime 5s
+trackers: http://tracker.example:6969/announce
+swarm: listening on 127.0.0.1:61833
+$ GOT_DAEMON_STATE_DIR=/tmp/got-session/dstate got daemon statistics
+verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2, tracker_announcing 2
+```
+
+The gauge counts mounted torrents that carry announce URLs — a liveness signal, not a success
+count. It is 0 on a daemon started without `--tracker` (a publication's carriers ride along on
+disk, but that daemon announces to no tracker), 0 under `--no-announce`, and 2 here because the
+configured tracker is injected into every torrent the daemon mounts. Changing a running daemon's
+tracker list is a stop and a start, and `daemon start` refuses to disagree silently:
+
+```console
+$ GOT_DAEMON_STATE_DIR=/tmp/got-session/dstate got daemon start
+got: daemon start: running daemon announces to http://tracker.example:6969/announce but this start requests no trackers; stop it with 'got daemon stop' and start it again
+```
+
+A magnet that carries `tr=` is accepted — the one magnet v1 parameter that is no longer refused —
+and announces to those URLs. A tracker does not replace the locator gate, though: a link whose
+only discovery input is `tr=` still wants `x.pe` or the DHT on, and the refusal below is the
+ordinary discovery-off remedy, never a strictness refusal:
+
+```console
+$ GOT_DHT=off got resolve --magnet 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=http://tracker.example:6969/announce'
+got: dht discovery is disabled: the locator names no peers and discovery is off: set GOT_DHT=on (and GOT_DHT_BOOTSTRAP for a private swarm), pass --peer, or ask the publisher for the link `got serve` prints, which carries its address
+```
+
+Announcing to a tracker tells the tracker operator your address — the same disclosure the DHT and
+PEX make to every peer ([§11](#11-security-model-publishers-side)). `--no-announce` keeps its
+meaning across all of this: seed silently, carrier lists intact on disk.
 
 ### What does not work yet, and why
 
@@ -1310,7 +1391,8 @@ Consequences for you as a publisher:
 
 - **The key is the project identity.** Rotating it is a new repository, not an update.
 - **Torrents leak peer IPs and have no access control.** Every peer you gain can see the other
-  peers' addresses. Publish public repositories only; there is no private mode.
+  peers' addresses, and a tracker your publication names sees the address of everyone who
+  announces to it. Publish public repositories only; there is no private mode.
 - **Everything published is permanent-ish.** Sequence *n* stays verifiable forever; you cannot
   revoke a snapshot, only supersede it. If a secret ever lands in a published commit, rotate the
   secret — deleting history does not unpublish it.
@@ -1341,7 +1423,7 @@ Consequences for you as a publisher:
 | The seeder saturates the link | Cap it: `got serve --max-upload 500k --max-peers 20`, or set `GOT_MAX_UPLOAD`/`GOT_MAX_DOWNLOAD`/`GOT_MAX_PEERS` once in the service unit. The header then reports `limits upload 500k/s, peers 20/torrent`; an absent flag means unlimited. A capped seeder queues the consumers it cannot admit: they keep retrying until a slot frees, so a cap slows a crowd instead of locking it out. |
 | The cache keeps growing | It does, by design: every verified snapshot stays. Bound it with `got cache prune --keep 2` (see [`concepts.md`](concepts.md#the-consumer-cache)); `got cache info` shows what is there first, `--dry-run` shows what would go. |
 | Output is noisier than expected, or you want the libraries' own detail in a bug report | Run the same command with `GOT_DEBUG=1`. The torrent libraries are silent by default, so anything they print then is theirs, not `got`'s. |
-| `parameter "tr" is not supported in magnet v1` | This build has no tracker, webseed or discovery support; remove the parameter rather than expecting it to be ignored. |
+| `parameter "ws" is not supported in magnet v1` | This build honours `tr=` (trackers, [§8](#trackers-optional-announce-targets)) but has no webseed or discovery service; remove `ws`/`as`/`xs` rather than expecting them to be ignored. |
 | `git-remote-got not found next to got in ...; run make build first` | `got clone` needs `git-remote-got` on `PATH` or beside `got`. Use `make build`/`make install`, not a bare `go build ./cmd/got`. |
 
 ---

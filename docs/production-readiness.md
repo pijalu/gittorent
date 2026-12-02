@@ -283,7 +283,9 @@ Two things deliberately **not** on this list, because they are scope and not def
 writes (writes exist and are keyed — `got push` authenticates with the repository's signing key,
 [`docs/git.md`](git.md) — so what stays out of scope is a write that needs no key) and private
 repositories (BitTorrent has no access control; publishing is public, which `docs/seeding.md` §11
-states). Trackers and webseeds are also out: the whole point is that nobody has to run one.
+states). Webseeds stay out for the same reason scope beats defect: nobody has to run one. A
+tracker is now optional rather than out: nobody still has to run one, but a publisher who names
+one gets a swarm that announces to it ([`plan/tracker.md`](plan/tracker.md)).
 
 ## Related documents
 

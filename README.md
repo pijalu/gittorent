@@ -14,7 +14,8 @@ not — as long as someone, anywhere, still seeds.
   the same torrents, the same signatures, no server, no forge.
 - **Public by design.** Torrents carry no access control and expose peer addresses. Publish
   public repositories only.
-- **No server in the path.** No tracker, no index, no account, no official seeder.
+- **No server in the path.** No index, no account, no official seeder, and no tracker is needed —
+  when a publisher does name one, the whole swarm announces to it.
 
 Project site: <https://pijalu.github.io/gittorent/>
 
@@ -56,7 +57,7 @@ publication and keeps announcing and serving. Ask it, and stop it when you no lo
 
 ```console
 $ got daemon statistics
-verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2
+verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2, tracker_announcing 0
 $ got daemon stop
 daemon stopped
 ```
