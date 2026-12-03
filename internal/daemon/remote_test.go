@@ -5,6 +5,9 @@ package daemon
 
 import (
 	"context"
+	"crypto/elliptic"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net"
 	"os"
@@ -214,8 +217,11 @@ func TestTLSConfigurationValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadTLSConfig with a real pair: %v", err)
 	}
-	if cfg.MinVersion == 0 || cfg.MinVersion < tlsMinVersion {
-		t.Fatalf("MinVersion %v below the %s floor", cfg.MinVersion, tlsMinVersionName)
+	if cfg.MinVersion != tls.VersionTLS13 {
+		t.Fatalf("MinVersion = %v, want TLS 1.3", cfg.MinVersion)
+	}
+	if len(cfg.CurvePreferences) != 1 || cfg.CurvePreferences[0] != tls.X25519MLKEM768 {
+		t.Fatalf("CurvePreferences = %v, want only X25519MLKEM768", cfg.CurvePreferences)
 	}
 
 	// Mismatched or missing halves are refused.
@@ -229,4 +235,45 @@ func TestTLSConfigurationValidation(t *testing.T) {
 	if _, err := LoadTLSConfig(notacert, key); err == nil {
 		t.Fatal("junk certificate accepted")
 	}
+}
+
+func TestTLSConfigurationRejectsP256Certificate(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := generateTestCertificateWithCurve(t, filepath.Join(dir, "tls"), "127.0.0.1", elliptic.P256())
+	if _, err := LoadTLSConfig(cert, key); err == nil {
+		t.Fatal("P-256 certificate accepted; provision P-384 or RSA-3072-or-larger instead")
+	}
+}
+
+func TestRemoteConnectionChecksEveryCertificateAnchor(t *testing.T) {
+	p384 := loadTestCertificate(t, elliptic.P384())
+	p256 := loadTestCertificate(t, elliptic.P256())
+	if err := verifyRemoteConnection(tls.ConnectionState{
+		VerifiedChains: [][]*x509.Certificate{{p384, p384}},
+	}); err != nil {
+		t.Fatalf("P-384 chain rejected: %v", err)
+	}
+	if err := verifyRemoteConnection(tls.ConnectionState{
+		VerifiedChains: [][]*x509.Certificate{{p384, p256}},
+	}); err == nil {
+		t.Fatal("chain with a P-256 root was accepted")
+	}
+	if err := verifyRemoteConnection(tls.ConnectionState{}); err == nil {
+		t.Fatal("connection without a verified chain was accepted")
+	}
+}
+
+func loadTestCertificate(t *testing.T, curve elliptic.Curve) *x509.Certificate {
+	t.Helper()
+	certPath, keyPath := generateTestCertificateWithCurve(t,
+		filepath.Join(t.TempDir(), "tls"), "127.0.0.1", curve)
+	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
 }

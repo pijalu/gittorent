@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	crand "crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
@@ -79,7 +78,8 @@ func DialRemote(ctx context.Context, target RemoteTarget) (*Client, error) {
 	if target.Addr == "" {
 		return nil, ErrRemoteAddrRequired
 	}
-	tlsCfg := &tls.Config{MinVersion: tlsMinVersion}
+	tlsCfg := remoteTLSConfig()
+	tlsCfg.VerifyConnection = verifyRemoteConnection
 	if target.CACert != "" {
 		pem, err := os.ReadFile(target.CACert)
 		if err != nil {

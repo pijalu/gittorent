@@ -324,7 +324,7 @@ func writeLoopbackCertificate(t *testing.T, prefix string) (certPath, keyPath st
 	if err := os.MkdirAll(filepath.Dir(prefix), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatalf("generate test key: %v", err)
 	}

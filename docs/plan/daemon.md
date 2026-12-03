@@ -277,9 +277,14 @@ Remote access is disabled by default. Enabling it requires all of:
   DNS certificate); and
 - an operator-provisioned Basic credential database and authorization policy.
 
-Use gRPC over TLS with HTTP/2. TLS 1.3 is preferred; TLS 1.2 is the minimum
-compatibility floor. The client MUST authenticate the server and MUST NOT
-offer an insecure-skip-verify production option. Basic authentication follows
+Use gRPC over TLS 1.3 with HTTP/2. Both client and server MUST restrict key
+establishment to X25519MLKEM768 (RFC 10024): neither an empty/default group
+list nor a classical-only fallback is permitted. Until Go's X.509 stack supports
+ML-DSA certificates, every certificate in the verified chain, including its
+root, MUST use P-384 or RSA with a modulus of at least 3072 bits; P-256 and
+Ed25519 certificates are refused at server startup and after client chain
+verification. The client MUST authenticate the server and MUST NOT offer an
+insecure-skip-verify production option. Basic authentication follows
 RFC 7617 semantics, but Base64 is not encryption: credentials are sent only
 inside the authenticated TLS channel. Plaintext remote TCP, wildcard binds
 without an explicit warning/confirmation, and credential command-line flags

@@ -103,6 +103,30 @@ func (h *tlsListenerHarness) refused(t *testing.T) {
 // TestTLSListenerCapsConnections proves the remote listener refuses
 // connections beyond its bound (§6) instead of queueing them, and admits new
 // ones again as slots free up.
+func TestTLSListenerRequiresHybridPostQuantum(t *testing.T) {
+	h := newTLSListenerHarness(t, 2)
+	conn := h.handshake(t)
+	state := conn.(*tls.Conn).ConnectionState()
+	_ = conn.Close()
+	if state.CurveID != tls.X25519MLKEM768 {
+		t.Fatalf("negotiated group = %v, want X25519MLKEM768", state.CurveID)
+	}
+
+	raw, err := net.Dial("tcp", h.addr)
+	if err != nil {
+		t.Fatalf("dial classical-only client: %v", err)
+	}
+	defer raw.Close()
+	classical := tls.Client(raw, &tls.Config{
+		RootCAs: h.pool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519},
+	})
+	if err := classical.HandshakeContext(h.ctx); err == nil {
+		_ = classical.Close()
+		t.Fatal("classical X25519-only handshake succeeded")
+	}
+}
+
 func TestTLSListenerCapsConnections(t *testing.T) {
 	h := newTLSListenerHarness(t, 2)
 

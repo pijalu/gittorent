@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -156,6 +157,38 @@ func (c *remoteHeaderClient) Prune(ctx context.Context, in *gotdv1.PruneRequest,
 
 func (c *remoteHeaderClient) Publish(ctx context.Context, in *gotdv1.PublishRequest, opts ...grpc.CallOption) (*gotdv1.JobReply, error) {
 	return c.DaemonClient.Publish(c.ctx(ctx), in, opts...)
+}
+
+func TestDialRemoteRequiresHybridPostQuantum(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath := generateTestCertificate(t, filepath.Join(dir, "tls"), "127.0.0.1")
+	certificate, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	gotdv1.RegisterDaemonServer(server, &authProbeServer{})
+	listener := tls.NewListener(raw, &tls.Config{
+		Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519}, NextProtos: []string{"h2"},
+	})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { server.Stop(); _ = listener.Close() })
+
+	client, err := DialRemote(context.Background(), RemoteTarget{Addr: raw.Addr().String(), CACert: certPath})
+	if err != nil {
+		t.Fatalf("DialRemote: %v", err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := client.Health(ctx); err == nil {
+		t.Fatal("remote client accepted a classical X25519-only server")
+	}
 }
 
 func TestRemoteServeAnswersTLSWithBasicAuth(t *testing.T) {

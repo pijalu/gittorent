@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -35,10 +36,11 @@ import (
 // local socket keeps its OS credential boundary and no interceptors.
 
 const (
-	// tlsMinVersion is the §6 compatibility floor; TLS 1.3 is preferred and
-	// negotiates automatically above it.
-	tlsMinVersion     = tls.VersionTLS12
-	tlsMinVersionName = "TLS 1.2"
+	// Remote control requires PQ hybrid key establishment. Leaving
+	// CurvePreferences empty would permit classical fallback and would let
+	// GODEBUG disable ML-KEM, so both peers name the RFC 10024 group explicitly.
+	tlsMinVersion     = tls.VersionTLS13
+	tlsMinVersionName = "TLS 1.3"
 	// authorizationHeader is the gRPC metadata key carrying the RFC 7617
 	// value. Credentials cross the wire only inside the TLS channel.
 	authorizationHeader = "authorization"
@@ -90,22 +92,86 @@ func LoadTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load remote TLS material: %w", err)
 	}
+	if err := validateTLSCertificates(cert.Certificate); err != nil {
+		return nil, fmt.Errorf("load remote TLS material: %w", err)
+	}
+	cfg := remoteTLSConfig()
+	cfg.Certificates = []tls.Certificate{cert}
+	// gRPC requires HTTP/2 via ALPN; grpc-go >= 1.67 refuses peers that
+	// do not negotiate it, so the terminating listener must offer h2.
+	cfg.NextProtos = []string{"h2"}
+	return cfg, nil
+}
+
+// remoteTLSConfig is the common client/server transport policy. TLS 1.3 plus
+// an explicit X25519MLKEM768-only group list prevents silent classical fallback.
+func remoteTLSConfig() *tls.Config {
 	return &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		MinVersion:   tlsMinVersion,
-		// gRPC requires HTTP/2 via ALPN; grpc-go >= 1.67 refuses peers that
-		// do not negotiate it, so the terminating listener must offer h2.
-		NextProtos: []string{"h2"},
-		// The cipher suite defaults are the Go ones, which exclude the
-		// legacy set; no InsecureSkipVerify option exists by construction.
-	}, nil
+		MinVersion:       tlsMinVersion,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	}
+}
+
+// validateTLSCertificates applies the advisory's interim authentication floor.
+// Go's X.509 stack does not yet expose ML-DSA certificates, so only P-384 and
+// RSA-3072-or-larger chains are accepted; P-256 and Ed25519 are refused.
+func validateTLSCertificates(chain [][]byte) error {
+	if len(chain) == 0 {
+		return errors.New("remote TLS certificate chain is empty")
+	}
+	for _, der := range chain {
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			return fmt.Errorf("parse remote TLS certificate: %w", err)
+		}
+		if err := validateTLSCertificate(cert); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateTLSCertificate(cert *x509.Certificate) error {
+	switch pub := cert.PublicKey.(type) {
+	case *ecdsa.PublicKey:
+		if pub.Curve == elliptic.P384() {
+			return nil
+		}
+	case *rsa.PublicKey:
+		if pub.N != nil && pub.N.BitLen() >= 3072 {
+			return nil
+		}
+	}
+	return fmt.Errorf("remote TLS certificate %q uses %T; provision a P-384 or RSA-3072-or-larger certificate", cert.Subject.CommonName, cert.PublicKey)
+}
+
+// verifyRemoteConnection runs after ordinary X.509 verification and applies
+// the same algorithm floor to every anchor in each verified chain. Checking
+// only the leaf would leave a vulnerable root able to authenticate the server.
+func verifyRemoteConnection(state tls.ConnectionState) error {
+	if len(state.VerifiedChains) == 0 {
+		return errors.New("remote TLS established no verified certificate chain")
+	}
+	for _, chain := range state.VerifiedChains {
+		for _, cert := range chain {
+			if err := validateTLSCertificate(cert); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // generateTestCertificate writes a self-signed pair for loopback tests into
 // prefix.crt / prefix.key. Production material comes from the operator.
 func generateTestCertificate(t testingTB, prefix, host string) (certPath, keyPath string) {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return generateTestCertificateWithCurve(t, prefix, host, elliptic.P384())
+}
+
+func generateTestCertificateWithCurve(t testingTB, prefix, host string, curve elliptic.Curve) (certPath, keyPath string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(curve, rand.Reader)
 	if err != nil {
 		t.Fatalf("generate test key: %v", err)
 	}

@@ -966,7 +966,10 @@ daemon** — started by its operator with `got daemon start --remote-listen ADDR
 … --remote-tls-key … --remote-basic-file …` (and `--remote-source-roots` bounding where
 repositories may be registered from; `--remote-public` to confirm a bind beyond loopback) — an
 administrator registers over TLS and pushes with `GOT_DAEMON_ENDPOINT` pointing there,
-authenticated with `GOT_REMOTE_CA`, `GOT_REMOTE_USER` and `GOT_DAEMON_PASSWORD` (or an echo-free
+Remote TLS requires TLS 1.3 with X25519MLKEM768 hybrid key exchange; provision a
+P-384 or RSA-3072-or-larger certificate chain, because P-256 and Ed25519 chains
+are refused. The client checks every certificate through the trusted root.
+Authentication uses `GOT_REMOTE_CA`, `GOT_REMOTE_USER` and `GOT_DAEMON_PASSWORD` (or an echo-free
 terminal prompt). `start`/`stop` always administer the local host and refuse a remote endpoint;
 `status`, `statistics`, `repo` and `jobs` follow the endpoint when one is set. A remote clone or
 pull materializes the verified mirror on the daemon host — the checkout on your machine is still

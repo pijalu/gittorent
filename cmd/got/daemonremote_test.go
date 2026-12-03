@@ -27,7 +27,7 @@ func mustTestCertificate(t *testing.T) (certPath, keyPath string) {
 	dir := t.TempDir()
 	// generateTestCertificate lives in the daemon package; build an
 	// equivalent self-signed pair here to keep the cmd tests self-contained.
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), crand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), crand.Reader)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
