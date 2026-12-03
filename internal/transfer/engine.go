@@ -59,9 +59,11 @@ type Config struct {
 	// Limits bounds what the engine's peer may consume.
 	Limits torrentx.Limits
 	// Trackers are announce URL tiers (BEP 12) merged into every torrent the
-	// engine mounts; they are the daemon's `--tracker` configuration. Empty
-	// keeps the engine trackerless.
+	// engine mounts; they are the daemon's `--tracker` configuration.
 	Trackers [][]string
+	// NoTrackers is the daemon's --no-tracker switch, including suppression of
+	// announce URLs already present in old metainfo.
+	NoTrackers bool
 	// Announcer hands seed info-hashes to discovery (DHT). A nil announcer
 	// keeps the engine out of the DHT entirely.
 	Announcer swarm.Announcer
@@ -118,6 +120,7 @@ func New(cfg Config) (*Engine, error) {
 		Public:     cfg.Public,
 		Limits:     cfg.Limits,
 		Trackers:   cfg.Trackers,
+		NoTrackers: cfg.NoTrackers,
 		Storage:    routing,
 	})
 	if err != nil {

@@ -293,7 +293,7 @@ be polluted.
 | `got: no dht item found for repository …` | name-only URLs need discovery: set `GOT_DHT_BOOTSTRAP`, or use a pointer/magnet/`gotp1:` link instead of `got1…` |
 | `got: cannot follow got1…: … dht discovery is disabled …; using the publication the origin pins` | a warning: `GOT_DHT=off` (or no reachable DHT) means the pinned publication answered from the cache. Nothing failed |
 | `got: following got1…: … timed out …; using the publication the origin pins (if the publisher is on this network, add --peer ADDR and run again)` | the name resolved to an address this machine cannot dial (typical on the publisher's own LAN). Add `GOT_PEERS=<lan-address:port>` |
-| `invalid magnet link: parameter "ws" is not supported in magnet v1` | got honours `tr=` (trackers, [`seeding.md`](seeding.md#trackers-optional-announce-targets)) but has no webseed or discovery service; remove `ws`/`as`/`xs` rather than expecting them to be ignored |
+| `invalid magnet link: parameter "ws" is not supported in magnet v1` | got honours `tr=` (trackers, [`seeding.md`](seeding.md#trackers)) but has no webseed or discovery service; remove `ws`/`as`/`xs` rather than expecting them to be ignored |
 | clone hangs after `Cloning into …` | no reachable peer holding the bytes. Check a seeder is alive (`got daemon status`, or start one with `got serve`) and that its address is reachable from this machine; `GOT_PEERS` names one directly |
 
 ## Limits worth knowing before you plan around this

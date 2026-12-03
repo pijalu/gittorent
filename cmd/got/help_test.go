@@ -124,6 +124,15 @@ func TestUnknownCommandHintsAtHelp(t *testing.T) {
 	}
 }
 
+func TestHelpIndentsMultilineFlags(t *testing.T) {
+	out := captureRun(t, "help", "publish")
+	for _, option := range []string{"--tracker URL", "--tracker-list FILE_OR_URL", "--no-tracker"} {
+		if !strings.Contains(out, "\n  "+option) {
+			t.Errorf("help publish does not indent %s:\n%s", option, out)
+		}
+	}
+}
+
 // TestNoAnnounceIsARealFlag covers the usage text that promised --no-announce
 // while only --announce=false parsed.
 func TestNoAnnounceIsARealFlag(t *testing.T) {

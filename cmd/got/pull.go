@@ -30,6 +30,7 @@ type pullFlags struct {
 	merge     bool
 	timeout   time.Duration
 	discovery dhtFlags
+	trackers  trackerFlags
 	daemon    daemonFlags
 }
 
@@ -50,6 +51,7 @@ func runPull(args []string) error {
 		"merge the snapshot into a diverged branch instead of refusing it (a merge commit the next publish distributes)")
 	fs.DurationVar(&opts.timeout, "timeout", 0, "bound on discovery and transfer (default 5m)")
 	opts.discovery.register(fs, false)
+	opts.trackers.register(fs)
 	opts.daemon.register(fs)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
 		return err
@@ -63,6 +65,9 @@ func runPull(args []string) error {
 	}
 	if err := applyDiscoveryFlags(&opts.discovery); err != nil {
 		return err
+	}
+	if err := opts.trackers.applyEnv(); err != nil {
+		return fmt.Errorf("apply tracker flags: %w", err)
 	}
 	// The flag wins when given; otherwise GOT_FETCH_TIMEOUT names the bound,
 	// so one variable covers both this command and the remote helper.

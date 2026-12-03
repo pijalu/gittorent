@@ -158,6 +158,7 @@ func TestPeerAnnounceSwitches(t *testing.T) {
 	}{
 		{name: "loopback default", cfg: torrentx.PeerConfig{DataDir: filepath.Join(root, "plain")}},
 		{name: "trackers enable", cfg: torrentx.PeerConfig{DataDir: filepath.Join(root, "t"), Trackers: tracker}, enabled: true},
+		{name: "no-tracker outranks", cfg: torrentx.PeerConfig{DataDir: filepath.Join(root, "nt"), Trackers: tracker, NoTrackers: true}},
 		{name: "no-announce outranks", cfg: torrentx.PeerConfig{DataDir: filepath.Join(root, "na"), Trackers: tracker, NoAnnounce: true}},
 		{name: "no-announce alone", cfg: torrentx.PeerConfig{DataDir: filepath.Join(root, "na2"), NoAnnounce: true}},
 		{name: "public announces carriers", cfg: torrentx.PeerConfig{DataDir: filepath.Join(root, "pub"), Public: true}, enabled: true},
@@ -214,7 +215,7 @@ func TestConfiguredTrackersMergeIntoMountedTorrents(t *testing.T) {
 	// A seeder with a configured tracker: the merge happens at mount time, no
 	// network involved.
 	seeder, err := torrentx.SeedWithLimits(context.Background(), staging.Path(), "127.0.0.1:0",
-		torrentx.Limits{}, [][]string{{tracker}}, false, desc.Metainfo)
+		torrentx.Limits{}, [][]string{{tracker}}, false, false, desc.Metainfo)
 	if err != nil {
 		t.Fatalf("SeedWithLimits: %v", err)
 	}
@@ -382,6 +383,46 @@ func TestFetchThroughTrackerAlone(t *testing.T) {
 	}
 	if got := len(tr.Peers(desc.InfoHash)); got < 2 {
 		t.Fatalf("tracker saw %d peers, want the introduction to have happened", got)
+	}
+}
+
+// TestFetchThroughMetainfoTrackerAlone covers the carrier-only case: no
+// consumer flag or pointer tier exists, so the exact metainfo's own announce
+// list must pass the no-peer gate and introduce the publisher.
+func TestFetchThroughMetainfoTrackerAlone(t *testing.T) {
+	tr, err := testtracker.NewRecorder()
+	if err != nil {
+		t.Fatalf("NewRecorder: %v", err)
+	}
+	defer tr.Close()
+	root := t.TempDir()
+	desc, staging := stageInDir(t, root, artifact.PieceLength+512)
+	desc.Metainfo, err = artifact.ReAnnounce(desc.Metainfo, []string{tr.URL()})
+	if err != nil {
+		t.Fatalf("ReAnnounce: %v", err)
+	}
+	publisher, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: staging.Path(), Trackers: [][]string{{tr.URL()}}})
+	if err != nil {
+		t.Fatalf("OpenPeer publisher: %v", err)
+	}
+	defer publisher.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if _, err := publisher.HoldIn(ctx, staging.Path(), desc.Metainfo); err != nil {
+		t.Fatalf("publisher hold: %v", err)
+	}
+	consumer, err := torrentx.OpenPeer(torrentx.PeerConfig{
+		DataDir: filepath.Join(root, "metainfo-consumer"), ListenAddr: "127.0.0.1:0", Public: true,
+	})
+	if err != nil {
+		t.Fatalf("OpenPeer consumer: %v", err)
+	}
+	defer consumer.Close()
+	if _, err := consumer.Fetch(ctx, torrentx.FetchSpec{Metainfo: desc.Metainfo, WantSHA256: desc.SHA256, Timeout: 60 * time.Second}); err != nil {
+		t.Fatalf("metainfo-only tracker fetch: %v", err)
+	}
+	if got := len(tr.Peers(desc.InfoHash)); got < 2 {
+		t.Fatalf("tracker saw %d peers, want publisher and metainfo-only consumer", got)
 	}
 }
 

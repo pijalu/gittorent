@@ -34,7 +34,9 @@ const (
 	// SnapshotSuffix ends the torrent name of a published snapshot document.
 	SnapshotSuffix = ".snapshot.json"
 	// MaxURIBytes bounds a link read from an untrusted source.
-	MaxURIBytes = 2048
+	// Sixty-four KiB covers 32 maximally encoded 512-byte tracker URLs plus
+	// the snapshot identity and peer hints, while keeping untrusted links bounded.
+	MaxURIBytes = 64 << 10
 	// MaxPeers bounds the peer hint list, matching the pointer limit.
 	MaxPeers = 64
 	// btihHexLen and btihBase32Len are the accepted urn:btih payload lengths.
@@ -57,7 +59,7 @@ const (
 )
 
 // MaxTrackers bounds the tr hint list, matching the pointer limit.
-const MaxTrackers = 16
+const MaxTrackers = 32
 
 var (
 	// ErrBadMagnet reports a link this build refuses to act on.
@@ -363,7 +365,7 @@ func validatePeers(raw []string) ([]string, error) {
 
 // validateTrackers validates the tr hints with the same policy the publisher
 // flag uses: http, https or udp URLs only, bounded in count. An empty list is
-// accepted — trackerless stays the default — and duplicates collapse so the
+// accepted — a link need not carry tr= hints — and duplicates collapse so the
 // same URL announced twice through one tier is one announce.
 func validateTrackers(raw []string) ([]string, error) {
 	hints := make([]string, 0, len(raw))

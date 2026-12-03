@@ -164,36 +164,17 @@ func TestPrepareStateCreatesLayout(t *testing.T) {
 // remote-plane rule does.
 func TestCheckTrackersMatch(t *testing.T) {
 	configured := [][]string{{"http://tracker.example:6969/announce"}, {"udp://backup.example:6969/announce"}}
-	writeState := func(t *testing.T, trackers [][]string) string {
-		t.Helper()
-		root := t.TempDir()
-		cfg := Config{
-			Format:       FormatVersion,
-			Protocol:     ProtocolVersion,
-			Version:      "test",
-			Listen:       "local",
-			StartedAt:    1759000000,
-			PID:          4242,
-			DownloadJobs: 4,
-			SeedLimit:    16,
-			Trackers:     trackers,
-		}
-		if err := SaveConfig(root, &cfg); err != nil {
-			t.Fatalf("SaveConfig: %v", err)
-		}
-		return root
-	}
 
 	// No daemon state on disk: any request matches.
-	if err := CheckTrackersMatch(t.TempDir(), configured); err != nil {
+	if err := CheckTrackersMatch(t.TempDir(), configured, false); err != nil {
 		t.Fatalf("absent state: %v", err)
 	}
 
-	root := writeState(t, configured)
-	if err := CheckTrackersMatch(root, configured); err != nil {
+	root := writeTrackerState(t, configured, false)
+	if err := CheckTrackersMatch(root, configured, false); err != nil {
 		t.Fatalf("matching request: %v", err)
 	}
-	err := CheckTrackersMatch(root, [][]string{{"http://other.example/announce"}})
+	err := CheckTrackersMatch(root, [][]string{{"http://other.example/announce"}}, false)
 	if err == nil {
 		t.Fatal("a different tracker set was accepted")
 	}
@@ -205,14 +186,48 @@ func TestCheckTrackersMatch(t *testing.T) {
 
 	// A bare start against a configured daemon refuses, mirroring the
 	// remote-plane rule: nothing silently keeps announcing.
-	err = CheckTrackersMatch(root, nil)
+	err = CheckTrackersMatch(root, nil, false)
 	if err == nil || !strings.Contains(err.Error(), "no trackers") {
 		t.Fatalf("bare start error = %v, want a refusal naming the configured set", err)
 	}
+}
 
-	// An empty tracker set matches a trackerless daemon.
-	bare := writeState(t, nil)
-	if err := CheckTrackersMatch(bare, nil); err != nil {
+func TestCheckTrackersMatchDisabledState(t *testing.T) {
+	// An empty configured set and an explicit kill-switch are not equivalent:
+	// the latter must also suppress announce URLs in old metainfo.
+	bare := writeTrackerState(t, nil, false)
+	if err := CheckTrackersMatch(bare, nil, false); err != nil {
 		t.Fatalf("trackerless match: %v", err)
 	}
+	if err := CheckTrackersMatch(bare, nil, true); err == nil {
+		t.Fatal("--no-tracker matched a running daemon that still honors metainfo trackers")
+	}
+	disabled := writeTrackerState(t, nil, true)
+	if err := CheckTrackersMatch(disabled, nil, true); err != nil {
+		t.Fatalf("disabled match: %v", err)
+	}
+	if err := CheckTrackersMatch(disabled, nil, false); err == nil {
+		t.Fatal("configured trackerless start matched a running --no-tracker daemon")
+	}
+}
+
+func writeTrackerState(t *testing.T, trackers [][]string, disabled bool) string {
+	t.Helper()
+	root := t.TempDir()
+	cfg := Config{
+		Format:       FormatVersion,
+		Protocol:     ProtocolVersion,
+		Version:      "test",
+		Listen:       "local",
+		StartedAt:    1759000000,
+		PID:          4242,
+		DownloadJobs: 4,
+		SeedLimit:    16,
+		Trackers:     trackers,
+		NoTrackers:   disabled,
+	}
+	if err := SaveConfig(root, &cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	return root
 }

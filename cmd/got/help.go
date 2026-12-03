@@ -32,6 +32,12 @@ var daemonFlagsHelp = strings.Join([]string{
 	`--daemon-state-dir DIR  daemon state root (isolates registry, cache, IPC, logs)`,
 }, "\n")
 
+var trackerFlagsHelp = strings.Join([]string{
+	`--tracker URL        announce tier instead of the default list; repeatable, commas join siblings (default $GOT_TRACKERS)`,
+	`--tracker-list FILE_OR_URL  read announce tiers from a file or HTTP(S) URL (default $GOT_TRACKER_LIST)`,
+	`--no-tracker         disable every tracker announce and carrier URL; DHT behavior is unchanged`,
+}, "\n")
+
 // helpTopics is the single place a command is documented. Every command run
 // dispatches must have an entry: TestEveryCommandHasAHelpTopic fails otherwise,
 // which is what keeps the binary's help from rotting.
@@ -75,6 +81,10 @@ var helpTopics = map[string]helpEntry{
 			"",
 			"It then seeds until interrupted. `got serve` re-seeds every recorded publication",
 			"without publishing a new one.",
+			"",
+			"Trackers are on by default: got refreshes ngosang/trackerslist trackers_best once a day,",
+			"trying GitHub and its mirrors before cached and embedded copies. --tracker or",
+			"--tracker-list replaces that set; --no-tracker strips it from every publication carrier.",
 		},
 		flags: []string{
 			`--repo PATH          path inside the repository to publish (default ".")`,
@@ -84,8 +94,8 @@ var helpTopics = map[string]helpEntry{
 			daemonFlagsHelp,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly (no discovery needed)`,
-			`--tracker URL        announce URL to name in the publication and announce to (repeatable; default $GOT_TRACKERS)`,
-			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
+			trackerFlagsHelp,
+			`--no-announce        seed without DHT or tracker announces; publication carriers stay intact`,
 			`--offline            forbid network discovery; use only hints and the cache`,
 			`--chunk-bytes SIZE   chunk size to aim for, e.g. 256k (default 512k, or GOT_CHUNK_BYTES)`,
 			`--max-upload RATE    cap what this seeder sends, e.g. 500k (default unlimited, or GOT_MAX_UPLOAD)`,
@@ -114,8 +124,8 @@ var helpTopics = map[string]helpEntry{
 			`--torrent PATH       also write the publication as a .torrent file at this path`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
-			`--tracker URL        announce URL to announce to while re-seeding (repeatable; default $GOT_TRACKERS)`,
-			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
+			trackerFlagsHelp,
+			`--no-announce        seed without DHT or tracker announces; publication carriers stay intact`,
 			`--offline            forbid network discovery; use only hints and the cache`,
 			`--max-upload RATE    cap what this seeder sends, e.g. 500k (default unlimited, or GOT_MAX_UPLOAD)`,
 			`--max-download RATE  cap what this node receives (default unlimited, or GOT_MAX_DOWNLOAD)`,
@@ -137,8 +147,8 @@ var helpTopics = map[string]helpEntry{
 			`--listen ADDR        torrent listen address (default ":0", every interface)`,
 			`--bootstrap NODES    comma-separated DHT nodes to start from (default: the public routers)`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
-			`--tracker URL        announce URL for everything the cache holds (repeatable; default $GOT_TRACKERS)`,
-			`--no-announce        seed without announcing to the DHT (same as --announce=false)`,
+			trackerFlagsHelp,
+			`--no-announce        seed without DHT or tracker announces; publication carriers stay intact`,
 			`--offline            forbid network discovery; use only hints and the cache`,
 			`--max-upload RATE    cap what this seeder sends, e.g. 500k (default unlimited, or GOT_MAX_UPLOAD)`,
 			`--max-download RATE  cap what this node receives (default unlimited, or GOT_MAX_DOWNLOAD)`,
@@ -171,6 +181,7 @@ var helpTopics = map[string]helpEntry{
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			trackerFlagsHelp,
 		},
 	},
 	"clone": {
@@ -208,6 +219,7 @@ var helpTopics = map[string]helpEntry{
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			trackerFlagsHelp,
 			daemonFlagsHelp,
 		},
 	},
@@ -268,7 +280,7 @@ var helpTopics = map[string]helpEntry{
 		},
 		flags: []string{
 			`--foreground         run in this terminal instead of detaching (service managers use this)`,
-			`--tracker URL        announce URL the daemon adds to every swarm it mounts (repeatable; default $GOT_TRACKERS)`,
+			trackerFlagsHelp,
 			`--json               machine-readable output (status, statistics, repo list/show, jobs list/show)`,
 			`--remote-listen ADDR  opt-in remote control listener, host:port (requires the other remote flags)`,
 			`--remote-tls-cert FILE  TLS server certificate PEM for the remote listener`,
@@ -318,6 +330,7 @@ var helpTopics = map[string]helpEntry{
 			`--bootstrap NODES    comma-separated DHT nodes to start from`,
 			`--peer ADDRS         comma-separated peer addresses to dial directly`,
 			`--offline            forbid network discovery; use only hints and the cache`,
+			trackerFlagsHelp,
 			daemonFlagsHelp,
 		},
 	},
@@ -626,7 +639,7 @@ func printCommandHelp(w io.Writer, command string) error {
 	if len(entry.flags) > 0 {
 		fmt.Fprint(w, "\nFlags:\n")
 		for _, flag := range entry.flags {
-			fmt.Fprintf(w, "  %s\n", flag)
+			fmt.Fprintf(w, "  %s\n", strings.ReplaceAll(flag, "\n", "\n  "))
 		}
 	}
 	return nil

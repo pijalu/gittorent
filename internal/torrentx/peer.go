@@ -63,6 +63,10 @@ type PeerConfig struct {
 	// carry. They are availability hints only: announce failures are logged,
 	// never returned. Empty keeps the peer trackerless, which is the default.
 	Trackers [][]string
+	// NoTrackers disables tracker announcing without disabling DHT announces.
+	// It is --no-tracker: configured, locator, and metainfo carriers are all
+	// suppressed, while the rest of discovery keeps its normal behavior.
+	NoTrackers bool
 	// NoAnnounce forces tracker announcing off for this peer, even when a
 	// mounted metainfo names trackers. It is the --no-announce switch: seed
 	// silently overrides every announce carrier.
@@ -111,6 +115,10 @@ func OpenPeer(cfg PeerConfig) (*Peer, error) {
 		// A configured tracker turns announcing on even for a loopback peer,
 		// where a test pins a tracker on 127.0.0.1.
 		clientCfg.DisableTrackers = false
+	}
+	if cfg.NoTrackers {
+		clientCfg.DisableTrackers = true
+		cfg.Trackers = nil
 	}
 	if cfg.NoAnnounce {
 		// The --no-announce switch outranks every carrier: seed silently means
@@ -581,7 +589,19 @@ func (p *Peer) validatePeers(spec FetchSpec) ([]torrent.PeerInfo, error) {
 // trackers: announcing on, and announce URLs on this torrent after the merge
 // of the peer's configured tiers and the spec's own (the magnet tr= case).
 func (p *Peer) trackerDiscovery(spec FetchSpec) bool {
-	return p.TrackersEnabled() && len(p.trackerTiers(spec.Trackers)) > 0
+	if !p.TrackersEnabled() {
+		return false
+	}
+	if len(p.trackerTiers(spec.Trackers)) > 0 {
+		return true
+	}
+	if len(spec.Metainfo) == 0 {
+		return false
+	}
+	// Exact metainfo is itself a tracker carrier. Looking only at configured
+	// and locator tiers made a tracker-only .torrent fetch fail before mount.
+	mi, err := metainfo.Load(bytes.NewReader(spec.Metainfo))
+	return err == nil && len(mi.UpvertedAnnounceList()) > 0
 }
 
 // dropSelf removes candidates that name this node. A peer hint, a DHT answer or a PEX

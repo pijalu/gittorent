@@ -6,8 +6,8 @@
 #   1. LICENSE is the verbatim GNU GPL v3 text distributed by gnu.org.
 #   2. Every tracked, non-research Go file carries the SPDX header.
 #
-# Dependency licenses are audited by hand in docs/licensing.md; this script is
-# offline and cannot verify them.
+# Go dependency licenses are audited by hand in docs/licensing.md. The pinned
+# embedded tracker-list license is verified here, offline, by digest.
 
 set -eu
 
@@ -18,6 +18,8 @@ GPL_LINES=674
 GPL_SHA256='3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986'
 GPL_FIRST='                    GNU GENERAL PUBLIC LICENSE'
 GPL_LAST='<https://www.gnu.org/licenses/why-not-lgpl.html>.'
+TRACKER_LICENSE='third_party/ngosang-trackerslist/LICENSE'
+TRACKER_LICENSE_SHA256='db296f2f7f35bca3a174efb0eb392b3b17bd94b341851429a3dff411b1c2fc73'
 
 status=0
 
@@ -64,6 +66,16 @@ check_license_text() {
 	fi
 }
 
+check_tracker_license() {
+	if digest=$(sha256_file "$TRACKER_LICENSE"); then
+		if [ "$digest" != "$TRACKER_LICENSE_SHA256" ]; then
+			fail "$TRACKER_LICENSE sha256 is $digest, want $TRACKER_LICENSE_SHA256"
+		fi
+	else
+		fail "cannot verify $TRACKER_LICENSE"
+	fi
+}
+
 check_spdx_headers() {
 	checked=0
 	for file in $(git ls-files '*.go' | grep -v '^research/'); do
@@ -79,6 +91,7 @@ check_spdx_headers() {
 }
 
 check_license_text
+check_tracker_license
 check_spdx_headers
 
 exit "$status"

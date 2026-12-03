@@ -112,7 +112,7 @@ func TestE2ETrackerDiscovery(t *testing.T) {
 
 	cloneDir := filepath.Join(h.root, "tracker-only-clone")
 	cache := filepath.Join(h.root, "tracker-only-cache")
-	env := envWith(h.gitEnv(), "GOT_CACHE="+cache, "GOT_FETCH_TIMEOUT=60s")
+	env := envWith(h.gitEnv(), "GOT_CACHE="+cache, "GOT_FETCH_TIMEOUT=60s", "GOT_NO_TRACKER=0")
 	clone := startProcess(t, env, filepath.Join(binaries, "got"),
 		"clone", "--pointer", trackerOnly, "--offline", cloneDir)
 	if err := clone.wait(); err != nil {
@@ -169,7 +169,7 @@ func TestE2ETrackerMagnet(t *testing.T) {
 	// announces to once the torrent mounts (the tracker sees both peers).
 	cloneDir := filepath.Join(h.root, "magnet-tracker-clone")
 	cache := filepath.Join(h.root, "magnet-tracker-cache")
-	env := envWith(gotOnlyEnv(cache), "GOT_FETCH_TIMEOUT=60s")
+	env := envWith(gotOnlyEnv(cache), "GOT_FETCH_TIMEOUT=60s", "GOT_NO_TRACKER=0")
 	clone := startProcess(t, env, filepath.Join(binaries, "got"), "clone", "--magnet", result.Magnet, cloneDir)
 	if err := clone.wait(); err != nil {
 		t.Fatalf("magnet clone through tr=: %v\n%s", err, clone.output())

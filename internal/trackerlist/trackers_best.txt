@@ -1,0 +1,45 @@
+# ngosang/trackerslist trackers_best.txt
+# Upstream commit: 71e1b74deb6fbf3ed20cf8e37c39c3d90e2da24e (2026-12-03)
+# Source: https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt
+# Upstream license: GPL-2.0-only; see third_party/ngosang-trackerslist/LICENSE.
+# Comment lines are local provenance, not part of the upstream list.
+
+udp://tracker.opentrackr.org:1337/announce
+
+udp://open.stealth.si:80/announce
+
+udp://tracker.torrent.eu.org:451/announce
+
+udp://open.demonii.com:1337/announce
+
+udp://open.tracker.cl:1337/announce
+
+udp://tracker.qu.ax:6969/announce
+
+udp://tracker-udp.gbitt.info:80/announce
+
+udp://tracker.bittor.pw:1337/announce
+
+udp://tracker.corpscorp.online:80/announce
+
+udp://tracker.theoks.net:6969/announce
+
+http://tracker2.dler.org:80/announce
+
+http://tracker.dler.com:6969/announce
+
+udp://tracker.dler.org:6969/announce
+
+udp://tracker.tryhackx.org:6969/announce
+
+udp://tracker.ducks.party:1984/announce
+
+udp://retracker01-msk-virt.corbina.net:80/announce
+
+udp://explodie.org:6969/announce
+
+udp://tracker.nyaa.vc:6969/announce
+
+http://tracker.renfei.net:8080/announce
+
+udp://tracker.gmi.gd:6969/announce

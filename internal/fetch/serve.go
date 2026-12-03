@@ -14,6 +14,7 @@ import (
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/swarm"
 	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/gittorent/internal/trackerlist"
 )
 
 // Serving is the hybrid half of a fetch: one torrent peer that downloads the
@@ -38,21 +39,28 @@ type Serving struct {
 // announce URLs: the locator's trackers (pointer array, magnet tr=) merged
 // with the process-wide GOT_TRACKERS, and --no-announce silences every
 // carrier (plan/tracker.md §3).
-func openServing(opts Options) (*Serving, error) {
+func openServing(ctx context.Context, opts Options) (*Serving, error) {
 	dir := ChunkDir(opts.CacheDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create chunk cache directory: %w", err)
 	}
-	tiers := opts.Trackers
+	var selection trackerlist.Selection
 	if !opts.NoAnnounce {
-		envTiers, err := torrentx.TrackerTiersFromEnv()
+		var err error
+		selection, err = trackerlist.Resolve(ctx, opts.CacheDir)
 		if err != nil {
 			return nil, err
 		}
-		tiers = append(append([][]string(nil), tiers...), envTiers...)
+		if selection.Warning != nil {
+			warnf(opts.Warn, "%v; using %s", selection.Warning, selection.Source)
+		}
+	}
+	tiers := append(append([][]string(nil), selection.Tiers...), opts.Trackers...)
+	if selection.Disabled {
+		tiers = nil
 	}
 	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: dir, Public: true,
-		Trackers: tiers, NoAnnounce: opts.NoAnnounce})
+		Trackers: tiers, NoTrackers: selection.Disabled, NoAnnounce: opts.NoAnnounce})
 	if err != nil {
 		return nil, err
 	}

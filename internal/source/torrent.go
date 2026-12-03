@@ -14,6 +14,7 @@ import (
 	"github.com/pijalu/gittorent/internal/packed"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/torrentfile"
+	"github.com/pijalu/gittorent/internal/trackerlist"
 )
 
 // This file is the one place that knows how a magnet-path locator becomes a
@@ -35,6 +36,7 @@ func MagnetFor(uri, cacheRoot string, timeout time.Duration, warn func(string)) 
 	if err != nil {
 		return nil, err
 	}
+	inner.Warn = warn
 	return withSwarm(inner, inner, inner.Link.Peers, warn)
 }
 
@@ -45,6 +47,7 @@ func PackedFor(uri, cacheRoot string, timeout time.Duration, warn func(string)) 
 	if err != nil {
 		return nil, err
 	}
+	inner.Source.Warn = warn
 	return withSwarm(inner, inner.Source, inner.Source.Link.Peers, warn)
 }
 
@@ -56,6 +59,7 @@ func TorrentFileFor(path, cacheRoot string, timeout time.Duration, warn func(str
 	if err != nil {
 		return nil, err
 	}
+	inner.Source.Warn = warn
 	return withSwarm(inner, inner.Source, inner.Source.Link.Peers, warn)
 }
 
@@ -73,8 +77,17 @@ func withSwarm(outer fetch.Source, inner *magnet.Source, hints []string, warn fu
 		return outer, nil
 	}
 	if dhtx.Off() {
-		return nil, fmt.Errorf("%w: the locator names no peers and discovery is off: "+
-			"set GOT_DHT=on (and GOT_DHT_BOOTSTRAP for a private swarm), pass --peer, "+
+		disabled, err := trackerlist.Disabled()
+		if err != nil {
+			return nil, err
+		}
+		if !disabled {
+			// A tr-only link, or the default list for a trackerless link, is a
+			// complete discovery source. Resolve validates and mounts it.
+			return outer, nil
+		}
+		return nil, fmt.Errorf("%w: the locator names no peers and discovery is off, with trackers disabled too: "+
+			"set GOT_DHT=on, unset GOT_NO_TRACKER, pass --peer, "+
 			"or ask the publisher for the link `got serve` prints, which carries its address",
 			dhtx.ErrDiscoveryOff)
 	}

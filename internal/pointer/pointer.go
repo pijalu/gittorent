@@ -31,7 +31,7 @@ const MaxPointerBytes = 1 << 20
 // consumer allocate unboundedly; it matches the snapshot's own artifact ceiling.
 const (
 	MaxPeers     = 64
-	MaxTrackers  = 16
+	MaxTrackers  = 32
 	MaxArtifacts = 4096
 )
 

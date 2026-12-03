@@ -142,7 +142,7 @@ and every parameter nothing here can honour — the webseed and discovery hints 
 and anything else unknown — is **rejected with a reason** instead of being ignored, because a
 silently dropped parameter would promise reachability the client cannot deliver. `tr` is the one
 exception since trackers shipped: it names announce targets the swarm honours (see
-[`seeding.md`](seeding.md#trackers-optional-announce-targets) and
+[`seeding.md`](seeding.md#trackers) and
 [`plan/tracker.md`](plan/tracker.md)):
 
 ```console

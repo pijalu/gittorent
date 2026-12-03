@@ -310,6 +310,33 @@ func TestIngestWithTrackersNamesAnnounce(t *testing.T) {
 	}
 }
 
+// TestIngestWithTrackerTiersPreservesBEP12 pins the publisher's tier grammar:
+// repeated flags remain separate tiers instead of collapsing into one.
+func TestIngestWithTrackerTiersPreservesBEP12(t *testing.T) {
+	dir, src := stageFixture(t, 8192)
+	tiers := [][]string{{"http://a.example/announce", "udp://b.example:6969/announce"}, {"https://c.example/announce"}}
+	desc, err := dir.IngestWithTrackerTiers(src, "got-1.bundle", tiers)
+	if err != nil {
+		t.Fatalf("IngestWithTrackerTiers: %v", err)
+	}
+	announce, list := announceOf(t, desc.Metainfo)
+	if announce != tiers[0][0] || len(list) != 2 || len(list[0]) != 2 || list[0][1] != tiers[0][1] || list[1][0] != tiers[1][0] {
+		t.Fatalf("announce carriers = %q / %v, want %v", announce, list, tiers)
+	}
+	stripped, err := artifact.ReAnnounceTiers(desc.Metainfo, nil)
+	if err != nil {
+		t.Fatalf("ReAnnounceTiers strip: %v", err)
+	}
+	announce, list = announceOf(t, stripped)
+	if announce != "" || len(list) != 0 {
+		t.Fatalf("--no-tracker left carriers %q / %v", announce, list)
+	}
+	info, err := artifact.Parse(stripped)
+	if err != nil || info.InfoHash != desc.InfoHash {
+		t.Fatalf("stripped info = %+v, %v; want hash %s", info, err, desc.InfoHash)
+	}
+}
+
 // TestReAnnounceKeepsTheTorrent is gate 1 for the rewrite path: upgrading an
 // already staged metainfo with trackers preserves the info bytes exactly, and
 // a rewrite with the same trackers is stable.

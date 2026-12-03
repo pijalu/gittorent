@@ -94,9 +94,9 @@ func LoopbackConfig(dataDir, listenAddr string) *torrent.ClientConfig {
 // PublicConfig returns the configuration a real swarm runs on: the socket listens
 // on every interface so other machines can dial in, and peer discovery is enabled
 // (DHT, PEX, uTP, IPv6) because that is the only way to find peers without being
-// handed their addresses. Tracker announcing is enabled: a torrent whose
-// metainfo names no tracker announces to nothing, so trackerless stays the
-// observable default; one that names trackers (BEP 12) announces to them, which
+// handed their addresses. Tracker announcing is enabled at this low-level API:
+// a torrent with no configured or metainfo trackers announces to nothing; one
+// that names trackers (BEP 12) announces to them, which
 // is the ordinary BitTorrent contract. Explicit --no-announce sets
 // PeerConfig.NoAnnounce and turns even that off.
 //
@@ -172,7 +172,7 @@ func listenHostOf(listenAddr string) string {
 // at dataDir/<torrent name>. Every metainfo is validated and its data verified
 // before it is served, so a caller cannot seed an unsafe or corrupt descriptor.
 func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) (*Seeder, error) {
-	return SeedWithLimits(ctx, dataDir, listenAddr, Limits{}, nil, false, metainfos...)
+	return SeedWithLimits(ctx, dataDir, listenAddr, Limits{}, nil, false, false, metainfos...)
 }
 
 // SeedWithLimits is Seed under explicit resource bounds. A seeder someone leaves running
@@ -182,12 +182,12 @@ func Seed(ctx context.Context, dataDir, listenAddr string, metainfos ...[]byte) 
 // --no-announce switch: it silences tracker announcing even when the mounted
 // metainfos name trackers (plan/tracker.md §3).
 func SeedWithLimits(ctx context.Context, dataDir, listenAddr string, limits Limits,
-	trackers [][]string, noAnnounce bool, metainfos ...[]byte) (*Seeder, error) {
+	trackers [][]string, noTrackers, noAnnounce bool, metainfos ...[]byte) (*Seeder, error) {
 	if len(metainfos) == 0 {
 		return nil, errors.New("seed: no metainfo supplied")
 	}
 	peer, err := OpenPeer(PeerConfig{DataDir: dataDir, ListenAddr: listenAddr, Public: true, Limits: limits,
-		Trackers: trackers, NoAnnounce: noAnnounce})
+		Trackers: trackers, NoTrackers: noTrackers, NoAnnounce: noAnnounce})
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +276,8 @@ type DownloadSpec struct {
 	// Trackers are announce tiers the locator carried (magnet tr=), merged
 	// into the transfer torrent as availability hints.
 	Trackers [][]string
+	// NoTrackers suppresses configured, locator, and metainfo announce URLs.
+	NoTrackers bool
 	// WantSHA256 is the digest the downloaded file must match.
 	WantSHA256 string
 	// Timeout bounds the transfer when ctx has no deadline.
@@ -286,7 +288,7 @@ type DownloadSpec struct {
 // before returning the local path. It is the one-shot form; a client that should
 // keep serving what it fetched uses Peer directly.
 func Download(ctx context.Context, spec DownloadSpec) (string, error) {
-	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers})
+	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers, NoTrackers: spec.NoTrackers})
 	if err != nil {
 		return "", err
 	}

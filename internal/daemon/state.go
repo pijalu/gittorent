@@ -94,7 +94,8 @@ type Config struct {
 	// Trackers are the announce URL tiers (BEP 12) the operator set at start
 	// (--tracker); they apply to every torrent the daemon mounts. Plain JSON
 	// like the rest of this file, so an operator can read what is in force.
-	Trackers [][]string `json:"trackers,omitempty"`
+	Trackers   [][]string `json:"trackers,omitempty"`
+	NoTrackers bool       `json:"noTrackers,omitempty"`
 }
 
 // PrepareState creates the state layout with user-only permissions. On unix
@@ -230,7 +231,7 @@ func CheckRemoteConfigMatches(root string, wantsRemote bool) error {
 // the operator announcing to a set they did not request — the same
 // never-silently-accept rule CheckRemoteConfigMatches applies to the remote
 // plane. An absent daemon state matches any request.
-func CheckTrackersMatch(root string, tiers [][]string) error {
+func CheckTrackersMatch(root string, tiers [][]string, disabled bool) error {
 	cfg, err := LoadConfig(root)
 	if errors.Is(err, ErrNoState) {
 		return nil
@@ -239,12 +240,12 @@ func CheckTrackersMatch(root string, tiers [][]string) error {
 		return fmt.Errorf("read running daemon configuration: %w", err)
 	}
 	want := pointer.TrackerTiers(tiers)
-	if trackerTiersEqual(want, cfg.Trackers) {
+	if cfg.NoTrackers == disabled && trackerTiersEqual(want, cfg.Trackers) {
 		return nil
 	}
 	return fmt.Errorf(
-		"running daemon announces to %s but this start requests %s; stop it with 'got daemon stop' and start it again",
-		describeTrackerTiers(cfg.Trackers), describeTrackerTiers(want))
+		"running daemon uses %s but this start requests %s; stop it with 'got daemon stop' and start it again",
+		describeTrackerConfig(cfg.Trackers, cfg.NoTrackers), describeTrackerConfig(want, disabled))
 }
 
 // trackerTiersEqual compares two tier sets element-wise (order matters: the
@@ -264,6 +265,13 @@ func trackerTiersEqual(a, b [][]string) bool {
 		}
 	}
 	return true
+}
+
+func describeTrackerConfig(tiers [][]string, disabled bool) string {
+	if disabled {
+		return "trackers disabled"
+	}
+	return describeTrackerTiers(tiers)
 }
 
 // describeTrackerTiers renders a tier set for a refusal message: "no

@@ -97,7 +97,7 @@ func (d *Dir) Path() string { return d.path }
 // FIFOs), and guarantees the hashed bytes and the seeded bytes are the same
 // file the torrent describes.
 func (d *Dir) Ingest(bundlePath, name string) (Descriptor, error) {
-	return d.IngestWithTrackers(bundlePath, name, nil)
+	return d.IngestWithTrackerTiers(bundlePath, name, nil)
 }
 
 // IngestWithTrackers is Ingest with an announce tier (BEP 12) embedded in the
@@ -105,6 +105,17 @@ func (d *Dir) Ingest(bundlePath, name string) (Descriptor, error) {
 // it every info-hash, chunk name and signed digest — is byte-identical to a
 // trackerless ingest of the same bytes.
 func (d *Dir) IngestWithTrackers(bundlePath, name string, trackers []string) (Descriptor, error) {
+	var tiers [][]string
+	if len(trackers) > 0 {
+		tiers = [][]string{trackers}
+	}
+	return d.IngestWithTrackerTiers(bundlePath, name, tiers)
+}
+
+// IngestWithTrackerTiers is Ingest with BEP-12 announce tiers embedded in the
+// metainfo. Tier boundaries and URL order are preserved; only the info dict is
+// hashed, so announce changes never change the swarm's info-hash.
+func (d *Dir) IngestWithTrackerTiers(bundlePath, name string, trackers [][]string) (Descriptor, error) {
 	if err := ValidateName(name); err != nil {
 		return Descriptor{}, err
 	}
@@ -157,9 +168,9 @@ func requireRegularFile(path string) error {
 
 // buildMetainfo describes one regular file as a single-file v1 torrent. The
 // trackers, when given, become the metainfo's announce (first URL) and
-// announce-list (one tier); they are availability hints outside the info dict,
+// announce-list (BEP-12 tiers); they are availability hints outside the info dict,
 // so they never change what the torrent describes.
-func buildMetainfo(path string, trackers []string) ([]byte, string, error) {
+func buildMetainfo(path string, trackers [][]string) ([]byte, string, error) {
 	info := metainfo.Info{PieceLength: PieceLength}
 	if err := info.BuildFromFilePath(path); err != nil {
 		return nil, "", fmt.Errorf("build torrent info for %s: %w", path, err)
@@ -169,9 +180,9 @@ func buildMetainfo(path string, trackers []string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("encode torrent info: %w", err)
 	}
 	mi := metainfo.MetaInfo{InfoBytes: infoBytes}
-	if len(trackers) > 0 {
-		mi.Announce = trackers[0]
-		mi.AnnounceList = [][]string{trackers}
+	if len(trackers) > 0 && len(trackers[0]) > 0 {
+		mi.Announce = trackers[0][0]
+		mi.AnnounceList = trackers
 	}
 	var buf bytes.Buffer
 	if err := mi.Write(&buf); err != nil {
@@ -192,12 +203,23 @@ func ReAnnounce(miBytes []byte, trackers []string) ([]byte, error) {
 	if len(trackers) == 0 {
 		return miBytes, nil
 	}
+	return ReAnnounceTiers(miBytes, [][]string{trackers})
+}
+
+// ReAnnounceTiers rewrites announce and announce-list without touching the
+// info bytes. Unlike the compatibility wrapper above, an empty tier set strips
+// old carriers: that is how --no-tracker upgrades already staged metainfo.
+func ReAnnounceTiers(miBytes []byte, trackers [][]string) ([]byte, error) {
 	var mi metainfo.MetaInfo
 	if err := bencode.Unmarshal(miBytes, &mi); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnsafeMetainfo, err)
 	}
-	mi.Announce = trackers[0]
-	mi.AnnounceList = [][]string{trackers}
+	mi.Announce = ""
+	mi.AnnounceList = nil
+	if len(trackers) > 0 && len(trackers[0]) > 0 {
+		mi.Announce = trackers[0][0]
+		mi.AnnounceList = trackers
+	}
 	var buf bytes.Buffer
 	if err := mi.Write(&buf); err != nil {
 		return nil, fmt.Errorf("re-encode metainfo: %w", err)

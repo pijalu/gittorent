@@ -22,9 +22,8 @@ import (
 const MaxTrackerURLBytes = 512
 
 // EnvTrackers names the environment variable that carries tracker URLs for
-// every got process, the same surface GOT_PEERS uses for peer hints. The value
-// is comma-separated; commas inside one value form a single announce tier,
-// exactly like a repeated --tracker flag's first value.
+// every got process, the same surface GOT_PEERS uses for peer hints. Commas
+// inside one line form a single announce tier; newlines separate tiers.
 const EnvTrackers = "GOT_TRACKERS"
 
 // ParseTrackerFlags parses repeated --tracker values. Each value is one tier
@@ -56,13 +55,14 @@ func ParseTrackerFlags(values []string) ([][]string, error) {
 
 // TrackerTiersFromEnv reads EnvTrackers. An unset variable yields nil tiers and
 // no error; a set but invalid value is a configuration error the caller
-// surfaces like any other bad setting.
+// surfaces like any other bad setting. Newlines separate tiers so repeated
+// --tracker flags survive a transition through a child process environment.
 func TrackerTiersFromEnv() ([][]string, error) {
 	raw := os.Getenv(EnvTrackers)
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
 	}
-	return ParseTrackerFlags([]string{raw})
+	return ParseTrackerFlags(strings.Split(raw, "\n"))
 }
 
 // ValidateTrackerURL accepts an announce URL got will merge into torrents and

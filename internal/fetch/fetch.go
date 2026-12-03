@@ -199,7 +199,7 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 	defer unlock()
-	serving, err := openServing(opts)
+	serving, err := openServing(ctx, opts)
 	if err != nil {
 		return nil, err
 	}

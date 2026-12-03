@@ -73,7 +73,7 @@ func runSeedCache(args []string) error {
 	if node != nil {
 		defer func() { _ = node.Close() }()
 	}
-	trackerTiers, err := trackers.announceTiers(flags.announcing())
+	trackerTiers, noTrackers, err := trackers.announceTiers(ctx, cacheRoot, flags.announcing())
 	if err != nil {
 		return err
 	}
@@ -82,6 +82,7 @@ func runSeedCache(args []string) error {
 		ListenAddr: *listen,
 		Announce:   announceTarget(node, flags.announcing()),
 		Trackers:   trackerTiers,
+		NoTrackers: noTrackers,
 		NoAnnounce: !flags.announcing(),
 		Limits:     caps,
 		Warn:       warn,

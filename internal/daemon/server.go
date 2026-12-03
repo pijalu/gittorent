@@ -266,7 +266,8 @@ type server struct {
 	// trackers are the operator-configured announce tiers (daemon start
 	// --tracker): merged into every torrent the engine mounts and recorded in
 	// daemon.json so status can show what is in force.
-	trackers [][]string
+	trackers   [][]string
+	noTrackers bool
 	// countersPath and the counters base are the restart-persistent byte
 	// counters (counters.json); live deltas come from the engine. The base
 	// is loaded once at startup and guarded by mu afterwards.
@@ -290,12 +291,13 @@ type server struct {
 
 // serveOpts is the resolved Serve configuration; tests override pieces of it.
 type serveOpts struct {
-	cacheRoot string
-	listen    string
-	public    bool
-	remote    *RemoteAccess
-	push      *pushPolicy
-	trackers  [][]string
+	cacheRoot  string
+	listen     string
+	public     bool
+	remote     *RemoteAccess
+	push       *pushPolicy
+	trackers   [][]string
+	noTrackers bool
 }
 
 // ServeOption adjusts one daemon startup.
@@ -328,6 +330,11 @@ func WithTrackers(trackers [][]string) ServeOption {
 	return func(o *serveOpts) { o.trackers = trackers }
 }
 
+// WithNoTrackers disables every tracker carrier without disabling DHT.
+func WithNoTrackers() ServeOption {
+	return func(o *serveOpts) { o.noTrackers = true }
+}
+
 // newServer builds the server with its transfer engine. The engine's socket
 // is open before recoverState runs, so recovery can seed immediately.
 func newServer(root string, opts ...ServeOption) (*server, error) {
@@ -348,6 +355,7 @@ func newServer(root string, opts ...ServeOption) (*server, error) {
 		ListenAddr: o.listen,
 		Public:     o.public,
 		Trackers:   o.trackers,
+		NoTrackers: o.noTrackers,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start transfer engine: %w", err)
@@ -362,6 +370,7 @@ func newServer(root string, opts ...ServeOption) (*server, error) {
 		seeds:        make(map[string][][]byte),
 		cacheRoot:    cacheRoot,
 		trackers:     o.trackers,
+		noTrackers:   o.noTrackers,
 		countersPath: countersPath,
 		countersUp:   baseUp,
 		countersDown: baseDown,
@@ -519,6 +528,7 @@ func (s *server) persist() error {
 		SeedLimit:    16,
 		RemoteOn:     s.remoteListen != "",
 		Trackers:     pointer.TrackerTiers(s.trackers),
+		NoTrackers:   s.noTrackers,
 	}
 	if err := SaveConfig(s.root, &cfg); err != nil {
 		return fmt.Errorf("write daemon.json: %w", err)

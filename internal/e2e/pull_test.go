@@ -77,6 +77,7 @@ func gotOnlyEnv(cache string) []string {
 		// falls back to a relative path in this process's working directory.
 		"GOT_NO_DAEMON=1",
 		"GOT_DHT=off",
+		"GOT_NO_TRACKER=1",
 		"LC_ALL=C",
 	}
 }

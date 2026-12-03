@@ -71,6 +71,9 @@ type Options struct {
 	// written into the pointer. Empty or nil means the publication names no
 	// tracker and discovery stays DHT/PEX-only. Each inner slice is one tier.
 	Trackers [][]string
+	// NoTrackers is --no-tracker: no announce URLs are written or honored,
+	// including carriers left in previously staged metainfo.
+	NoTrackers bool
 	// NoAnnounce is the --no-announce switch: the publication still names its
 	// trackers (in metainfo, pointer and magnet), but this process announces
 	// to nothing — no DHT item announces, no tracker announces.
@@ -142,7 +145,7 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, opts.Trackers, opts.NoAnnounce,
+	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, opts.Trackers, opts.NoTrackers, opts.NoAnnounce,
 		seedMetainfos(archived, previous)...)
 	if err != nil {
 		return nil, err
@@ -387,7 +390,7 @@ func publishSnapshot(ctx context.Context, opts Options, key *identity.Key, refSe
 	if err != nil {
 		return nil, err
 	}
-	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, opts.Trackers, opts.NoAnnounce,
+	seeder, err := torrentx.SeedWithLimits(ctx, DataDir(stateDir), opts.ListenAddr, opts.Limits, opts.Trackers, opts.NoTrackers, opts.NoAnnounce,
 		chunkMetainfos(staged.Chunks, snapDesc)...)
 	if err != nil {
 		return nil, err

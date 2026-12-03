@@ -13,6 +13,7 @@ import (
 	"github.com/pijalu/gittorent/internal/fetch"
 	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/source"
+	"github.com/pijalu/gittorent/internal/trackerlist"
 )
 
 // The job RPCs (plan/daemon.md §9): Pull and Publish are scheduled daemon
@@ -70,6 +71,9 @@ func (s *server) Pull(ctx context.Context, req *gotdv1.PullRequest) (*gotdv1.Job
 func (s *server) pullBody(locator string) jobBody {
 	timeout := fetch.TimeoutFromEnv(0)
 	return func(ctx context.Context, emit jobEmit) error {
+		// A daemon job uses the daemon's actual startup set, not a second
+		// environment-derived default; an explicit nil also preserves --no-tracker.
+		ctx = trackerlist.WithTiers(ctx, s.trackers)
 		emit(JobUpdate{State: gotdv1.JobState_JOB_STATE_RESOLVING, Phase: "resolving locator"})
 		src, err := source.For(locator, s.cacheRoot, timeout, nil)
 		if err != nil {

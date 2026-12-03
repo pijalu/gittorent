@@ -38,7 +38,8 @@ type MetadataSpec struct {
 	Discover func(ctx context.Context) ([]string, error)
 	// Trackers are announce tiers the locator carried (magnet tr=); they are
 	// merged into the exchange torrent so peers can come from the tracker too.
-	Trackers [][]string
+	Trackers   [][]string
+	NoTrackers bool
 	// Timeout bounds the exchange when ctx has no deadline.
 	Timeout time.Duration
 }
@@ -46,7 +47,7 @@ type MetadataSpec struct {
 // Metadata performs a BEP-9 metadata exchange with explicit peers and returns
 // the validated view and the exact metainfo bytes.
 func Metadata(ctx context.Context, spec MetadataSpec) (artifact.Info, []byte, error) {
-	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers})
+	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers, NoTrackers: spec.NoTrackers})
 	if err != nil {
 		return artifact.Info{}, nil, err
 	}
@@ -74,7 +75,8 @@ type ByInfoHashSpec struct {
 	Discover func(ctx context.Context) ([]string, error)
 	// Trackers are announce tiers the locator carried (magnet tr=); they are
 	// merged into the transfer torrent so peers can come from the tracker too.
-	Trackers [][]string
+	Trackers   [][]string
+	NoTrackers bool
 	// Timeout bounds the whole transfer when ctx has no deadline.
 	Timeout time.Duration
 }
@@ -85,7 +87,7 @@ type ByInfoHashSpec struct {
 // torrent's own piece hashes, and the caller still verifies whatever digest it
 // holds.
 func DownloadByInfoHash(ctx context.Context, spec ByInfoHashSpec) (artifact.Info, []byte, string, error) {
-	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers})
+	peer, err := OpenPeer(PeerConfig{DataDir: spec.DataDir, NoSeed: true, Trackers: spec.Trackers, NoTrackers: spec.NoTrackers})
 	if err != nil {
 		return artifact.Info{}, nil, "", err
 	}

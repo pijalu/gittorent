@@ -14,8 +14,9 @@ not — as long as someone, anywhere, still seeds.
   the same torrents, the same signatures, no server, no forge.
 - **Public by design.** Torrents carry no access control and expose peer addresses. Publish
   public repositories only.
-- **No server in the path.** No index, no account, no official seeder, and no tracker is needed —
-  when a publisher does name one, the whole swarm announces to it.
+- **No server in the path.** No index, account, official seeder, or tracker is required. Public
+  trackers are on by default, refreshed daily with cached and embedded fallbacks; use `--tracker`
+  or `--tracker-list` for a specific set, and `--no-tracker` to opt out without disabling DHT.
 
 Project site: <https://pijalu.github.io/gittorent/>
 
@@ -43,12 +44,15 @@ repository got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
 sequence 1
 chunks 1 (new 1, already staged 0)
 infohash b73d4b9215cf138fc16d56bae909f494df863696
-magnet magnet:?xt=urn:btih:b73d4b9215cf138fc16d56bae909f494df863696&dn=got1yyu…kfa.1.snapshot.json&xl=801&x.pe=192.168.0.137:58540
 pointer /tmp/got-share/pointer.json
 seeders [192.168.0.137:58540]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"
 ```
+
+The magnet and per-tracker lines are trimmed from this quick start; [the tracker guide](docs/seeding.md#trackers)
+shows complete current output. The statistics line below was refreshed from an isolated default-tracker run
+with a loopback tracker, so the documentation run did not contact public services.
 
 `got publish` stays in the foreground on purpose: that process **is** the swarm, so keep it
 running while others clone. When you do press ctrl-c, the seed does not die with it: the `got`
@@ -57,7 +61,7 @@ publication and keeps announcing and serving. Ask it, and stop it when you no lo
 
 ```console
 $ got daemon statistics
-verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2, tracker_announcing 0
+verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2, tracker_announcing 2
 $ got daemon stop
 daemon stopped
 ```

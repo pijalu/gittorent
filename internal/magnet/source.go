@@ -15,6 +15,7 @@ import (
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/snapshot"
 	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/gittorent/internal/trackerlist"
 )
 
 // DefaultTimeout bounds one magnet resolution when the caller supplies none.
@@ -37,6 +38,11 @@ type Source struct {
 	CacheRoot string
 	// Timeout bounds each transfer when the caller's context has no deadline.
 	Timeout time.Duration
+	// Warn receives a degraded default-list refresh. Explicit list errors are
+	// returned instead.
+	Warn            func(string)
+	processTrackers [][]string
+	noTrackers      bool
 	// Metainfo, when set, is the exact torrent bytes the caller already holds: the
 	// user was handed a .torrent file instead of a link. Resolve then downloads with
 	// that metainfo and skips the BEP-9 metadata exchange; every check the link path
@@ -96,6 +102,27 @@ func (s *Source) locatorTiers() [][]string {
 	return [][]string{s.Link.Trackers}
 }
 
+// announceTiers combines process configuration with this link's own tr hints.
+func (s *Source) announceTiers() [][]string {
+	if s.noTrackers {
+		return nil
+	}
+	return append(append([][]string(nil), s.processTrackers...), s.locatorTiers()...)
+}
+
+func (s *Source) configureTrackers(ctx context.Context) error {
+	selection, err := trackerlist.Resolve(ctx, s.CacheRoot)
+	if err != nil {
+		return err
+	}
+	s.processTrackers = selection.Tiers
+	s.noTrackers = selection.Disabled
+	if selection.Warning != nil && s.Warn != nil {
+		s.Warn(fmt.Sprintf("%v; using %s", selection.Warning, selection.Source))
+	}
+	return nil
+}
+
 // Resolve returns the snapshot torrent's bytes for this link. The cache is
 // consulted first, which makes re-resolving a pinned link (an origin kept by a
 // clone, a link pasted twice) instant instead of a two-minute wait for peers
@@ -116,6 +143,9 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 	if cached, cachedErr := s.cachedSnapshot(dir); cachedErr == nil {
 		return cached, nil
 	}
+	if err := s.configureTrackers(ctx); err != nil {
+		return pointer.Snapshot{}, err
+	}
 	if len(s.Metainfo) > 0 {
 		return s.resolveExact(ctx, dir)
 	}
@@ -123,11 +153,12 @@ func (s *Source) Resolve(ctx context.Context) (pointer.Snapshot, error) {
 		return s.resolveDiscovered(ctx)
 	}
 	info, miBytes, path, err := torrentx.DownloadByInfoHash(ctx, torrentx.ByInfoHashSpec{
-		DataDir:  dir,
-		InfoHash: s.Link.SnapshotInfoHash,
-		Peers:    s.Link.Peers,
-		Trackers: s.locatorTiers(),
-		Timeout:  s.Timeout,
+		DataDir:    dir,
+		InfoHash:   s.Link.SnapshotInfoHash,
+		Peers:      s.Link.Peers,
+		Trackers:   s.announceTiers(),
+		NoTrackers: s.noTrackers,
+		Timeout:    s.Timeout,
 	})
 	if err != nil {
 		return s.fallback(dir, err)
@@ -164,7 +195,7 @@ func (s *Source) resolveDiscovered(ctx context.Context) (pointer.Snapshot, error
 		InfoHash: s.Link.SnapshotInfoHash,
 		Peers:    s.discoveryPeers(ctx, s.Link.SnapshotInfoHash),
 		Discover: s.discover(s.Link.SnapshotInfoHash),
-		Trackers: s.locatorTiers(),
+		Trackers: s.announceTiers(),
 		Timeout:  s.Timeout,
 	})
 	if err != nil {
@@ -225,11 +256,12 @@ func (s *Source) resolveExact(ctx context.Context, dir string) (pointer.Snapshot
 func (s *Source) downloadExact(ctx context.Context, dir string, info artifact.Info) (string, error) {
 	if !s.discovered() {
 		return torrentx.Download(ctx, torrentx.DownloadSpec{
-			DataDir:  dir,
-			Metainfo: s.Metainfo,
-			Peers:    s.Link.Peers,
-			Trackers: s.locatorTiers(),
-			Timeout:  s.Timeout,
+			DataDir:    dir,
+			Metainfo:   s.Metainfo,
+			Peers:      s.Link.Peers,
+			Trackers:   s.announceTiers(),
+			NoTrackers: s.noTrackers,
+			Timeout:    s.Timeout,
 		})
 	}
 	peer, err := s.transferPeer()
@@ -241,7 +273,7 @@ func (s *Source) downloadExact(ctx context.Context, dir string, info artifact.In
 		Metainfo:   s.Metainfo,
 		Peers:      s.discoveryPeers(ctx, info.InfoHash),
 		Discover:   s.discover(info.InfoHash),
-		Trackers:   s.locatorTiers(),
+		Trackers:   s.announceTiers(),
 		WantSHA256: "",
 		Timeout:    s.Timeout,
 	})
@@ -269,13 +301,17 @@ func (s *Source) fallback(dir string, cause error) (pointer.Snapshot, error) {
 // bytes are an untrusted hint until `fetch` checks them against the signed
 // descriptor.
 func (s *Source) MetainfoFor(ctx context.Context, infoHash string) ([]byte, error) {
+	if err := s.configureTrackers(ctx); err != nil {
+		return nil, err
+	}
 	if !s.discovered() {
 		_, miBytes, err := torrentx.Metadata(ctx, torrentx.MetadataSpec{
-			DataDir:  s.dataDir(),
-			InfoHash: infoHash,
-			Peers:    s.Link.Peers,
-			Trackers: s.locatorTiers(),
-			Timeout:  s.Timeout,
+			DataDir:    s.dataDir(),
+			InfoHash:   infoHash,
+			Peers:      s.Link.Peers,
+			Trackers:   s.announceTiers(),
+			NoTrackers: s.noTrackers,
+			Timeout:    s.Timeout,
 		})
 		return miBytes, err
 	}
@@ -287,7 +323,7 @@ func (s *Source) MetainfoFor(ctx context.Context, infoHash string) ([]byte, erro
 		InfoHash: infoHash,
 		Peers:    s.discoveryPeers(ctx, infoHash),
 		Discover: s.discover(infoHash),
-		Trackers: s.locatorTiers(),
+		Trackers: s.announceTiers(),
 		Timeout:  s.Timeout,
 	})
 	return miBytes, err

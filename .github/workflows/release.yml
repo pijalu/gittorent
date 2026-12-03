@@ -115,6 +115,7 @@ jobs:
           staging="dist/${name}"
           mkdir -p "$staging"
           cp bin/got bin/git-remote-got LICENSE README.md "$staging/"
+          cp -R third_party "$staging/"
           if [ "$GOOS" = windows ]; then
             mv "$staging/got" "$staging/got.exe"
             mv "$staging/git-remote-got" "$staging/git-remote-got.exe"

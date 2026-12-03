@@ -21,8 +21,9 @@
 
 ### Why GPL-3.0-or-later
 
-The project ships links to the GPLv3-compatible dependency set below and does not embed any
-GPLv2-only, AGPL, SSPL or proprietary component. GPLv3 is also the license that keeps the
+The project ships links to the GPLv3-compatible Go dependency set below and does not link any
+GPLv2-only, AGPL, SSPL or proprietary code. The separately documented tracker URL snapshot is
+bundled data, not upstream code. GPLv3 is also the license that keeps the
 distributed binaries (which link the MPL-2.0 `anacrolix/torrent` stack and the Apache-2.0
 OpenTelemetry stack) redistributable without extra grant conditions.
 
@@ -55,6 +56,18 @@ The dependency audit below is **not** machine-verified — a module's license te
 available through the module proxy in a stable form, so the check stays a documented audit.
 Re-run the audit (`§ Re-running the audit`) whenever a dependency is added, removed or bumped,
 and update this file in the same commit.
+
+## Bundled tracker-list data
+
+`internal/trackerlist/trackers_best.txt` is a 20-entry snapshot of
+[`ngosang/trackerslist`](https://github.com/ngosang/trackerslist), taken from upstream commit
+`71e1b74deb6fbf3ed20cf8e37c39c3d90e2da24e` (2026-12-03). Only the endpoint URLs and their order
+are bundled; no upstream scripts or code are imported. The local comment header records that
+provenance. Upstream's GPLv2 license is preserved verbatim at
+[`third_party/ngosang-trackerslist/LICENSE`](../third_party/ngosang-trackerslist/LICENSE)
+(18046 bytes, 339 lines, sha256
+`db296f2f7f35bca3a174efb0eb392b3b17bd94b341851429a3dff411b1c2fc73`), and release archives
+include that directory. `make license` checks this digest as well as the project license.
 
 ## Dependency audit
 

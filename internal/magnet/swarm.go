@@ -98,7 +98,7 @@ func (s *Source) transferPeer() (*torrentx.Peer, error) {
 		return nil, fmt.Errorf("create magnet cache %s: %w", s.dataDir(), err)
 	}
 	peer, err := torrentx.OpenPeer(torrentx.PeerConfig{DataDir: s.dataDir(), Public: true,
-		Trackers: s.locatorTiers()})
+		Trackers: s.announceTiers(), NoTrackers: s.noTrackers})
 	if err != nil {
 		return nil, err
 	}

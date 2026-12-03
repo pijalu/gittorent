@@ -70,6 +70,10 @@ Daemon policy flags (--daemon, --no-daemon, --daemon-endpoint,
 --daemon-state-dir) apply to init, clone, pull, publish, serve, and seed:
 --no-daemon runs the command directly, without starting or contacting a daemon.
 
+Tracker flags (--tracker, --tracker-list, --no-tracker) apply to resolve, clone,
+pull, publish, serve, seed, and daemon start. The default is a daily-refreshed
+public trackers_best list with cached and embedded fallbacks.
+
 Local Git commands (in-process through go-git, no git binary needed):
 ` + localUsage + `
 Help:
@@ -284,16 +288,31 @@ func registerWithDaemon(settings daemon.Settings, path, command string) {
 // resolvePublishTrackers is the publish-side tracker resolution: the tier set
 // the publication carries and the flat list the output line prints. Both come
 // from the same flags, so a bad URL fails once, before any staging starts.
-func resolvePublishTrackers(trackers *trackerFlags) ([][]string, []string, error) {
-	tiers, err := trackers.tiers()
+func resolvePublishTrackers(ctx context.Context, trackers *trackerFlags, cacheRoot string) ([][]string, []string, bool, error) {
+	selection, err := trackers.selection(ctx, cacheRoot)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	flat, err := trackers.flatTrackers()
+	if selection.Warning != nil {
+		warnf("%v; using %s", selection.Warning, selection.Source)
+	}
+	return selection.Tiers, flattenTrackerTiers(selection.Tiers), selection.Disabled, nil
+}
+
+func resolveSeedTrackers(ctx context.Context, trackers *trackerFlags) ([][]string, []string, bool, error) {
+	cacheRoot, err := fetch.DefaultCacheRoot()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	return tiers, flat, nil
+	tiers, list, disabled, err := resolvePublishTrackers(ctx, trackers, cacheRoot)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	// The automatic daemon handoff must inherit the same explicit choice.
+	if err := trackers.applyEnv(); err != nil {
+		return nil, nil, false, fmt.Errorf("apply tracker flags: %w", err)
+	}
+	return tiers, list, disabled, nil
 }
 
 // reportPublishResult prints what a finished publication produced. The
@@ -342,17 +361,15 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 	if err != nil {
 		return err
 	}
-	// Trackers resolve before any staging starts: a bad URL is a usage error,
-	// never a half-published repository. The tiers are the publication's
-	// carriers — staged metainfos and the pointer name them whatever
-	// announcing does; --no-announce only silences the process (plan/tracker.md
-	// §3, gate 7).
-	trackerTiers, trackerList, err := resolvePublishTrackers(&flags.trackers)
+	// Trackers resolve before any staging starts: a bad URL or explicit list is
+	// a usage error, never a half-published repository. The default list's
+	// refresh is bounded and falls back to cache/embedded data.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	trackerTiers, trackerList, noTrackers, err := resolveSeedTrackers(ctx, &flags.trackers)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	result, err := run(ctx, publish.Options{
 		RepoPath:    flags.repo,
@@ -362,6 +379,7 @@ func runSeedCommand(args []string, run func(context.Context, publish.Options) (*
 		Limits:      limits,
 		ChunkBytes:  chunkBytes,
 		Trackers:    trackerTiers,
+		NoTrackers:  noTrackers,
 		NoAnnounce:  !flags.dht.announcing(),
 		Warn:        warn,
 	})
@@ -407,8 +425,13 @@ func runResolve(args []string) error {
 	timeout := fs.Duration("timeout", 0, "bound on a magnet resolution (default 2m)")
 	var flags dhtFlags
 	flags.register(fs, false)
+	var trackers trackerFlags
+	trackers.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if err := trackers.applyEnv(); err != nil {
+		return fmt.Errorf("apply tracker flags: %w", err)
 	}
 	if *timeout == 0 {
 		*timeout = fetch.TimeoutFromEnv(0)
@@ -440,10 +463,15 @@ func runClone(args []string) error {
 	loc.register(fs)
 	var flags dhtFlags
 	flags.register(fs, false)
+	var trackers trackerFlags
+	trackers.register(fs)
 	var daemonPolicy daemonFlags
 	daemonPolicy.register(fs)
 	if err := fs.Parse(flagsBeforeArgs(fs, args)); err != nil {
 		return err
+	}
+	if err := trackers.applyEnv(); err != nil {
+		return fmt.Errorf("apply tracker flags: %w", err)
 	}
 	location, target, err := cloneLocation(loc, fs.Args())
 	if err != nil {

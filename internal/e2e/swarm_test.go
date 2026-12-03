@@ -123,7 +123,7 @@ func startSeeders(t *testing.T, h *harness, result *publish.Result) []*torrentx.
 	for i := 1; i < seederCount; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		seeder, err := torrentx.SeedWithLimits(ctx, dataDir, "",
-			torrentx.Limits{PeersPerTorrent: peerCap}, nil, false, metainfos...)
+			torrentx.Limits{PeersPerTorrent: peerCap}, nil, false, false, metainfos...)
 		cancel()
 		if err != nil {
 			t.Fatalf("start seeder %d: %v", i, err)

@@ -451,7 +451,7 @@ func (s *server) preparePushCandidate(ctx context.Context, work *pushWork) error
 	}
 	headOID := work.record.Proposed[headRef]
 	refSet := wireRefSet(headRef, work.record.Proposed)
-	candidate, err := publish.PrepareCandidate(ctx, publish.Options{Now: time.Now, Trackers: s.trackers},
+	candidate, err := publish.PrepareCandidate(ctx, publish.Options{Now: time.Now, Trackers: s.trackers, NoTrackers: s.noTrackers},
 		work.key, refSet, sess.stateDir, prev, work.record.Sequence, work.runner, repo)
 	if err != nil {
 		return status.Errorf(codes.Internal, "build candidate: %v", err)

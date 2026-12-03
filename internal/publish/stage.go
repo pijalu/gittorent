@@ -4,6 +4,7 @@
 package publish
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -77,7 +78,7 @@ func stageChunks(ctx context.Context, runner gitops.Ops, repo gitops.Repo, refSe
 func stageChunk(dataDir string, pack chunk.Pack, trackers [][]string) (artifact.Descriptor, bool, error) {
 	target := filepath.Join(dataDir, pack.Name)
 	if desc, ok := loadStagedChunk(target, pack); ok {
-		upgraded, err := reannounce(desc, flattenTiers(trackers))
+		upgraded, err := reannounce(desc, trackers)
 		if err != nil {
 			return artifact.Descriptor{}, false, err
 		}
@@ -87,7 +88,7 @@ func stageChunk(dataDir string, pack chunk.Pack, trackers [][]string) (artifact.
 	if err != nil {
 		return artifact.Descriptor{}, false, err
 	}
-	desc, err := dir.IngestWithTrackers(pack.Path, pack.Name, flattenTiers(trackers))
+	desc, err := dir.IngestWithTrackerTiers(pack.Path, pack.Name, trackers)
 	if err != nil {
 		return artifact.Descriptor{}, false, err
 	}
@@ -141,15 +142,15 @@ func writeMetainfo(desc artifact.Descriptor) error {
 // reannounce upgrades an already staged torrent's stored metainfo with the
 // configured trackers when the stored copy predates them, so a re-used chunk
 // announces like a freshly staged one. The announce keys sit outside the info
-// dict, so the info-hash and the signed snapshot digest are unchanged; with no
-// trackers configured the stored copy is kept byte-identical.
-func reannounce(desc artifact.Descriptor, trackers []string) (artifact.Descriptor, error) {
-	if len(trackers) == 0 {
-		return desc, nil
-	}
-	miBytes, err := artifact.ReAnnounce(desc.Metainfo, trackers)
+// dict, so the info-hash and the signed snapshot digest are unchanged. An empty
+// set strips old carriers, making a trackerless re-publication consistent.
+func reannounce(desc artifact.Descriptor, trackers [][]string) (artifact.Descriptor, error) {
+	miBytes, err := artifact.ReAnnounceTiers(desc.Metainfo, trackers)
 	if err != nil {
 		return artifact.Descriptor{}, err
+	}
+	if bytes.Equal(miBytes, desc.Metainfo) {
+		return desc, nil
 	}
 	desc.Metainfo = miBytes
 	return desc, writeMetainfo(desc)
@@ -167,17 +168,15 @@ func stageSnapshotDoc(stateDir, repository string, sequence int64, snapshotBytes
 	if err := fsx.WriteFileAtomic(src, snapshotBytes, 0o600); err != nil {
 		return artifact.Descriptor{}, fmt.Errorf("write snapshot: %w", err)
 	}
-	desc, err := dir.IngestWithTrackers(src, name, flattenTiers(trackers))
+	desc, err := dir.IngestWithTrackerTiers(src, name, trackers)
 	if err != nil {
 		return artifact.Descriptor{}, err
 	}
 	return desc, writeMetainfo(desc)
 }
 
-// flattenTiers collapses announce tiers into one flat URL list for the staged
-// metainfo: every URL in every tier announced, order preserved, duplicates
-// dropped. The tier structure lives in the CLI/env configuration; a single
-// staged torrent carries the flat list, which BEP 12 clients treat as one tier.
+// flattenTiers collapses announce tiers for a magnet's tr parameters, whose
+// v1 shape is flat. Metainfo and pointers retain the original BEP-12 tiers.
 func flattenTiers(tiers [][]string) []string {
 	seen := make(map[string]bool)
 	flat := make([]string, 0, len(tiers))

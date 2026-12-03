@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pijalu/gittorent/internal/daemon"
+	"github.com/pijalu/gittorent/internal/fetch"
 	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
 	"github.com/pijalu/gittorent/internal/version"
 )
@@ -245,32 +246,35 @@ func runDaemonStart(args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	// Resolve the tracker set before any fork: a malformed announce URL is a
-	// usage error, never a daemon that starts and quietly ignores it (§3:
-	// flag over environment, and the environment survives the sanitized
-	// child, so a bare start picks GOT_TRACKERS up on both sides of the
-	// fork).
-	trackerTiers, err := trackers.tiers()
+	// Resolve before any fork: explicit input is fatal, while the default
+	// list refreshes with cached/embedded fallback. The detached child uses
+	// the fresh cache and the same forwarded flags.
+	cacheRoot, err := fetch.DefaultCacheRoot()
 	if err != nil {
 		return err
 	}
+	selection, err := trackers.selection(context.Background(), cacheRoot)
+	if err != nil {
+		return err
+	}
+	if selection.Warning != nil {
+		warnf("%v; using %s", selection.Warning, selection.Source)
+	}
+	trackerTiers := selection.Tiers
 	if *foreground {
-		return runDaemonForeground(settings, wantsRemote, cfg, trackerTiers)
+		return runDaemonForeground(settings, wantsRemote, cfg, trackerTiers, selection.Disabled)
 	}
 	// The detached child re-runs `daemon start --foreground` with these args;
 	// the raw values ride the command line the way remote flags do. An
 	// env-only configuration needs no forwarding: GOT_TRACKERS is not one of
 	// the variables the child environment drops.
-	child := remote.childArgs()
-	for _, raw := range trackers.values {
-		child = append(child, "--tracker", raw)
-	}
+	child := append(remote.childArgs(), trackers.childArgs()...)
 	result, err := daemon.StartDetached(settings.StateDir, 0, child...)
 	if err != nil {
 		return err
 	}
 	if result.AlreadyRunning {
-		return reconcileRunningDaemon(settings.StateDir, wantsRemote, trackerTiers, result)
+		return reconcileRunningDaemon(settings.StateDir, wantsRemote, trackerTiers, selection.Disabled, result)
 	}
 	fmt.Printf("daemon started: pid %d, version %s, protocol %d, state %s\n",
 		result.PID, result.Version, result.Protocol, settings.StateDir)
@@ -280,13 +284,16 @@ func runDaemonStart(args []string) (err error) {
 // runDaemonForeground serves the daemon in this terminal, with whatever
 // remote listener and tracker set the flags configured.
 func runDaemonForeground(settings daemon.Settings, wantsRemote bool, cfg daemon.RemoteAccess,
-	trackerTiers [][]string) error {
+	trackerTiers [][]string, noTrackers bool) error {
 	opts := []daemon.ServeOption{}
 	if wantsRemote {
 		opts = append(opts, daemon.WithRemote(cfg))
 	}
 	if len(trackerTiers) > 0 {
 		opts = append(opts, daemon.WithTrackers(trackerTiers))
+	}
+	if noTrackers {
+		opts = append(opts, daemon.WithNoTrackers())
 	}
 	fmt.Fprintf(os.Stderr, "got: daemon %s serving %s (Ctrl+C drains and stops)\n", version.String(), settings.StateDir)
 	return daemon.Serve(context.Background(), settings.StateDir, opts...)
@@ -296,12 +303,12 @@ func runDaemonForeground(settings daemon.Settings, wantsRemote bool, cfg daemon.
 // running: the flags must agree with the process on disk, and the caller is
 // told the daemon is up. A daemon already answering may carry different remote
 // or tracker configuration: never silently accept flags the process ignores.
-func reconcileRunningDaemon(stateDir string, wantsRemote bool, trackerTiers [][]string,
+func reconcileRunningDaemon(stateDir string, wantsRemote bool, trackerTiers [][]string, noTrackers bool,
 	result daemon.StartResult) error {
 	if err := daemon.CheckRemoteConfigMatches(stateDir, wantsRemote); err != nil {
 		return err
 	}
-	if err := daemon.CheckTrackersMatch(stateDir, trackerTiers); err != nil {
+	if err := daemon.CheckTrackersMatch(stateDir, trackerTiers, noTrackers); err != nil {
 		return err
 	}
 	fmt.Printf("daemon already running: pid %d, version %s, protocol %d\n",
@@ -346,6 +353,7 @@ type daemonStatusJSON struct {
 	UptimeSecs   int64    `json:"uptimeSeconds"`
 	SwarmAddrs   []string `json:"swarmAddrs"`
 	Trackers     []string `json:"trackers,omitempty"`
+	NoTrackers   bool     `json:"noTrackers,omitempty"`
 	StateDir     string   `json:"stateDir,omitempty"`
 	LastKnownPID int      `json:"lastKnownPid,omitempty"`
 	LastError    string   `json:"lastError,omitempty"`
@@ -386,6 +394,7 @@ func localDaemonStatus(stateDir string) daemonStatusJSON {
 	st := daemonStatusJSON{StateDir: stateDir}
 	if cfg, cfgErr := daemon.LoadConfig(stateDir); cfgErr == nil {
 		st.Trackers = flattenTrackerTiers(cfg.Trackers)
+		st.NoTrackers = cfg.NoTrackers
 	}
 	health, err := daemon.Probe(stateDir)
 	if err != nil {
@@ -420,7 +429,9 @@ func printDaemonStatusText(stateDir string, st daemonStatusJSON) {
 	}
 	fmt.Printf("daemon running: pid %d, version %s, protocol %d, uptime %ds\n",
 		st.PID, st.Version, st.Protocol, st.UptimeSecs)
-	if len(st.Trackers) > 0 {
+	if st.NoTrackers {
+		fmt.Println("trackers: disabled")
+	} else if len(st.Trackers) > 0 {
 		fmt.Printf("trackers: %s\n", strings.Join(st.Trackers, ", "))
 	}
 	if st.Listen != "" && st.Listen != "local" {

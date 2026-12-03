@@ -1,4 +1,4 @@
-# Tracker announce plan
+# Tracker announce and default-list plan
 
 Status: shipped. This document extends [`../plan.md`](../plan.md) and
 [`plan/daemon.md`](daemon.md). It does not change the verification order, the
@@ -8,13 +8,12 @@ meanings. Gate results are recorded under [§7](#7-acceptance-gates).
 
 ## 1. The decision
 
-`got` is trackerless by design: peers come from the DHT, from hints in a
-locator, and from PEX. That stays the default and the documented promise —
-nobody has to run a tracker for a `got` publication to work. What changes with
-this plan: when a publisher **chooses** a tracker, the whole swarm honours the
-choice. Announce support is the standard BitTorrent path for publishing that
-choice, and a publication that names a tracker SHOULD work with any
-conventional client that reads the same metainfo.
+`got` does not require a tracker: peers can come from the DHT, from hints in a
+locator, and from PEX. Tracker announces are nevertheless enabled by default.
+A publication uses the daily-refreshed `ngosang/trackerslist` `trackers_best`
+set, with cached and embedded fallbacks, unless the operator selects explicit
+trackers or disables them. A publication that names a tracker SHOULD work with
+any conventional client that reads the same metainfo.
 
 Announces are availability hints, never verification inputs: a tracker tells a
 client *where bytes might be* (BEP 3 `get_peers` for a centralized world), the
@@ -24,7 +23,7 @@ verification order fixed, and discovery never becomes a verification step.
 
 Non-goals:
 
-- No tracker is shipped with got. `internal/testtracker` stays a test fixture.
+- No tracker server is shipped with got. `internal/testtracker` stays a test fixture.
 - No scrape-driven behaviour beyond what the announce client library already
   does; scrapes are optional (BEP 48) and never gate anything.
 - No private-torrent flag (`private` key) in v1; got publications are public by
@@ -67,20 +66,25 @@ staged `.torrent` documents carry the announce-list verbatim.
   BitTorrent contract ("everyone who holds bytes announces them"). A consumer
   that fetched through a pointer with `trackers` announces to those URLs for
   torrents it mounts from that fetch.
-- **Explicit configuration** (`--tracker` on serve/seed/daemon start,
-  `GOT_TRACKERS`) adds announce URLs to every torrent the process mounts,
-  on top of whatever the metainfo carries. This is how an operator points an
-  entire seeding service at its own tracker.
-- `--no-announce` keeps its meaning: seed silently. With trackers configured
-  it must suppress tracker announces as well as DHT announces.
+- **Explicit configuration** (`--tracker`, `--tracker-list`, `GOT_TRACKERS`,
+  `GOT_TRACKER_LIST`) replaces the public default and adds its URLs to every
+  torrent the process mounts, on top of metainfo and locator carriers.
+- `--no-tracker` / `GOT_NO_TRACKER=1` outranks every configured and carried
+  tracker without disabling DHT. Publishing with it strips old metainfo
+  carriers as well as omitting new pointer and magnet carriers.
+- `--no-announce` keeps its meaning: seed silently. It suppresses tracker and
+  DHT announces but does not remove publication carriers.
 - `GOT_DHT=off` / `--offline` forbid discovery. A tracker announce is neither
   DHT nor a dial: `--offline` with an explicit `--tracker` MUST be legal —
   the tracker is a named endpoint, not discovery. A publication whose only
   reachability is a tracker therefore works fully offline-DHT.
 
-Config resolution order (first hit wins, all applied additively where they can
-coexist): flag → env → metainfo → pointer. Metainfo and pointer URLs always
-apply to their own torrents; flag/env apply to everything the process mounts.
+Default resolution order is: daemon/context override → `GOT_NO_TRACKER` →
+`GOT_TRACKERS` → `GOT_TRACKER_LIST` → refreshed/cached/embedded default.
+Explicit CLI flags select their corresponding environment entry before helper
+or daemon handoff. Metainfo and pointer URLs then apply to their own torrents
+and configured URLs apply process-wide, unless `--no-tracker` suppresses all of
+them.
 
 ## 4. Client wiring
 
@@ -123,9 +127,19 @@ field.
   and cache roots alike. `got daemon status` shows the active tracker list.
   Remote daemons are administered the same way (the operator sets it at
   start; it is server-side configuration, not a per-client credential).
-- `got clone`/`got pull`/`git fetch` side: honour metainfo and pointer
-  carriers. No new consumer flags in v1; `GOT_TRACKERS` works for a consumer
-  process as for any other.
+- `got resolve`/`got clone`/`got pull` accept the same three flags and honour
+  metainfo, pointer, and magnet carriers. `git fetch` receives the selection
+  through `GOT_NO_TRACKER`, `GOT_TRACKERS`, or `GOT_TRACKER_LIST`.
+- With no explicit selection, got reads `$GOT_CACHE/trackers/best.txt` and
+  `best.json`. Entries older than 24 hours refresh, in order, from
+  `raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt`,
+  `ngosang.github.io/trackerslist/trackers_best.txt`, and
+  `cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best.txt`.
+  Refresh has an 8-second overall bound. Failure falls back to stale cache,
+  then the embedded 20-entry snapshot, with a warning; explicit list errors
+  are fatal instead. Lists are bounded at 32 URLs and 256 KiB.
+- `--no-tracker` and `--tracker-list FILE_OR_URL` are available everywhere
+  `--tracker` is. The three choices conflict and produce a usage error.
 - Magnet policy: `tr=` accepted, parsed into the locator's tracker set,
   announced through the same path. The magnet-v1 refusal error text is
   updated to refuse only what is still unsupported.
@@ -145,7 +159,7 @@ field.
   the same style as the existing announce count (`TrackerAnnouncing` in the
   `--json` document): how many mounted torrents carry announce URLs and are
   being announced. It is a liveness gauge, not a contact count — 0 under
-  `--no-announce` or on a daemon with no configured trackers — and the
+  `--no-announce` or `--no-tracker` — and the
   announce schedule belongs to the client library. That a tracker was
   actually contacted is proven by the gate tests, which read the tracker
   side ([§7](#7-acceptance-gates)).
@@ -168,8 +182,12 @@ field.
    torrents; `daemon.json` carries the list; `status` prints it.
 7. `--no-announce` suppresses tracker announces; `--offline` + `--tracker`
    still publishes and announces.
+8. A fresh local cache supplies the CLI default; `--tracker-list` replaces it;
+   `--no-tracker` strips pointer/magnet/metainfo carriers and announces none.
+9. A peerless magnet with only tracker discovery resolves with DHT off,
+   including exact-metainfo announce lists.
 
-**Results** — all seven gates are green on the tree that shipped this
+**Results** — all nine gates are green on the tree that shipped this
 document; each proof reads the tracker side, never just the client's word:
 
 | Gate | Proof |
@@ -180,27 +198,28 @@ document; each proof reads the tracker side, never just the client's word:
 | 5 | `TestE2ETrackerMagnet`: a magnet whose carriers include `tr=` announces and transfers with the DHT off; the still-refused parameters keep their exact texts (`TestE2EMagnetRejectsHostileLinks`, `internal/pointer` `TestPointerTrackerTiers`, `internal/artifact` `TestParseRejectsHostileDocuments`) |
 | 6 | `TestE2EDaemonTracker`: `got daemon start --tracker` announces from the daemon process, persists the list in `daemon.json`, and `status` prints it |
 | 7 | `TestE2ETrackerNoAnnounce` plus `internal/torrentx` `TestNoAnnounceSilencesTheGauge`: the carriers survive, the announces do not happen |
+| 8 | `TestE2EDefaultTrackerCacheAndNoTrackerSwitch` and `TestE2ETrackerListFileOverridesDefaultCache`: real CLI publishes use the fresh cache or explicit file, then strip reused carriers and make no new announces under `--no-tracker` |
+| 9 | `TestE2EFetchExactMetainfoTrackersWithDHTOff`: a real CLI clone with no peer hints resolves metadata and content through the tracker; `internal/torrentx` `TestFetchThroughMetainfoTrackerAlone` isolates the exact-metainfo gate |
 
 ### What shipped, precisely
 
 - Carriers: `announce` + `announce-list` (BEP 12 tiers) in every staged
   torrent and `--torrent` file, a `trackers` tier array in the pointer, and
   `tr=` on the magnet `got publish` prints.
-- Announcing: `--tracker` / `GOT_TRACKERS` on `publish`, `serve`, `seed`, and
-  `daemon start`. A daemon announces only what its operator configured;
-  `got daemon start --tracker` against a running trackerless daemon refuses
-  with the stop-and-restart remedy instead of silently disagreeing.
-  `--no-announce` outranks every carrier.
+- Announcing: refreshed/cached/embedded `trackers_best` by default;
+  `--tracker` / `--tracker-list` on `resolve`, `clone`, `pull`, `publish`,
+  `serve`, `seed`, and `daemon start` replace it. A daemon job inherits its
+  process's actual startup set. Changing a running daemon's set or disabled
+  state refuses with the stop-and-restart remedy instead of silently
+  disagreeing. `--no-tracker` suppresses every carrier; `--no-announce`
+  suppresses announces while preserving publication carriers.
 - `got daemon status` prints the active tracker list; `got daemon statistics`
   prints the `tracker_announcing` gauge (§6).
-- Magnet nuance: a link that carries only `tr=` — no `x.pe` — still meets the
-  ordinary locator gate, which wants a peer hint or discovery on: with the DHT
-  off it is refused with the standard discovery-off remedy, never a strictness
-  refusal. With discovery on it resolves; `tr=` is carried, announced to, and
-  becomes a peer source once the torrent mounts (gate 5's clone reaches the
-  publisher through its `x.pe` and announces through `tr=`). Pointer carriers
-  are richer: a pointer whose tracker tier is the only discovery clones with
-  `--offline` (gate 3).
+- Magnet nuance: `tr=` is itself a discovery source, so a link with no `x.pe`
+  resolves with DHT off through the tracker alone. Exact `.torrent` announce
+  lists receive the same treatment. If trackers and DHT are both disabled, a
+  peerless locator retains the explicit discovery-off refusal. Pointer
+  carriers likewise clone through their tracker tier with `--offline` (gate 3).
 
 ## 8. Milestones
 
@@ -210,6 +229,9 @@ document; each proof reads the tracker side, never just the client's word:
   serve/seed/daemon flags + `daemon.json` persistence, statistics counter.
 - **T3** Acceptance gates 2–7 as tests; docs update (the "trackers and
   webseeds are out" statements, magnet strictness paragraph, seed guide).
+- **T4** Embedded/default list refresh, file and URL lists, consumer flags,
+  `--no-tracker`, BEP-12 tier preservation, exact-metainfo discovery, and
+  daemon configuration parity.
 
 ## 9. Research references
 
@@ -221,5 +243,9 @@ document; each proof reads the tracker side, never just the client's word:
 - intermodal `src/subcommand/torrent/create.rs` — `--announce` /
   `--announce-tier` (comma-separated tier lists, URL parse validation),
   metainfo `announce-list` serialization.
+- ngosang/trackerslist `trackers_best.txt` at commit
+  `71e1b74deb6fbf3ed20cf8e37c39c3d90e2da24e` — embedded default and the two
+  upstream-advertised mirrors; provenance and license are in
+  [`../licensing.md`](../licensing.md).
 - BEP 3 (tracker protocol), BEP 12 (multitracker tiers), BEP 15 (UDP),
   BEP 48 (scrape) — client-library scope.

@@ -27,6 +27,9 @@ var binaries string
 const moduleRoot = "../.."
 
 func TestMain(m *testing.M) {
+	// Tests never announce temporary repositories to the public default list.
+	// Tracker tests override this explicitly with their loopback configuration.
+	_ = os.Setenv("GOT_NO_TRACKER", "1")
 	dir, err := os.MkdirTemp("", "got-e2e-bin-*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "create binary directory:", err)
