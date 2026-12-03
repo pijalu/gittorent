@@ -12,8 +12,8 @@ import (
 
 // Source fetches a packed publication by running the magnet path: same peer
 // hints, same BEP-9 metadata exchange, same verification. It exists to keep the
-// *location* a packed link, so a clone records `got::gotp1:…` as its origin
-// instead of the 90 characters' worth of magnet the link expands to.
+// *location* a packed link, so a clone records `got::gotp2:…` as its origin
+// instead of the 160 characters' worth of magnet the link expands to.
 type Source struct {
 	*magnet.Source
 	location string

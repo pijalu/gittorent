@@ -8,7 +8,7 @@ package source
 // first and falling back to the pinned one. It exists because the two halves of the
 // obvious workflow disagree about which publication is meant.
 //
-//	got clone gotp1:… dir      # the link pins one publication: reproducible
+//	got clone gotp2:… dir      # the link pins one publication: reproducible
 //	got pull                   # …and this should follow the newest
 //
 // `got clone` records the link it was given with this modifier in front of it, so the
@@ -142,7 +142,7 @@ func (f *following) warnf(format string, args ...any) {
 func RepositoryOf(locator string) string {
 	target := strings.TrimPrefix(strings.TrimPrefix(locator, Prefix), FollowPrefix)
 	switch {
-	case strings.HasPrefix(target, packed.Prefix):
+	case packed.HasPrefix(target):
 		link, err := packed.Parse(target)
 		if err != nil {
 			return ""
@@ -160,7 +160,7 @@ func RepositoryOf(locator string) string {
 			return ""
 		}
 		return repositoryOfName(file.Info.Name)
-	case strings.HasPrefix(target, "got1") && !NamesFile(target):
+	case LooksLikeRepoID(target) && !NamesFile(target):
 		// A repository ID resolves by name. An existing file with a `got1`-prefixed
 		// name is not one: the disk wins, so it falls through and is read as a pointer.
 		if !IsRepoID(target) {
@@ -192,7 +192,7 @@ func repositoryOfName(name string) string {
 func PeersOf(locator string) []string {
 	target := strings.TrimPrefix(strings.TrimPrefix(locator, Prefix), FollowPrefix)
 	switch {
-	case strings.HasPrefix(target, packed.Prefix):
+	case packed.HasPrefix(target):
 		link, err := packed.Parse(target)
 		if err != nil {
 			return nil

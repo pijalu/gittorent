@@ -6,11 +6,11 @@
 //
 // A pointer file cannot be shared off-host — it names local paths — and its JSON
 // is 480-odd bytes, of which compressible markup is most. Everything a remote
-// consumer needs is smaller than the markup that describes it: the repository key
-// (32 bytes), the sequence (1-9 bytes), the snapshot info-hash (20 bytes) and the
-// peers to ask (7 bytes each). This package encodes exactly that, then base64urls
-// it, so a publication fits in about 90 characters instead of 460 gzipped or 168
-// as a magnet link.
+// consumer needs is smaller than the markup that describes it: the repository
+// identity payload (80 bytes for got2, 32 for legacy got1), the sequence (1-9
+// bytes), the snapshot info-hash (20 bytes) and the peers to ask (7 bytes each).
+// This package encodes exactly that, then base64urls it, so a got2 publication
+// fits in about 160 characters instead of hundreds as JSON or a magnet link.
 //
 // Nothing here is a trust root. A packed link names bytes and peers; the snapshot
 // signature, the sequence rule and the signed digests still decide what is
@@ -36,17 +36,24 @@ import (
 )
 
 const (
-	// Prefix introduces a packed publication. It carries the format version, so a
-	// reader can tell an old link from a new one instead of guessing.
-	Prefix = "gotp1:"
-	// Format is the wire format this build writes; Prefix names the same number.
-	Format = 1
+	// Prefix introduces a got2 packed publication. LegacyPrefix remains readable
+	// so old pinned links retain their original encoding.
+	Prefix       = "gotp2:"
+	LegacyPrefix = "gotp1:"
+	// Format is the wire format this build writes for got2 identities.
+	Format       = 2
+	LegacyFormat = 1
 	// MaxBytes bounds a link read from an untrusted source. A full peer list of 64
 	// DNS names is under 1 KiB, so anything larger is not one of ours.
 	MaxBytes = 2048
 	// MaxPeers bounds the peer list, matching the pointer and magnet limits.
 	MaxPeers = magnet.MaxPeers
 )
+
+// HasPrefix reports whether text starts with a supported packed-link prefix.
+func HasPrefix(s string) bool {
+	return strings.HasPrefix(s, Prefix) || strings.HasPrefix(s, LegacyPrefix)
+}
 
 // Peer kinds in the wire format. A DNS name is carried verbatim because that is
 // what some people share; an IP literal is carried as bytes because hex or dotted
@@ -63,8 +70,9 @@ var ErrBadLink = errors.New("invalid packed link")
 // Link is one publication, reduced to what a consumer cannot derive: identity,
 // the sequence it pins, the snapshot it must fetch, and where to ask for it.
 type Link struct {
-	// Public is the repository signing key, which is also the repository ID.
-	Public ed25519.PublicKey
+	// RepositoryID is the complete got1 or got2 identity. For got2 this includes
+	// the ML-DSA-87 key commitment, not merely the BEP-44 discovery key.
+	RepositoryID string
 	// Sequence is the snapshot sequence this link pins.
 	Sequence int64
 	// SnapshotInfoHash is the v1 info-hash of the snapshot torrent, lowercase hex.
@@ -73,8 +81,8 @@ type Link struct {
 	Peers []string
 }
 
-// Repository is the repository ID the key encodes.
-func (l Link) Repository() string { return identity.RepoIDFromPublic(l.Public) }
+// Repository is the repository ID the locator encodes.
+func (l Link) Repository() string { return l.RepositoryID }
 
 // Name is the snapshot torrent's file name, which is how the magnet path learns
 // the repository and the sequence it must find.
@@ -86,16 +94,20 @@ func (l Link) String() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return Prefix + base64.RawURLEncoding.EncodeToString(body), nil
+	prefix := Prefix
+	if body[0] == LegacyFormat {
+		prefix = LegacyPrefix
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(body), nil
 }
 
 // Magnet renders the equivalent magnet link. The packed form is a shorter
 // encoding of the same four facts, so a consumer that understands v1 magnets
 // already knows how to fetch and verify it.
 func (l Link) Magnet() (string, error) {
-	// The packed body is frozen in v1, so it carries no tracker field; the
-	// magnet equivalent stays trackerless even when the locator came with
-	// peers. Trackers travel in the metainfo, the pointer and plain magnets.
+	// Neither packed format carries a tracker field; the magnet equivalent stays
+	// trackerless even when the locator came with peers. Trackers travel in the
+	// metainfo, the pointer and plain magnets.
 	link, err := magnet.New(l.SnapshotInfoHash, l.Name(), 0, l.Peers, nil)
 	if err != nil {
 		return "", err
@@ -110,14 +122,21 @@ func Parse(uri string) (Link, error) {
 		return Link{}, fmt.Errorf("%w: link is %d bytes, limit is %d", ErrBadLink, len(uri), MaxBytes)
 	}
 	trimmed := strings.TrimSpace(uri)
-	if !strings.HasPrefix(trimmed, Prefix) {
-		return Link{}, fmt.Errorf("%w: %q does not start with %q", ErrBadLink, trimmed, Prefix)
+	prefix := Prefix
+	if strings.HasPrefix(trimmed, LegacyPrefix) {
+		prefix = LegacyPrefix
+	} else if !strings.HasPrefix(trimmed, Prefix) {
+		return Link{}, fmt.Errorf("%w: %q does not start with %q or %q", ErrBadLink, trimmed, Prefix, LegacyPrefix)
 	}
-	body, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(trimmed, Prefix))
+	body, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(trimmed, prefix))
 	if err != nil {
 		return Link{}, fmt.Errorf("%w: %v", ErrBadLink, err)
 	}
-	link, err := unmarshal(body)
+	wantVersion := byte(Format)
+	if prefix == LegacyPrefix {
+		wantVersion = LegacyFormat
+	}
+	link, err := unmarshal(body, wantVersion)
 	if err != nil {
 		return Link{}, err
 	}
@@ -129,8 +148,8 @@ func Parse(uri string) (Link, error) {
 
 // validate enforces the invariants a consumer relies on before it opens a socket.
 func validate(l Link) error {
-	if len(l.Public) != ed25519.PublicKeySize {
-		return fmt.Errorf("%w: key is %d bytes, want %d", ErrBadLink, len(l.Public), ed25519.PublicKeySize)
+	if _, err := identity.RepoIDPayload(l.RepositoryID); err != nil {
+		return fmt.Errorf("%w: %v", ErrBadLink, err)
 	}
 	if l.Sequence < 1 {
 		return fmt.Errorf("%w: sequence %d must be positive", ErrBadLink, l.Sequence)
@@ -152,16 +171,27 @@ func validate(l Link) error {
 	return nil
 }
 
-// marshal encodes the wire format: version, key, varint sequence, info-hash,
+// marshal encodes version, identity payload, varint sequence, info-hash,
 // peer count, then one entry per peer.
 func (l Link) marshal() ([]byte, error) {
+	if err := validate(l); err != nil {
+		return nil, err
+	}
+	payload, err := identity.RepoIDPayload(l.RepositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrBadLink, err)
+	}
 	hash, err := hex.DecodeString(l.SnapshotInfoHash)
 	if err != nil {
 		return nil, fmt.Errorf("%w: snapshot info-hash %q: %v", ErrBadLink, l.SnapshotInfoHash, err)
 	}
-	out := make([]byte, 0, len(l.Public)+len(hash)+8+len(l.Peers)*8)
-	out = append(out, Format)
-	out = append(out, l.Public...)
+	out := make([]byte, 0, len(payload)+len(hash)+8+len(l.Peers)*8)
+	version := byte(Format)
+	if len(payload) == ed25519.PublicKeySize {
+		version = LegacyFormat
+	}
+	out = append(out, version)
+	out = append(out, payload...)
 	out = binary.AppendUvarint(out, uint64(l.Sequence))
 	out = append(out, hash...)
 	out = binary.AppendUvarint(out, uint64(len(l.Peers)))
@@ -209,9 +239,9 @@ func marshalPeer(peer string) ([]byte, error) {
 // unmarshal decodes the wire format, refusing to read past the end of the buffer. It
 // is split in two because the fixed head (version, key, sequence, info-hash) and the
 // peer list fail for different reasons and are worth reporting separately.
-func unmarshal(data []byte) (Link, error) {
+func unmarshal(data []byte, wantVersion byte) (Link, error) {
 	rest := data
-	head, err := unmarshalHead(&rest)
+	head, err := unmarshalHead(&rest, wantVersion)
 	if err != nil {
 		return Link{}, err
 	}
@@ -227,15 +257,23 @@ func unmarshal(data []byte) (Link, error) {
 }
 
 // unmarshalHead reads everything before the peer list.
-func unmarshalHead(rest *[]byte) (Link, error) {
+func unmarshalHead(rest *[]byte, wantVersion byte) (Link, error) {
 	version, err := takeBytes(rest, 1)
 	if err != nil {
 		return Link{}, err
 	}
-	if version[0] != Format {
-		return Link{}, fmt.Errorf("%w: format %d, this build supports %d", ErrBadLink, version[0], Format)
+	if version[0] != wantVersion {
+		return Link{}, fmt.Errorf("%w: format %d does not match link prefix (want %d)", ErrBadLink, version[0], wantVersion)
 	}
-	key, err := takeBytes(rest, ed25519.PublicKeySize)
+	identitySize := identity.V2IDPayloadSize
+	if version[0] == LegacyFormat {
+		identitySize = ed25519.PublicKeySize
+	}
+	payload, err := takeBytes(rest, identitySize)
+	if err != nil {
+		return Link{}, err
+	}
+	repository, err := identity.RepoIDFromPayload(payload)
 	if err != nil {
 		return Link{}, err
 	}
@@ -248,7 +286,7 @@ func unmarshalHead(rest *[]byte) (Link, error) {
 		return Link{}, err
 	}
 	return Link{
-		Public:           ed25519.PublicKey(append([]byte(nil), key...)),
+		RepositoryID:     repository,
 		Sequence:         int64(sequence),
 		SnapshotInfoHash: hex.EncodeToString(hash),
 	}, nil

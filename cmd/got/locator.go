@@ -5,7 +5,7 @@ package main
 
 // This file owns the locator vocabulary of the CLI: how a flag or a positional
 // argument becomes the single `got::` payload, and how that payload becomes a
-// resolver. Every command that fetches goes through it, so `got clone gotp1:…`,
+// resolver. Every command that fetches goes through it, so `got clone gotp2:…`,
 // `got clone --pointer P.json`, `got clone --torrent out.torrent` and `got pull`
 // cannot drift apart.
 
@@ -42,9 +42,9 @@ type locators struct {
 func (l *locators) register(fs *flag.FlagSet) {
 	fs.StringVar(&l.pointer, "pointer", "", "pointer file to read")
 	fs.StringVar(&l.magnet, "magnet", "", "magnet link (magnet:?xt=urn:btih:…)")
-	fs.StringVar(&l.packed, "packed", "", "packed link (gotp1:…)")
+	fs.StringVar(&l.packed, "packed", "", "packed link (gotp2:…; gotp1 legacy links accepted)")
 	fs.StringVar(&l.torrent, "torrent", "", "torrent file (.torrent) naming the publication")
-	fs.StringVar(&l.repoID, "id", "", "repository id (got1…) to resolve through the DHT")
+	fs.StringVar(&l.repoID, "id", "", "repository id (got2…, or legacy got1…) to resolve through the DHT")
 }
 
 // count reports how many locators the caller supplied.
@@ -70,7 +70,7 @@ func (l locators) lifted(rest []string) (locators, []string) {
 	}
 	first := rest[0]
 	switch {
-	case strings.HasPrefix(first, packed.Prefix):
+	case packed.HasPrefix(first):
 		l.packed = first
 	case strings.HasPrefix(first, magnet.Scheme):
 		l.magnet = first
@@ -78,9 +78,9 @@ func (l locators) lifted(rest []string) (locators, []string) {
 		l.torrent = first
 	case source.NamesFile(first):
 		l.pointer = first
-	case source.IsRepoID(first), strings.HasPrefix(first, "got1"):
-		// A well-formed ID resolves through the DHT; a malformed `got1…` keeps
-		// the same slot so location() reports exactly what is wrong with it.
+	case source.IsRepoID(first), source.LooksLikeRepoID(first):
+		// A well-formed ID resolves through the DHT; a malformed got1/got2 ID
+		// keeps the same slot so location() reports exactly what is wrong with it.
 		l.repoID = first
 	default:
 		return l, rest
@@ -182,7 +182,7 @@ func resolverFor(loc locators, flags *dhtFlags, timeout time.Duration) (fetch.So
 // one place for the CLI and the remote helper alike.
 func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration) (fetch.Source, error) {
 	switch {
-	case strings.HasPrefix(location, packed.Prefix):
+	case packed.HasPrefix(location):
 		cacheRoot, err := fetch.DefaultCacheRoot()
 		if err != nil {
 			return nil, err
@@ -208,7 +208,7 @@ func resolverForLocation(location string, flags *dhtFlags, timeout time.Duration
 			return source.TorrentFileFor(location, cacheRoot, timeout, warn)
 		}
 		return pointer.FileResolver{Path: location}, nil
-	case strings.HasPrefix(location, "got1"):
+	case source.LooksLikeRepoID(location):
 		// The node lives as long as the command; the process owns the socket.
 		// A malformed ID is refused here, not searched for.
 		if !source.IsRepoID(location) {

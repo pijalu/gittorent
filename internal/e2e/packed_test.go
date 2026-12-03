@@ -17,7 +17,7 @@ import (
 )
 
 // TestE2ECloneFromPackedLink is the acceptance test for the short shareable form: a
-// publication reduced to about 90 characters is enough to clone it, verify it and
+// publication reduced to about 160 characters is enough to clone it, verify it and
 // record where it came from — with nothing but got's own binaries on PATH.
 //
 // The link is what a person pastes into a chat message, so it has to carry the
@@ -43,9 +43,11 @@ func TestE2ECloneFromPackedLink(t *testing.T) {
 	if len(link.Peers) == 0 {
 		t.Fatal("packed link lists no peers, so nobody could fetch it")
 	}
-	// The whole point: short enough that pasting it is not an imposition.
-	if len(result.Packed) > 96 {
-		t.Fatalf("packed link is %d characters, want at most 96:\n%s", len(result.Packed), result.Packed)
+	// Got2 carries an 80-byte identity payload instead of got1's 32-byte key.
+	// Keep the same tight 160-character bound as the packed-format unit test.
+	const maxLength = 160
+	if len(result.Packed) > maxLength {
+		t.Fatalf("packed link is %d characters, want at most %d:\n%s", len(result.Packed), maxLength, result.Packed)
 	}
 
 	cloneDir := filepath.Join(h.root, "packed-clone")
@@ -128,11 +130,11 @@ func TestE2EPackedLinkCarriesTheNameAcrossAChat(t *testing.T) {
 // pastes, so the test reads that and nothing else.
 func (h *harness) packedFrom(t *testing.T, publisher *process) string {
 	t.Helper()
-	if err := h.waitForLine(publisher, "share gotp1:", 90*time.Second); err != nil {
+	if err := h.waitForLine(publisher, "share gotp2:", 90*time.Second); err != nil {
 		t.Fatalf("publish did not print a share line: %v\n%s", err, publisher.output())
 	}
 	for _, line := range strings.Split(publisher.output(), "\n") {
-		if strings.HasPrefix(line, "share gotp1:") {
+		if strings.HasPrefix(line, "share gotp2:") {
 			return strings.TrimSpace(strings.TrimPrefix(line, "share "))
 		}
 	}
@@ -148,7 +150,7 @@ func TestE2EShareLineIsEnoughToClone(t *testing.T) {
 	publisher := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"),
 		"publish", "--repo", h.repoDir, "--pointer", h.pointer)
 	shareLine := h.packedFrom(t, publisher)
-	if !strings.HasPrefix(shareLine, "gotp1:") {
+	if !strings.HasPrefix(shareLine, "gotp2:") {
 		t.Fatalf("share line %q is not a packed link", shareLine)
 	}
 

@@ -47,10 +47,15 @@ func TestForStillRoutesARepositoryIDToTheDHT(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("GOT_DHT", "off")
-	repoID := identity.RepoIDFromPublic(make([]byte, 32))
-	_, err := source.For(repoID, dir, 0, nil)
-	if !errors.Is(err, dhtx.ErrDiscoveryOff) {
-		t.Fatalf("For(%q) error %v, want dhtx.ErrDiscoveryOff from the DHT path", repoID, err)
+	got2, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repoID := range []string{identity.RepoIDFromPublic(make([]byte, 32)), got2.ID()} {
+		_, err := source.For(repoID, dir, 0, nil)
+		if !errors.Is(err, dhtx.ErrDiscoveryOff) {
+			t.Fatalf("For(%q) error %v, want dhtx.ErrDiscoveryOff from the DHT path", repoID, err)
+		}
 	}
 }
 
@@ -61,7 +66,7 @@ func TestForRefusesAGot1StringThatIsNeither(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("GOT_DHT", "off")
-	for _, bad := range []string{"got1oops.json", "got1", "got1" + "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"} {
+	for _, bad := range []string{"got1oops.json", "got1", "got1" + "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!", "got2", "got2oops.json"} {
 		_, err := source.For(bad, dir, 0, nil)
 		if err == nil {
 			t.Fatalf("For(%q) was accepted", bad)

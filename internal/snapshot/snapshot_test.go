@@ -5,7 +5,6 @@ package snapshot
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -34,8 +33,15 @@ func newKey(t *testing.T) *identity.Key {
 
 func newSnapshot(t *testing.T, key *identity.Key) *Snapshot {
 	t.Helper()
+	format := Format
+	var publicKey string
+	if key.PostQuantum() {
+		publicKey = base64.StdEncoding.EncodeToString(key.MLDSAPublicKey().Bytes())
+	} else {
+		format = LegacyFormat
+	}
 	return &Snapshot{
-		Format:       Format,
+		Format:       format,
 		Repository:   key.ID(),
 		Sequence:     1,
 		ObjectFormat: ObjectFormatSHA1,
@@ -56,6 +62,7 @@ func newSnapshot(t *testing.T, key *identity.Key) *Snapshot {
 		Upstream:    nil,
 		PublishedAt: "2026-11-27T00:00:00Z",
 		Extensions:  map[string]json.RawMessage{},
+		PublicKey:   publicKey,
 	}
 }
 
@@ -73,9 +80,9 @@ func signedSnapshot(t *testing.T) (*Snapshot, *identity.Key) {
 }
 
 func TestSignVerifyRoundTrip(t *testing.T) {
-	s, key := signedSnapshot(t)
-	if err := s.ValidateFor(key.Public()); err != nil {
-		t.Fatalf("ValidateFor: %v", err)
+	s, _ := signedSnapshot(t)
+	if err := s.ValidateForRepository(); err != nil {
+		t.Fatalf("ValidateForRepository: %v", err)
 	}
 }
 
@@ -134,7 +141,7 @@ func TestCanonicalBytesIgnoresSignatureField(t *testing.T) {
 }
 
 func TestDecodeEncodeRoundTrip(t *testing.T) {
-	s, key := signedSnapshot(t)
+	s, _ := signedSnapshot(t)
 	data, err := s.Encode()
 	if err != nil {
 		t.Fatalf("encode: %v", err)
@@ -143,7 +150,7 @@ func TestDecodeEncodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if err := got.ValidateFor(key.Public()); err != nil {
+	if err := got.ValidateForRepository(); err != nil {
 		t.Fatalf("decoded snapshot failed validation: %v", err)
 	}
 	if got.Signature != s.Signature {
@@ -199,24 +206,28 @@ func TestVerifyRejectsTampering(t *testing.T) {
 		{"dropped signature", func(s *Snapshot) { s.Signature = "" }},
 		{"signature garbage", func(s *Snapshot) { s.Signature = "not base64 !!" }},
 		{"signature truncated", func(s *Snapshot) { s.Signature = base64.StdEncoding.EncodeToString([]byte("short")) }},
+		{"public key", func(s *Snapshot) {
+			s.PublicKey = base64.StdEncoding.EncodeToString(newKey(t).MLDSAPublicKey().Bytes())
+		}},
+		{"malformed public key", func(s *Snapshot) { s.PublicKey = "not base64 !!" }},
 		{"extension", func(s *Snapshot) { s.Extensions["x"] = json.RawMessage(`{"a":1}`) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s, key := signedSnapshot(t)
+			s, _ := signedSnapshot(t)
 			tt.mutate(s)
-			if err := s.ValidateFor(key.Public()); err == nil {
-				t.Fatalf("ValidateFor accepted tampered snapshot (%s)", tt.name)
+			if err := s.ValidateForRepository(); err == nil {
+				t.Fatalf("ValidateForRepository accepted tampered snapshot (%s)", tt.name)
 			}
 		})
 	}
 }
 
-func TestValidateForRejectsWrongKey(t *testing.T) {
+func TestValidateForRepositoryRejectsWrongKey(t *testing.T) {
 	s, _ := signedSnapshot(t)
-	other := newKey(t)
-	if err := s.ValidateFor(other.Public()); err == nil {
-		t.Fatal("ValidateFor accepted a snapshot signed by another key")
+	s.PublicKey = base64.StdEncoding.EncodeToString(newKey(t).MLDSAPublicKey().Bytes())
+	if err := s.ValidateForRepository(); err == nil {
+		t.Fatal("ValidateForRepository accepted a snapshot signed by another key")
 	}
 }
 
@@ -226,14 +237,40 @@ func TestSignerCannotForgeAnotherRepository(t *testing.T) {
 	attacker := newKey(t)
 	s := newSnapshot(t, attacker)
 	s.Repository = victim.ID()
-	if err := s.Validate(); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
 	if err := s.Sign(attacker); err != nil {
 		t.Fatalf("sign: %v", err)
 	}
-	if err := s.ValidateFor(victim.Public()); err == nil {
-		t.Fatal("snapshot claiming another repository ID validated against the victim key")
+	if err := s.ValidateForRepository(); err == nil {
+		t.Fatal("snapshot claiming another repository ID validated")
+	}
+}
+
+func TestLegacySnapshotRequiresExplicitOptIn(t *testing.T) {
+	key, err := identity.GenerateLegacy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newSnapshot(t, key)
+	if s.Format != LegacyFormat || s.PublicKey != "" {
+		t.Fatalf("legacy fixture format=%d publicKey=%q", s.Format, s.PublicKey)
+	}
+	canonical, err := s.CanonicalBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(canonical, []byte(legacySigningDomain)) || bytes.Contains(canonical, []byte("publicKey")) {
+		t.Fatalf("legacy canonical encoding changed: %q", canonical)
+	}
+	if err := s.Sign(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvAllowLegacy, "")
+	if err := s.ValidateForRepository(); !errors.Is(err, ErrLegacyAuthentication) {
+		t.Fatalf("legacy default error = %v, want ErrLegacyAuthentication", err)
+	}
+	t.Setenv(EnvAllowLegacy, "1")
+	if err := s.ValidateForRepository(); err != nil {
+		t.Fatalf("legacy opt-in verification: %v", err)
 	}
 }
 
@@ -380,5 +417,5 @@ func TestDigestUsesUnverifiedContent(t *testing.T) {
 
 func newTestID(t *testing.T) string {
 	t.Helper()
-	return identity.RepoIDFromPublic(make(ed25519.PublicKey, ed25519.PublicKeySize))
+	return newKey(t).ID()
 }

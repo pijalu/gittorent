@@ -27,7 +27,7 @@ func TestCLIInitAutoStartsAndRegisters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("got init: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "repository got1") {
+	if !strings.Contains(out, "repository got2") {
 		t.Fatalf("got init output %q, want the repository ID", out)
 	}
 	// The daemon the init command started is still there and serves the

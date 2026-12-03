@@ -155,7 +155,7 @@ func startSeedingDaemon(t *testing.T, h *harness) *daemonProc {
 		"GOT_CACHE="+filepath.Join(daemonRoot, "cache"))
 	gitDir := strings.TrimSpace(gittest.Git(t, h.repoDir, "rev-parse", "--absolute-git-dir"))
 	out, err := d.runGot("daemon", "repo", "add", gitDir)
-	if err != nil || !strings.Contains(out, "got1") {
+	if err != nil || !strings.Contains(out, "got2") {
 		t.Fatalf("daemon repo add %s: %v\n%s", gitDir, err, out)
 	}
 	return d

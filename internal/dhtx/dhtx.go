@@ -5,11 +5,12 @@
 // serverless BitTorrent DHT (BEP-44 mutable items, plan.md §9.3).
 //
 // The mapping is a pure function of the repository ID: the rendezvous target is
-// sha1(pubkey ‖ salt), the item is signed by the repository key that the ID
-// already encodes, and the value names the snapshot torrent by info-hash. No
-// server, registry or second key exists in the path, so resolving a name never
-// adds a trust anchor: discovery decides what to request, and the snapshot
-// signature decides what is accepted (§9.4).
+// sha1(discovery pubkey ‖ salt), and the item is signed by the Ed25519 discovery
+// key that both ID generations encode. For got2 this key only routes discovery;
+// the separate ML-DSA-87 key authenticates the snapshot. The value names the
+// snapshot torrent by info-hash, so resolving a name never adds a trust anchor:
+// discovery decides what to request, and the snapshot signature decides what is
+// accepted (§9.4).
 package dhtx
 
 import (
@@ -43,8 +44,9 @@ const infoHashHexLen = 40
 var ErrBadItem = errors.New("invalid dht item")
 
 // ErrUnsigned reports an item at the rendezvous target whose signature does not
-// verify under the repository key. Nodes accept anything at a target, so this is
-// the only check that binds an item to a repository (§9.4).
+// verify under the Ed25519 discovery key. Nodes accept anything at a target, so
+// this check binds routing to the repository ID, not content authentication
+// (§9.4).
 var ErrUnsigned = errors.New("dht item is not signed by the repository key")
 
 // ErrNoItem reports a rendezvous target with no valid item.

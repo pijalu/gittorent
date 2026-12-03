@@ -22,7 +22,6 @@ import (
 	"github.com/pijalu/gittorent/internal/artifact"
 	"github.com/pijalu/gittorent/internal/fsx"
 	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/mirror"
 	"github.com/pijalu/gittorent/internal/pointer"
 	"github.com/pijalu/gittorent/internal/snapshot"
@@ -365,11 +364,7 @@ func verifySnapshot(data []byte, wantRepository string) (*snapshot.Snapshot, err
 	if wantRepository != "" && snap.Repository != wantRepository {
 		return nil, fmt.Errorf("%w: pointer names %s, requested %s", ErrRepositoryMismatch, snap.Repository, wantRepository)
 	}
-	pub, err := identity.ParseRepoID(snap.Repository)
-	if err != nil {
-		return nil, err
-	}
-	if err := snap.ValidateFor(pub); err != nil {
+	if err := snap.ValidateForRepository(); err != nil {
 		return nil, err
 	}
 	return snap, nil

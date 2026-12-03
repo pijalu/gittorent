@@ -36,14 +36,14 @@ const (
 
 // Resolver turns a repository ID into snapshot bytes and peers using nothing but
 // the DHT. It satisfies the consumer source interface `fetch.Source`
-// structurally, so `got clone got1…` runs the same verification pipeline as a
+// structurally, so `got clone got2…` runs the same verification pipeline as a
 // magnet or a pointer file.
 //
 // Everything it returns is untrusted: the item only names bytes, and the
 // signature plus the signed digests still decide what is accepted (§9.4).
 type Resolver struct {
-	// RepoID is the repository name being resolved; it decodes to the key that
-	// authenticates the item.
+	// RepoID is the repository name being resolved; it decodes to the Ed25519
+	// discovery key that authenticates only the BEP-44 routing item.
 	RepoID string
 	// RepoDir is the verified client state directory for RepoID. Its sequence
 	// makes rollback detectable.

@@ -35,14 +35,22 @@ other remote.
 
 ## Identity
 
-`got init` creates one Ed25519 key per repository under `<git-dir>/got/keys/repository.ed25519`
-(mode `0600`) and derives the repository's public name from it, e.g.
-`got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq`. The name is self-certifying: it is a
-hash of the public key, so a locator cannot be redirected to a different project without the
-consumer noticing.
+`got init` creates two independent keys per repository: an ML-DSA-87 key that authenticates
+snapshots and an Ed25519 key used only for BEP-44 discovery routing. The PKCS#8 key pair lives at
+`<git-dir>/got/keys/repository.mldsa87.pem` (mode `0600`). Its public name is `got2` plus lowercase
+base32 of the 32-byte discovery public key followed by the 48-byte SHA-384 digest of the ML-DSA-87
+public key (132 characters total). Every signed snapshot carries the ML-DSA-87 public key; the
+consumer checks both its signature and its digest against that ID. Discovery can therefore locate
+content, but cannot authenticate it.
 
-Losing the key loses the identity — consumers reject snapshots signed by a different repository
-ID. Never commit it; it is inside `.git`, not in the working tree.
+Losing the key pair loses the identity — consumers reject snapshots signed by a different
+repository ID. Never commit it; it is inside `.git`, not in the working tree.
+
+Existing got1 repositories are not silently rotated. Run `got init --post-quantum` to retain the
+Ed25519 discovery key, add an ML-DSA-87 key and continue the sequence under a new got2 ID. The old
+`repository.ed25519` file remains for recovery, and the new ID must be shared. Fetching legacy
+Ed25519-only snapshots requires the temporary explicit override `GOT_ALLOW_LEGACY_ED25519=1`;
+new publications always use ML-DSA-87.
 
 ## Chunks, and why forks are cheap
 
@@ -63,11 +71,11 @@ remains: a fork seeds its upstream's chunks only when it publishes with the same
 
 | locator | what it is | why you would use it |
 | --- | --- | --- |
-| **packed link** | `gotp1:…`, ~90 characters: repository key, sequence, snapshot info-hash, peers | sharing in a chat message; it survives a paste unedited |
+| **packed link** | `gotp2:…`, ~160 characters: got2 identity payload, sequence, snapshot info-hash, peers | sharing in a chat message; it survives a paste unedited |
 | **pointer file** | a small JSON file naming the newest snapshot and the peers serving it | local convenience, CI, a hand-off that is not public |
 | **magnet link** | `magnet:?xt=urn:btih:…` — the info-hash of the signed snapshot torrent, with optional `x.pe` peer hints | self-contained sharing; nothing mutable is transmitted |
 | **torrent file** | `…torrent` — the standard BitTorrent document for the snapshot torrent, with the publisher's addresses under `nodes` | a file can travel where a message cannot: an attachment, a USB stick, a download directory, a script |
-| **repository name** | `got1…`, resolved through a signed BEP-44 DHT item | discovery with no link at all |
+| **repository name** | `got2…`, resolved through a BEP-44 DHT item signed by the discovery key | discovery with no link at all |
 
 All five are **hints, never trust roots**. A locator decides *where* bytes are; the signature and
 the signed digests decide *what* they are. A hostile pointer, magnet, torrent file or packed link
@@ -75,25 +83,15 @@ can therefore only make a client fetch bytes that fail verification.
 
 ### What a shareable link is made of
 
-A publication has four facts a remote consumer cannot derive: the repository key (32 bytes, which
-is the identity), the pinned sequence (1-9 bytes), the snapshot info-hash (20 bytes) and the peers
-to ask (7 bytes each for an IPv4 address and port). The packed link is exactly those, varint-packed
-and base64url-encoded:
+A publication has four facts a remote consumer cannot derive: the repository identity payload,
+the pinned sequence (1-9 bytes), the snapshot info-hash (20 bytes) and the peers to ask (7 bytes
+each for an IPv4 address and port). Gotp2 carries the 80-byte got2 payload, so the common one-peer
+form is about 160 characters after binary packing and base64url encoding. Legacy gotp1 retains the
+32-byte got1 payload and its original wire format; prefix/version mismatches are rejected.
 
-| representation of the same publication | length |
-| --- | --- |
-| pointer file as written (JSON, with local paths) | 483 characters |
-| that JSON, gzipped and base64url-encoded | 459 characters |
-| the same JSON with the local paths stripped, gzipped | 326 characters |
-| magnet link | 168 characters |
-| **packed link** | **89 characters** |
-| `.torrent` file for the same snapshot | 189 bytes |
-
-Compressing the JSON is the worst of the options: the document is small, so gzip's header, the
-redundant JSON keys and base64's 33% expansion cost more than the repetition they remove. And a
-pointer file is not portable in the first place — its `snapshot` and `artifacts` entries name paths
-on the publishing machine. The packed link carries identity and digests instead of paths, which is
-both shorter and correct off-host. The one thing it omits, the artifact list, is in the signed
+A pointer file is not portable in the first place — its `snapshot` and `artifacts` entries name
+paths on the publishing machine. The packed link carries identity and digests instead of paths,
+which is compact and correct off-host. The one thing it omits, the artifact list, is in the signed
 snapshot, so it is fetched, not trusted.
 
 A packed link expands to a magnet link internally, so a consumer runs the magnet path — one
@@ -108,9 +106,11 @@ that was shared, and the same clone must pick up later publications when it pull
 by writing a marker into `origin`:
 
 ```console
-$ got clone gotp1:AcYp3Dv…ACJ5Kw copy
-$ git -C copy config --get remote.origin.url
-got::follow:gotp1:AcYp3Dv…ACJ5Kw
+$ got clone gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8fg /tmp/got-docs/copy
+Cloning into '/tmp/got-docs/copy'...
+remote origin got::follow:gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8fg
+$ git -C /tmp/got-docs/copy config --get remote.origin.url
+got::follow:gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8fg
 ```
 
 The clone used the pin, so the checkout is the shared state. A later `got pull` or `git pull` reads
@@ -162,7 +162,7 @@ addresses and needs nothing else — the hints are the whole network definition
 its publisher chose, so such a link never touches the DHT. A link that names its
 swarm by info-hash alone (`magnet:?xt=urn:btih:<hash>` with no `x.pe`) is
 usable wherever discovery is on: the same DHT announces that make a
-name-only `got1…` clone work also answer per info-hash, so the snapshot and
+name-only `got2…` clone work also answer per info-hash, so the snapshot and
 every chunk are found without a single explicit address, and the client
 announces what it just verified like any other swarm member. With `GOT_DHT=off`
 (or `--offline`) the peer-less link is refused up front, naming the remedy:
@@ -204,7 +204,8 @@ repository (7 MB of history) plans 13 chunks at the default.
 
 Fixed and load-bearing — every consumer runs it before a single object reaches Git:
 
-1. Ed25519 signature over the canonical snapshot bytes.
+1. ML-DSA-87 signature over the canonical snapshot v2 bytes, with the signed public key bound to
+   the got2 ID's SHA-384 commitment. Legacy Ed25519/v1 input requires `GOT_ALLOW_LEGACY_ED25519=1`.
 2. Repository ID and snapshot format.
 3. Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is
    fatal.
@@ -229,7 +230,7 @@ failures, or the reverse.
 ```
 ~/.cache/got/cache.lock                    cache-root lock: shared by fetch and the serving
                                            commands, exclusive for prune
-~/.cache/got/repos/got1dxy6zo45ewhdfw5qzipj3zsbllr5hhjogwolsux7qlscbxmgbqia
+~/.cache/got/repos/<got2-repository-id>
   mirror.git/                 verified bare mirror; upload-pack serves this
   snapshots/<sequence>.json   verified snapshot history
   state.json                  highest verified sequence + digest (rollback guard)
@@ -248,27 +249,17 @@ That layout only grows, by design: a verified snapshot stays so the clone keeps 
 so the guard keeps its evidence. A subscriber to an active repository therefore ends up holding every
 publication it ever saw, one cumulative chunk pack each. Two commands bound it:
 
-The numbers below come from a real five-publication cache (edited for length):
+The numbers below come from a real two-publication cache:
 
 ```console
-$ got cache info
-cache /tmp/gotdoc-cache
-chunks 5 packs 3619 bytes
-repositories 1 total 38292 bytes
-repository got1n7n2zlhlbrpxr6h3juvmpl6l44skcdj3dxrzsvestlgjzvysyrfq
-  sequence 5
-  snapshots 5 1,2,3,4,5
-  bytes 34673
-
-$ got cache prune --keep 2 --dry-run
-would remove …/repos/got1n7n2….json (801 bytes): got1n7n2… sequence 1: superseded, keep 2
-would remove …/repos/got1n7n2….json (863 bytes): got1n7n2… sequence 2: superseded, keep 2
-would remove …/chunks/chunk-38e5e2a1….pack (466 bytes): chunk pack no retained snapshot references
-would remove …/chunks/chunk-38e5e2a1….pack.torrent (161 bytes): chunk pack no retained snapshot references
-would remove …/chunks/chunk-c52ff433….pack (212 bytes): chunk pack no retained snapshot references
-would remove …/chunks/chunk-c52ff433….pack.torrent (161 bytes): chunk pack no retained snapshot references
-would remove 6 files 2664 bytes
-kept got1n7n2…. sequences [3 4 5]
+$ got cache info --cache /tmp/got-pq-quickstart.CP0X4y/consumer-cache-2
+cache /tmp/got-pq-quickstart.CP0X4y/consumer-cache-2
+chunks 2 packs 783 bytes
+repositories 1 total 51191 bytes
+repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+  sequence 2
+  snapshots 2 1,2
+  bytes 50408
 ```
 
 `prune` keeps the newest `--keep` snapshots, every snapshot at or above the sequence the state

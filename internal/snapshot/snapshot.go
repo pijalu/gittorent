@@ -8,26 +8,36 @@ package snapshot
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/refs"
 )
 
-// Format is the snapshot schema version produced by this implementation.
-const Format = 1
+// Format is the post-quantum snapshot schema produced by this implementation.
+// LegacyFormat remains readable only with explicit operator opt-in.
+const (
+	LegacyFormat = 1
+	Format       = 2
+
+	// EnvAllowLegacy permits Ed25519-only v1 snapshots for migration only.
+	// New publications always use ML-DSA-87 and never consult this setting.
+	EnvAllowLegacy = "GOT_ALLOW_LEGACY_ED25519"
+)
 
 // ObjectFormatSHA1 is the only Git object format supported by the MVP.
 const ObjectFormatSHA1 = "sha1"
 
-// Artifact kinds and roles. Snapshot v1 carries full chunks only: the delta
-// role and the prerequisite list it needed were removed from the schema,
+// Artifact kinds and roles. Snapshots v1 and v2 carry full chunks only: the
+// delta role and the prerequisite list it needed were removed from the schema,
 // because content-addressed chunks already make updates incremental and a
 // delta could never be a self-contained, fork-seedable artifact (plan.md
 // §1.2 decision 3).
@@ -46,8 +56,11 @@ const (
 	MaxSnapshotBytes = 1 << 20
 )
 
-// signingDomain separates snapshot signatures from any other use of the key.
-const signingDomain = "got/snapshot/v1\x00"
+// Signing domains separate both protocol generations and every other key use.
+const (
+	legacySigningDomain = "got/snapshot/v1\x00"
+	signingDomain       = "got/snapshot/v2\x00"
+)
 
 var (
 	// ErrBadSignature reports a signature that does not verify.
@@ -56,6 +69,8 @@ var (
 	ErrInvalidSnapshot = errors.New("invalid snapshot")
 	// ErrUnsupported reports a well-formed record this build cannot use.
 	ErrUnsupported = errors.New("unsupported snapshot")
+	// ErrLegacyAuthentication rejects Ed25519-only snapshots unless explicitly enabled.
+	ErrLegacyAuthentication = errors.New("legacy Ed25519 snapshot authentication is disabled")
 )
 
 // Head identifies the default branch and its commit.
@@ -87,7 +102,10 @@ type Snapshot struct {
 	Upstream     *string                    `json:"upstream"`
 	PublishedAt  string                     `json:"publishedAt"`
 	Extensions   map[string]json.RawMessage `json:"extensions"`
-	Signature    string                     `json:"signature"`
+	// PublicKey carries the base64 ML-DSA-87 key in v2. Its SHA-384 digest is
+	// committed by the got2 repository ID. It is empty and omitted in v1.
+	PublicKey string `json:"publicKey,omitempty"`
+	Signature string `json:"signature"`
 }
 
 // Decode strictly parses a snapshot, rejecting unknown top-level fields so a
@@ -131,23 +149,41 @@ func (s *Snapshot) CanonicalBytes() ([]byte, error) {
 		return nil, fmt.Errorf("encode canonical snapshot: %w", err)
 	}
 	body := bytes.TrimRight(buf.Bytes(), "\n")
-	out := make([]byte, 0, len(signingDomain)+len(body))
-	out = append(out, signingDomain...)
+	domain := signingDomain
+	if s.Format == LegacyFormat {
+		domain = legacySigningDomain
+	}
+	out := make([]byte, 0, len(domain)+len(body))
+	out = append(out, domain...)
 	return append(out, body...), nil
 }
 
-// Sign sets the signature field using the repository key.
+// Sign sets the signature using the key's generation-matching algorithm.
 func (s *Snapshot) Sign(key *identity.Key) error {
+	if key.PostQuantum() && s.Format != Format || !key.PostQuantum() && s.Format != LegacyFormat {
+		return fmt.Errorf("%w: key and snapshot format %d do not match", ErrUnsupported, s.Format)
+	}
+	if key.PostQuantum() {
+		s.PublicKey = base64.StdEncoding.EncodeToString(key.MLDSAPublicKey().Bytes())
+	}
 	msg, err := s.CanonicalBytes()
 	if err != nil {
 		return err
 	}
-	s.Signature = base64.StdEncoding.EncodeToString(key.Sign(msg))
+	sig, err := key.SignSnapshot(msg)
+	if err != nil {
+		return err
+	}
+	s.Signature = base64.StdEncoding.EncodeToString(sig)
 	return nil
 }
 
-// Verify checks the signature against a repository public key.
+// Verify checks a legacy Ed25519 signature. It deliberately rejects v2 so the
+// BEP-44 discovery key can never be substituted for the ML-DSA-87 key.
 func (s *Snapshot) Verify(pub ed25519.PublicKey) error {
+	if s.Format != LegacyFormat {
+		return fmt.Errorf("%w: Ed25519 verification is limited to snapshot v1", ErrUnsupported)
+	}
 	sig, err := base64.StdEncoding.DecodeString(s.Signature)
 	if err != nil {
 		return fmt.Errorf("%w: signature is not base64: %v", ErrBadSignature, err)
@@ -177,16 +213,10 @@ func (s *Snapshot) Digest() (string, error) {
 }
 
 // Validate checks structure and internal consistency. It does not check the
-// signature; use ValidateFor for untrusted input.
+// signature; use ValidateForRepository for untrusted input.
 func (s *Snapshot) Validate() error {
-	if s.Format != Format {
-		return fmt.Errorf("%w: format %d, this build supports %d", ErrUnsupported, s.Format, Format)
-	}
-	if s.ObjectFormat != ObjectFormatSHA1 {
-		return fmt.Errorf("%w: object format %q, this build supports %q", ErrUnsupported, s.ObjectFormat, ObjectFormatSHA1)
-	}
-	if _, err := identity.ParseRepoID(s.Repository); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
+	if err := s.validateFormatAndIdentity(); err != nil {
+		return err
 	}
 	if s.Sequence < 1 {
 		return fmt.Errorf("%w: sequence %d must be positive", ErrInvalidSnapshot, s.Sequence)
@@ -210,9 +240,32 @@ func (s *Snapshot) Validate() error {
 	return validateArtifacts(s.Artifacts)
 }
 
-// ValidateFor validates structure, binds the record to pub, and verifies the
-// signature. Call this on every descriptor received from the network.
+func (s *Snapshot) validateFormatAndIdentity() error {
+	if s.Format != LegacyFormat && s.Format != Format {
+		return fmt.Errorf("%w: format %d, this build supports %d and legacy %d", ErrUnsupported, s.Format, Format, LegacyFormat)
+	}
+	if s.ObjectFormat != ObjectFormatSHA1 {
+		return fmt.Errorf("%w: object format %q, this build supports %q", ErrUnsupported, s.ObjectFormat, ObjectFormatSHA1)
+	}
+	if s.Format == LegacyFormat {
+		if _, err := identity.ParseLegacyRepoID(s.Repository); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
+		}
+		if s.PublicKey != "" {
+			return fmt.Errorf("%w: legacy snapshot carries an ML-DSA public key", ErrInvalidSnapshot)
+		}
+		return nil
+	}
+	_, err := s.mldsaPublicKey()
+	return err
+}
+
+// ValidateFor validates a legacy snapshot against an Ed25519 key. New callers
+// handling untrusted input use ValidateForRepository to select the safe path.
 func (s *Snapshot) ValidateFor(pub ed25519.PublicKey) error {
+	if s.Format != LegacyFormat {
+		return fmt.Errorf("%w: legacy validation received format %d", ErrUnsupported, s.Format)
+	}
 	if err := s.Validate(); err != nil {
 		return err
 	}
@@ -220,6 +273,63 @@ func (s *Snapshot) ValidateFor(pub ed25519.PublicKey) error {
 		return fmt.Errorf("%w: repository %q does not match key %q", ErrInvalidSnapshot, got, want)
 	}
 	return s.Verify(pub)
+}
+
+// ValidateForRepository validates and authenticates either generation against
+// the identity in the record. Ed25519-only v1 requires explicit migration opt-in;
+// v2 always requires ML-DSA-87 and binds the supplied key to the got2 ID.
+func (s *Snapshot) ValidateForRepository() error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if s.Format == LegacyFormat {
+		if os.Getenv(EnvAllowLegacy) != "1" {
+			return fmt.Errorf("%w; set %s=1 only while migrating to got2/ML-DSA-87", ErrLegacyAuthentication, EnvAllowLegacy)
+		}
+		pub, err := identity.ParseLegacyRepoID(s.Repository)
+		if err != nil {
+			return err
+		}
+		return s.Verify(pub)
+	}
+	return s.verifyMLDSA()
+}
+
+func (s *Snapshot) mldsaPublicKey() (*mldsa.PublicKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(s.PublicKey)
+	if err != nil {
+		return nil, fmt.Errorf("%w: ML-DSA public key is not base64", ErrInvalidSnapshot)
+	}
+	pub, err := mldsa.NewPublicKey(mldsa.MLDSA87(), raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: ML-DSA-87 public key: %v", ErrInvalidSnapshot, err)
+	}
+	if err := identity.VerifyMLDSARepoID(s.Repository, pub); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
+	}
+	return pub, nil
+}
+
+func (s *Snapshot) verifyMLDSA() error {
+	pub, err := s.mldsaPublicKey()
+	if err != nil {
+		return err
+	}
+	sig, err := base64.StdEncoding.DecodeString(s.Signature)
+	if err != nil {
+		return fmt.Errorf("%w: signature is not base64: %v", ErrBadSignature, err)
+	}
+	if len(sig) != mldsa.MLDSA87().SignatureSize() {
+		return fmt.Errorf("%w: ML-DSA-87 signature is %d bytes", ErrBadSignature, len(sig))
+	}
+	msg, err := s.CanonicalBytes()
+	if err != nil {
+		return err
+	}
+	if err := mldsa.Verify(pub, msg, sig, nil); err != nil {
+		return fmt.Errorf("%w: %v", ErrBadSignature, err)
+	}
+	return nil
 }
 
 // ArtifactByInfoHash returns the artifact with the given info-hash.

@@ -22,7 +22,7 @@ import (
 // credential file whose records hold a salted, memory-hard (scrypt) password
 // hash, verified by constant-time comparison, with per-user/source throttling
 // on repeated failures. Credentials authorize daemon operations only; they
-// are never Ed25519 identities and never relax client-side verification.
+// are never repository signing identities and never relax client verification.
 
 const (
 	// scrypt parameters: memory-hard by construction (32 MiB per

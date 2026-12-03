@@ -169,7 +169,7 @@ func peerlessPacked(t *testing.T) string {
 		t.Fatalf("identity.Generate: %v", err)
 	}
 	link := packed.Link{
-		Public:           key.Public(),
+		RepositoryID:     key.ID(),
 		Sequence:         1,
 		SnapshotInfoHash: strings.Repeat("8", 40),
 	}

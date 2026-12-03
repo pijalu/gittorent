@@ -29,7 +29,7 @@ func testRepository() []byte { return bytes.Repeat([]byte{9}, 32) }
 func testPackedLink(t *testing.T) string {
 	t.Helper()
 	uri, err := packed.Link{
-		Public:           testRepository(),
+		RepositoryID:     identity.RepoIDFromPublic(testRepository()),
 		Sequence:         2,
 		SnapshotInfoHash: "b73d4b9215cf138fc16d56bae909f494df863696",
 		Peers:            []string{"192.168.0.137:58540"},

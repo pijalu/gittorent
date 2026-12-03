@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pijalu/gittorent/internal/fetch"
 	"github.com/pijalu/gittorent/internal/gitlocal"
 	"github.com/pijalu/gittorent/internal/publish"
 )
@@ -48,6 +50,27 @@ func TestCloneWithoutGitOnPath(t *testing.T) {
 	requireRun(t, "clone", "--pointer", pointerPath, target)
 	requireCloneContents(t, target, head)
 	requireCanonicalGitReads(t, gitBin, target)
+}
+
+// TestResolvePointerChecksExpectedRepository covers #39: --id is both a
+// repository-name locator on its own and an identity pin beside --pointer.
+func TestResolvePointerChecksExpectedRepository(t *testing.T) {
+	root := t.TempDir()
+	sourceDir := filepath.Join(root, "source")
+	head := authorSourceRepository(t, sourceDir)
+	pointerPath := filepath.Join(root, "pointer.json")
+	seeded := publishSource(t, sourceDir, pointerPath)
+	t.Cleanup(seeded.Seeder.Close)
+	t.Setenv("GOT_NO_DAEMON", "1")
+
+	out := captureRun(t, "resolve", "--pointer", pointerPath, "--id", seeded.Repository)
+	if !strings.Contains(out, "ref refs/heads/main "+head) {
+		t.Fatalf("got resolve with matching identity = %q, want head %s", out, head)
+	}
+	err := run([]string{"resolve", "--pointer", pointerPath, "--id", "got1wrong"})
+	if !errors.Is(err, fetch.ErrRepositoryMismatch) {
+		t.Fatalf("got resolve with wrong identity error = %v, want ErrRepositoryMismatch", err)
+	}
 }
 
 // requireGitBinary returns canonical git's absolute path, captured before PATH is

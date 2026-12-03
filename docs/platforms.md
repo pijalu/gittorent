@@ -77,8 +77,11 @@ These are real differences in what the platform can express, not bugs to be fixe
 
 ## Requirements per platform
 
-- **Go ≥ 1.26** (declared in `go.mod`) to build; no C toolchain — every target builds with
-  `CGO_ENABLED=0`, which is what `make cross` and the release workflow use.
+- **Go ≥ 1.27** (declared in `go.mod`) to build; no C toolchain — every target builds with
+  `CGO_ENABLED=0`, which is what `make cross` and the release workflow use. Go 1.27 is required
+  for `crypto/mldsa`, ML-DSA-87 PKCS#8/X.509 and TLS.
+- **macOS 13 or later.** Go 1.27's Darwin minimum is macOS 13, so binaries built with the required
+  toolchain cannot support macOS 12 or earlier. Linux and Windows retain their existing targets.
 - **git ≥ 2.40** (`internal/gitx.MinVersion`) is a *test and interop* requirement, not a runtime
   one: `got` runs its whole local vocabulary — including `got clone`, `got pull` and `got daemon`
   — with no git on `PATH`. The paths that stay canonical-only are `upload-pack`, i.e. serving
@@ -129,14 +132,13 @@ What must hold, and what the script asserts:
 - a consumer that has never seen this repository downloads the snapshot over the wire and lands
   refs identical to the publisher's, with `git fsck --strict` clean.
 
-Real output, this repository at sequence 1 (paths shortened):
+Real output, this repository at sequence 1 (paths shortened and legacy got1/gotp1 identifier
+lines omitted; current publications use got2/gotp2):
 
 ```
 $ make e2e-network
 e2e: building got and git-remote-got for the host and for linux/arm64
 e2e: publishing /Users/you/src/gittorrent
-share gotp1:ATR7d6BG9z6QA7HTzGSra06RrdBa-b5NLN8JuH22npCwAbETFBSm3fQrjpki4J9bBdFMDXbQAQTAqACJ6XE
-repository got1gr5xpicg647jaa5r2pggjk3lj2i23uc27g7e2lg7bg4h3nu6scya
 sequence 1
 e2e: announces 192.168.0.137:59761 (dialable, not loopback, not wildcard)
 e2e: listen sockets for pid 23118:
@@ -146,7 +148,6 @@ got     23118 muaddib   12u  IPv4 0xf2e8eb78aad4c08f      0t0  UDP *:59761
 got     23118 muaddib   13u  IPv6 0x75500683239ca9fe      0t0  UDP *:59761
 e2e: cloning inside golang:1.27, dialing 192.168.0.137:59761
 Cloning into '/e2e/clone'...
-remote origin got::follow:gotp1:ATR7d6BG9z6QA7HTzGSra06RrdBa-b5NLN8JuH22npCwAbETFBSm3fQrjpki4J9bBdFMDXbQAQTAqACJ6XE
 e2e: refs downloaded:
 refs/heads/main 6ba8374650d9eccdb82832376699c12a3aa198c6
 refs/remotes/origin/HEAD 6ba8374650d9eccdb82832376699c12a3aa198c6
@@ -193,8 +194,6 @@ nat: preparing a bare copy of /Users/you/src/gittorrent
 nat: running the namespaces inside alpine:3.20 (privileged: namespaces, nftables, ip_forward)
 nat: router: masquerade on wan0, forward 7000 -> 10.9.0.2:6881, no hairpin
 nat: lan reaches wan and is masqueraded
-share gotp1:AYV5N_lBGSSM2PGXWlFreJKg01MnBD8hU2b9TCx_Dku1AQhGbV55pL3quPnHSuUOJCPXg7hFAQQKCQACGuE
-repository got1qv4tp6kbdesizwhrs5nfc23yskqnguzhaq7scu3g7vgcy7yojo2q
 sequence 1
 nat: announced seed address: 10.9.0.2:6881
 nat: announce is the private LAN address, as a host behind a NAT should
@@ -256,7 +255,6 @@ testigd: soap: mapped TCP 6882 -> 10.9.0.2:6882
 nat: announce carries the gateway's external address 198.51.100.1:6882
 nat: cloning from wan with only the share string (no --peer, no address typed)
 Cloning into '/tmp/clone2'...
-remote origin got::follow:gotp1:AZzSYZqRtnrtzOyk2EfnXIi9qsZIyYMlPGHemwj5hLxAAvOFJ37oGY793jfF7sOIg3gZ8ppPAgQKCQACGuIExjNkARri
 nat: OK: a publisher behind a NAT became reachable through its own UPnP mapping (468b00aaef522190c3dd02f56e4afd163bef084b)
 ```
 
@@ -303,7 +301,6 @@ announce http://192.168.0.137:56974/announce
 interop: rewrote 46 of 46 torrents to point at the tracker
 interop: downloading with aria2c in alpine:3.20
 b0667e|OK  |    78KiB/s|/dl/chunk-fc2b71eec082cdd064f29d6a68dc172d4dbcac034eccda8493413dc61283b2d5.pack
-02dfe8|OK  |    11KiB/s|/dl/got1agfokvrztjy4vncxlfn2gmimqlfjkcqofqxocjcsw62hsl7dhqya.1.snapshot.json
 interop: all 46 files are byte-identical after transfer through aria2c
 interop: OK: an independent BitTorrent client fetched a got publication
 ```

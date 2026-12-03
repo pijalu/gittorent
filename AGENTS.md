@@ -80,10 +80,10 @@ internal/gitlocal/      go-git engine: the local repository vocabulary (discover
                         upstream tip), tag, remote, local clone, identity) and the same Ops
                         pack/index/refs/fsck operations, used when
                         git is absent; no wire protocol (upload-pack stays canonical)
-internal/identity/      Ed25519 key gen/load, repository ID (got1 + base32)
+internal/identity/      ML-DSA-87 authentication + Ed25519 BEP-44 discovery keys; got2 IDs
 internal/refs/          ref name + OID validation under the publication allowlist (syntactic;
                         canonical git check-ref-format stays the authority)
-internal/snapshot/      snapshot v1 schema, canonical bytes, sign/verify
+internal/snapshot/      snapshot v2 schema, canonical bytes, ML-DSA-87 sign/verify; gated v1 reader
 internal/chunk/         content-addressed chunk plan, pack bytes, publish-side verification
 internal/artifact/      staging, sha256, v1 torrent metainfo creation, VerifyData (piece hashes)
 internal/torrentx/      anacrolix/torrent client config: hybrid peer (download + serve),
@@ -94,12 +94,12 @@ internal/seed/          serve and announce everything a client cache holds (`got
 internal/pointer/       the pointer Resolver interface and the pointer file form (a local path
                         or file: URL); http(s) locators are refused loudly by the router
 internal/magnet/        magnet v1 link parse/encode + BEP-9 resolver (fetch.Source)
-internal/packed/        the gotp1: packed link — a publication in ~90 characters
+internal/packed/        the gotp2: packed link — a publication in ~160 characters (gotp1 readable)
                         (parse/render/canonicalise, fetch.Source over its peer hints)
 internal/dhtx/          BEP-44 signed items + the DHT resolver for a bare repository ID
                         (cancellation propagates, availability falls back to re-verified cache)
 internal/source/        locator routing: one string, one resolver — pointer file, magnet, packed
-                        link, torrent file, repository ID, follow; the disk wins over the got1 prefix
+                        link, torrent file, repository ID, follow; the disk wins over got1/got2 prefix routing
 internal/torrentfile/   the .torrent document form: a publication handed over as a file
                         (read, validate, render as its magnet link)
 internal/mirror/        the bare Git mirror a verified snapshot is applied to: index-pack per
@@ -138,7 +138,7 @@ make e2e         # end-to-end clone/fetch/pull tests against real git (loopback 
                  # including the ID-only multi-seeder clone over a private DHT
 ```
 
-Requires: `go` ≥ 1.26 and `git` ≥ 2.40 on `PATH` **for the test suite and the interop gate**, not for
+Requires: `go` ≥ 1.27 and `git` ≥ 2.40 on `PATH` **for the test suite and the interop gate**, not for
 `got` itself: the binary runs every base feature with no git installed. `make tools` once per toolchain bump;
 `make lint` (and therefore `make check`) fails with `run 'make tools'` if the pinned binaries
 are absent.

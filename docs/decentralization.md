@@ -23,43 +23,46 @@ channel, so the decentralisation is currently *verification-complete but discove
 
 | You keep | Why it matters |
 |---|---|
-| **The repository key** | It is the repository's identity. Nobody can issue it, suspend it, or revoke it. |
+| **The repository key pair** | Its got2 commitment is the repository's identity. Nobody can issue, suspend or revoke it. |
 | **A signed snapshot history** | Every state you ever verified stays locally verifiable forever. No server has to confirm it. |
 | **A plain bare Git mirror** | Your last verified copy is an ordinary bare repository: `git` alone can read it, even if `got` disappears. |
 
 If all three of those live on your machine, no outage, policy change, or shutdown elsewhere can
 take your history away from you. That is the concrete meaning of "user freedom" in this project.
 
-## 3. Identity: the repository *is* its key
+## 3. Identity: the repository *is* its key commitment
 
-- A repository ID looks like `got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha` and is
-  just `got1` plus the base32 of an Ed25519 public key. Knowing the ID means knowing how to check
-  every signature that claims to belong to that repository.
-- That one key does three jobs: it signs snapshots, it signs the discovery record that points to
-  the newest snapshot, and it is the name you share. There is no certificate, no domain name, no
-  registry, and no second key to leak.
-- **Consequence, stated plainly:** losing the key ends the identity — nothing can reissue it — and
-  stealing the key *is* the identity. There is no help desk in a system with no authority.
-- Publishing keys sit at `<git-dir>/got/keys/repository.ed25519` with mode `0600` and are never
-  included in any artifact.
+- A current repository ID starts with `got2` and encodes an Ed25519 BEP-44 discovery public key
+  plus SHA-384 of an ML-DSA-87 authentication public key. Each v2 snapshot carries that ML-DSA-87
+  key; verifying its signature and checking the ID commitment authenticates the publication.
+- The two keys have deliberately different powers. Ed25519 signs only the discovery record that
+  points to the newest snapshot; ML-DSA-87 alone authenticates repository content. There is no
+  certificate, domain name or registry authority, and discovery never becomes a trust anchor.
+- **Consequence, stated plainly:** losing the key pair ends the identity — nothing can reissue it —
+  and stealing the ML-DSA-87 private key allows content forgery. There is no help desk in a system
+  with no authority.
+- The PKCS#8 key pair sits at `<git-dir>/got/keys/repository.mldsa87.pem` with mode `0600` and is
+  never included in any artifact. Explicit got1 migration retains the old discovery key file.
+- Existing got1 identities require `got init --post-quantum`; ordinary init never rotates one.
+  Legacy Ed25519-only fetches require `GOT_ALLOW_LEGACY_ED25519=1` as a temporary migration opt-in.
 
 ## 4. Discovery: three questions, no server
 
 | Question | Answer | Status |
 |---|---|---|
-| How do I find the newest snapshot for an ID? | a signed BEP-44 record in the DHT, keyed by the repository key | shipped |
+| How do I find the newest snapshot for an ID? | a BEP-44 record in the DHT, keyed and signed by the Ed25519 discovery key | shipped |
 | Who has the bytes? | DHT peer lookup per info-hash, PEX, plus `x.pe`/`--peer` hints | shipped |
 | How do I reach any node at all? | any reachable DHT node as a bootstrap point (`--bootstrap`, `GOT_DHT_BOOTSTRAP`) | shipped |
 
-`got clone got1…` and `got resolve --id got1…` use all three: look up the record, verify it against
-the repository key the ID encodes, ask `get_peers` for the snapshot's info-hash, fetch the snapshot
-as its own torrent, then verify it exactly like a pointer. The record never becomes a verification
+`got clone got2…` and `got resolve --id got2…` use all three: look up the record, verify it against
+the Ed25519 discovery key the ID encodes, ask `get_peers` for the snapshot's info-hash, fetch the snapshot
+as its own torrent, then authenticate its ML-DSA-87 signature exactly like a pointer. The record never becomes a verification
 step; it only names bytes.
 
 The pieces, in plain language:
 
-- **The signed record** is an ordinary BEP-44 mutable DHT item, signed with the repository key and
-  stored at `sha1(pubkey ‖ "got/v1")`. Its value is small: `v1|<info-hash of the snapshot torrent>`.
+- **The signed record** is an ordinary BEP-44 mutable DHT item, signed with the Ed25519 discovery key and
+  stored at `sha1(discovery-pubkey ‖ "got/v1")`. Its value is small: `v1|<info-hash of the snapshot torrent>`.
   It says *where bytes are*, never *what they are*, so the record cannot smuggle content.
 - **The snapshot is a torrent too.** Its info-hash names the exact bytes, so the record points at
   immutable content. That is why an out-of-date record cannot corrupt anything: it can only fail.
@@ -129,20 +132,18 @@ got clone --magnet 'magnet:?xt=urn:btih:...&x.pe=127.0.0.1:56023' work
 got clone --pointer /tmp/p.json work
 ```
 
-Target, once discovery lands:
+Name-only discovery is shipped too:
 
 ```sh
-# on the publisher
+# on the publisher: copy the got2 repository ID it prints
 got publish --repo .
-#   repository got1z26xz...  (nothing else to transmit)
 # on the consumer
-git clone got::got1z26xz475jtrz357a4d6at4rvxfwyqbkvxotjkggyefbgnvabagha work
+git clone got::<got2-repository-id> work
 ```
 
 The difference between the two is the whole point: a magnet or a pointer is a *thing you hand
-over*, an ID is *a name you can say out loud, write in a README, or print on a slide*. Today
-`git clone got::<repoID>` fails with an explicit "use a pointer or a magnet" error — the honest
-form of a missing mechanism, not a silent one.
+over*, an ID is *a name you can write in a README or print on a slide*. Both forms end at the same
+ML-DSA-87 snapshot verification; the ID only adds discovery.
 
 ## 7. Offline
 
@@ -164,8 +165,8 @@ form of a missing mechanism, not a silent one.
 Since discovery is unauthenticated input, it is worth being exact about the verification order
 that never changes (`plan.md` §3.1):
 
-1. Ed25519 signature over the canonical snapshot bytes, against the key the repository ID decodes
-   to.
+1. ML-DSA-87 signature over canonical snapshot v2 bytes, with the signed public key bound to the
+   got2 ID commitment. Legacy Ed25519/v1 requires the explicit migration environment override.
 2. Repository ID and format match the request.
 3. Sequence monotonicity against *your* cached state — lower is fatal, equal with a different
    digest is fatal.
@@ -199,7 +200,7 @@ content.
 | Can | Cannot |
 |---|---|
 | Drop, delay, reorder, or block your traffic | Modify bytes undetected — content addresses and signatures catch it |
-| Observe that you are fetching a given info-hash, and correlate IPs | Forge a snapshot without the repository key |
+| Observe that you are fetching a given info-hash, and correlate IPs | Forge a snapshot without the ML-DSA-87 repository authentication key |
 | Replay old bytes | Roll you back below the sequence you already verified |
 | Block you entirely | Prevent you from working from your cache |
 
@@ -210,7 +211,7 @@ holding.
 
 | Can | Cannot |
 |---|---|
-| Refuse to store or return the record | Forge the record — it is signed with the repository key |
+| Refuse to store or return the record | Forge the record — it is signed with the Ed25519 discovery key |
 | Return peers that are slow, dead, or hostile | Forge the snapshot the record points to |
 | Surround your node with hostile neighbours (eclipse) | Force acceptance of an older sequence |
 | Hide an update from you | Learn your private key or your cache contents |
@@ -219,17 +220,18 @@ Result: an eclipse attack makes a publication *invisible* to you, and in the wor
 on the last state you verified: **stale but authentic**. Freshness is monotone local state — an
 adversary can hide newer work, never substitute older work.
 
-### 9.4 Compromise of the publisher key
+### 9.4 Compromise of the publisher authentication key
 
 | Can | Cannot |
 |---|---|
 | Publish arbitrary snapshots for that repository ID | — nothing in the design can stop this |
 | Keep control until the operator rotates to a new identity | Take over *other* repositories |
 
-There is no revocation authority, by design. Mitigations are operational: keep the key at `0600`
-and off backup media you share, compare sequence numbers out of band with the publisher, and
-rotate to a successor ID — which requires the old key, so a stolen key is unrecoverable rather
-than recoverable-but-slow.
+There is no revocation authority, by design. Mitigations are operational: keep the ML-DSA-87 key
+pair at `0600` and off backup media you share, compare sequence numbers out of band with the
+publisher, and rotate to a successor ID. A stolen authentication key is unrecoverable rather than
+recoverable-but-slow. Explicit got1 migration is not revocation: it creates a new got2 identity
+that consumers must learn and pin.
 
 ### 9.5 What nobody can do
 

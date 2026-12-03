@@ -30,7 +30,7 @@ func testPackedLink(t *testing.T) string {
 		t.Fatalf("generate key: %v", err)
 	}
 	uri, err := packed.Link{
-		Public:           key.Public(),
+		RepositoryID:     key.ID(),
 		Sequence:         3,
 		SnapshotInfoHash: "c8fd1a5885a5f250f616b6d4ee04b6fca72064b6",
 		Peers:            []string{"192.168.0.137:58065"},
@@ -112,7 +112,7 @@ func TestLocationForPackedCanonicalises(t *testing.T) {
 // instead of being fetched as if it were a path.
 func TestLocationForRejectsBadPackedLinks(t *testing.T) {
 	link := testPackedLink(t)
-	for _, bad := range []string{"gotp1:", "gotp1:!!!!", link[:len(link)-4], "gotp2:" + strings.TrimPrefix(link, "gotp1:")} {
+	for _, bad := range []string{"gotp1:", "gotp2:", "gotp1:!!!!", "gotp2:!!!!", link[:len(link)-4], "gotp3:" + strings.TrimPrefix(link, packed.Prefix)} {
 		if _, err := (locators{packed: bad}).location(); err == nil {
 			t.Fatalf("location accepted %q", bad)
 		} else if !strings.Contains(err.Error(), "packed link") {

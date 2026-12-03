@@ -176,7 +176,7 @@ func buildSnapshot(opts Options, key *identity.Key, refs *gitops.RefSet, prev *s
 	if err := snap.Sign(key); err != nil {
 		return nil, err
 	}
-	if err := snap.ValidateFor(key.Public()); err != nil {
+	if err := snap.ValidateForRepository(); err != nil {
 		return nil, fmt.Errorf("self-check of the signed snapshot failed: %w", err)
 	}
 	return snap, nil

@@ -5,30 +5,29 @@ package packed_test
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/base64"
 	"strings"
 	"testing"
 
+	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/packed"
 )
 
-// newKey mints a throwaway repository key, which is all a link needs to carry an
-// identity.
-func newKey(t *testing.T) ed25519.PublicKey {
+// newKey mints a throwaway got2 repository identity.
+func newKey(t *testing.T) *identity.Key {
 	t.Helper()
-	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	key, err := identity.Generate()
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	return pub
+	return key
 }
 
 func sampleLink(t *testing.T) packed.Link {
 	t.Helper()
 	return packed.Link{
-		Public:           newKey(t),
+		RepositoryID:     newKey(t).ID(),
 		Sequence:         7,
 		SnapshotInfoHash: "c8fd1a5885a5f250f616b6d4ee04b6fca72064b6",
 		Peers:            []string{"192.168.0.137:58065"},
@@ -47,8 +46,8 @@ func TestPackRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse(%q): %v", uri, err)
 	}
-	if string(parsed.Public) != string(link.Public) {
-		t.Fatal("parsed key differs from the published key")
+	if parsed.RepositoryID != link.RepositoryID {
+		t.Fatal("parsed repository identity differs from the published identity")
 	}
 	if parsed.Sequence != link.Sequence {
 		t.Fatalf("sequence %d, want %d", parsed.Sequence, link.Sequence)
@@ -74,6 +73,25 @@ func TestPackRoundTrips(t *testing.T) {
 	}
 }
 
+func TestLegacyPackRoundTripsWithoutChangingPrefix(t *testing.T) {
+	link := sampleLink(t)
+	link.RepositoryID = identity.RepoIDFromPublic(make(ed25519.PublicKey, ed25519.PublicKeySize))
+	uri, err := link.String()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(uri, packed.LegacyPrefix) || strings.HasPrefix(uri, packed.Prefix) {
+		t.Fatalf("legacy URI %q did not retain gotp1", uri)
+	}
+	parsed, err := packed.Parse(uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.RepositoryID != link.RepositoryID {
+		t.Fatalf("legacy repository = %q, want %q", parsed.RepositoryID, link.RepositoryID)
+	}
+}
+
 // TestPackIsShort is the whole point of the format: a publication has to fit in a
 // chat message. The bound is deliberately tight so a regression that reintroduces
 // JSON, hex addresses or gzip fails here.
@@ -83,7 +101,7 @@ func TestPackIsShort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("String: %v", err)
 	}
-	const limit = 96
+	const limit = 160
 	if len(uri) > limit {
 		t.Fatalf("packed link is %d characters, want at most %d:\n%s", len(uri), limit, uri)
 	}
@@ -170,7 +188,8 @@ func TestParseRejectsBadLinks(t *testing.T) {
 		want string
 	}{
 		{name: "empty", uri: "", want: "does not start with"},
-		{name: "wrong prefix", uri: "gotp2:" + body, want: "does not start with"},
+		{name: "wrong prefix", uri: "gotp3:" + body, want: "does not start with"},
+		{name: "prefix format mismatch", uri: packed.LegacyPrefix + body, want: "format"},
 		{name: "magnet", uri: "magnet:?xt=urn:btih:" + link.SnapshotInfoHash, want: "does not start with"},
 		{name: "not base64", uri: packed.Prefix + "!!!!", want: "invalid packed link"},
 		{name: "truncated", uri: encode(raw[:len(raw)-3]), want: "truncated"},
@@ -195,10 +214,10 @@ func TestParseRejectsBadLinks(t *testing.T) {
 const FormatPlusOne = packed.Format + 1
 
 // setSequence rewrites the varint sequence that follows the version byte and the
-// 32-byte key.
+// 80-byte got2 identity payload.
 func setSequence(raw []byte, value byte) []byte {
 	out := append([]byte(nil), raw...)
-	out[1+ed25519.PublicKeySize] = value
+	out[1+identity.V2IDPayloadSize] = value
 	return out
 }
 
@@ -214,6 +233,6 @@ func setPort(raw []byte, value uint16) []byte {
 // version, the key, the sequence, the info-hash and the peer count.
 func setPeerKind(raw []byte, kind byte) []byte {
 	out := append([]byte(nil), raw...)
-	out[1+ed25519.PublicKeySize+1+20+1] = kind
+	out[1+identity.V2IDPayloadSize+1+20+1] = kind
 	return out
 }

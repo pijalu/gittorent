@@ -2,7 +2,7 @@
 
 **Your repository, without a server.** `got` publishes a Git repository once and lets everyone
 clone it from each other over BitTorrent instead of from one host. What a consumer downloads is
-not trusted because of where it came from: the publisher signs a snapshot of the repository, and
+not trusted because of where it came from: the publisher signs a snapshot with ML-DSA-87, and
 every clone verifies that signature, the chunk checksums and a full Git integrity check before a
 single object reaches your working copy.
 
@@ -31,21 +31,22 @@ A repository is published from the source machine (this is an actual run, trimme
 that matter):
 
 ```console
-$ got init --user "You <you@example.com>"
-repository got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
-key /tmp/got-share/demo/.git/got/keys/repository.ed25519
+$ got init --repo /tmp/got-pq-quickstart.CP0X4y/demo --user "You <you@example.com>"
+repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+key /private/tmp/got-pq-quickstart.CP0X4y/demo/.git/got/keys/repository.mldsa87.pem
 
-$ got add README.md && got commit -m "first commit"
-0a18d19174f1799a96c436f1d5c118fc1f007bd0
+$ got add --repo /tmp/got-pq-quickstart.CP0X4y/demo README.md
+$ got commit --repo /tmp/got-pq-quickstart.CP0X4y/demo -m "first commit"
+f658bc0422e7999311fcad29aa9a8cce37ea8eb8
 
-$ got publish --pointer /tmp/got-share/pointer.json
-share gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
-repository got1yyu5yo6lmx34flsahsi3aj5dypntvsdfxjrhoe33z2nlooh3fkfa
+$ got publish --repo /tmp/got-pq-quickstart.CP0X4y/demo --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json --listen 127.0.0.1:0 --no-tracker --no-announce
+share gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
+repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
 sequence 1
 chunks 1 (new 1, already staged 0)
-infohash b73d4b9215cf138fc16d56bae909f494df863696
-pointer /tmp/got-share/pointer.json
-seeders [192.168.0.137:58540]
+infohash a6037a324c9d0220312369ee6e0f0810f0963eec
+pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
+seeders [127.0.0.1:59632]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"
 ```
@@ -66,15 +67,15 @@ $ got daemon stop
 daemon stopped
 ```
 
-That `share` line is the whole address of the repository — 89 characters, with the repository
-identity, the exact publication and a peer to ask, so it survives a chat message unedited:
+That `share` line is the whole address of the repository — 153 characters in this run, with the
+repository identity, the exact publication and a peer to ask, so it survives a chat message unedited:
 
 ```console
-$ got clone gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw copy
-Cloning into 'copy'...
-sequence 1
-checked out refs/heads/main at 0a18d19174f1799a96c436f1d5c118fc1f007bd0
-remote origin got::follow:gotp1:AcYp3DvLZffCrkA8kbAno8PbOshlumJ3E3vOmrc4-yqKAbc9S5IVzxOPwW1WuukJ9JTfhjaWAQTAqACJ5Kw
+$ got clone gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA /tmp/got-pq-quickstart.CP0X4y/literal-copy
+Cloning into '/tmp/got-pq-quickstart.CP0X4y/literal-copy'...
+remote origin got::follow:gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
+$ git -C /tmp/got-pq-quickstart.CP0X4y/literal-copy log --oneline
+f658bc0 first commit
 ```
 
 A pointer file, a magnet link, a `.torrent` file and the bare repository name all work the same
@@ -111,28 +112,30 @@ Every clone and every pull prints what it verified, including whether a locator 
 locally instead of by the publisher:
 
 ```console
-$ got resolve --pointer /tmp/got-demo/pointer.json
-repository got1wo5bib4ivplrie3wvqbluzgplqpnbric55eotuhrr3zokohxkceq
-sequence 2
-digest 1e1ffe0c3f2026155d7309f3370e43d5117493e4956fc590c5f2e2470fdd7778
-head refs/heads/main 8227e43cd2bcef2e664df2b8f79bfdf519e95f14
+$ got resolve --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
+repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+sequence 1
+digest 3d56512d72c1fa8e0c46a1c38ac5c1b30e63ffd98cadd1a8de4f780a1ad8e6f0
+head refs/heads/main f658bc0422e7999311fcad29aa9a8cce37ea8eb8
 cached false
-ref refs/heads/main 8227e43cd2bcef2e664df2b8f79bfdf519e95f14
-artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e198b5d9c0e61aee1d45a6a8ed4b0369975af 530 bytes
+ref refs/heads/main f658bc0422e7999311fcad29aa9a8cce37ea8eb8
+artifact f1810c20f651a6f20d30110048806a91d62df887 aefb3f884e28bea5ba557cb91f3523065a57f8a0dd580e3b90b27c01975cd2f1 275 bytes
 ```
 
 ## Five things worth knowing
 
-1. **A key is the identity.** `got init` creates an Ed25519 repository key (one human-readable
-   `got1…` name per repository). Lose the key and consumers treat the project as a different
-   repository; never commit it.
+1. **A key commitment is the identity.** `got init` creates an ML-DSA-87 authentication key and a
+   separate Ed25519 BEP-44 discovery key (one 132-character `got2…` name per repository). Lose the
+   key pair and consumers treat the project as a different repository; never commit it. Existing
+   got1 repositories migrate only through explicit `got init --post-quantum`; legacy fetches require
+   `GOT_ALLOW_LEGACY_ED25519=1` during migration.
 2. **Content, not copies.** A publication is split into Git pack **chunks** named after the
    SHA-256 of their bytes, so identical objects are always the same torrent. A fork republishes
    only the chunks it added, and a peer holding only the upstream's chunks helps its clone.
 3. **Freshness is a number.** Each publication signs a snapshot with a `sequence`. Rollback and
    equal-sequence conflicts are refused — timestamps never decide anything.
-4. **Five ways to share, and one of them fits in a chat message.** A packed link (`gotp1:…`,
-   ~90 characters) carries the repository identity, the publication and a peer; a pointer file
+4. **Five ways to share, and one of them fits in a chat message.** A packed link (`gotp2:…`,
+   ~160 characters) carries the repository identity, the publication and a peer; a pointer file
    (a path), a magnet link (self-contained address of the signed snapshot) and a `.torrent` file
    (the conventional BitTorrent document, with your addresses in it) all work too, and a
    repository name is resolved through the DHT. All of them are hints: the signature decides what
@@ -145,8 +148,9 @@ artifact 4440cb124321cb04e22020c7ef595f16435330fe 985e612890ca03859139056c1f2e19
 
 ## Install
 
-Requires **Go ≥ 1.26** (and **git ≥ 2.40** for the test suite and for `git clone got://…`; the
-`got` binary itself needs no git).
+Requires **Go ≥ 1.27** (for ML-DSA-87 signing and TLS) and **macOS 13+** on Apple platforms
+(and **git ≥ 2.40** for the test suite and for `git clone got://…`; the `got` binary itself needs
+no git).
 
 ```sh
 go install github.com/pijalu/gittorent/cmd/got@latest
@@ -166,7 +170,8 @@ got v0.1.2
 
 | you want to… | command |
 | --- | --- |
-| start a repository (and its signing key) | `got init --user "You <you@example.com>"` |
+| start a repository (and its signing key pair) | `got init --user "You <you@example.com>"` |
+| explicitly migrate an existing got1 identity | `got init --post-quantum` (creates a new got2 ID to share; keeps the legacy recovery key) |
 | work as usual | `got add .` · `got commit -m "msg"` · `got status` · `got log --oneline` · `got diff` |
 | branch, merge, tag, remotes | `got branch topic` · `got checkout topic` · `got merge topic` · `got tag -m "release" v1` · `got remote add origin URL` |
 | publish a snapshot and seed it | `got publish --pointer pointer.json` |
@@ -175,10 +180,10 @@ got v0.1.2
 | serve everything this cache holds | `got seed` |
 | keep seeding after ctrl-c | the daemon does it — check with `got daemon status` · `got daemon statistics`, stop with `got daemon stop`, run one explicitly with `got daemon start` |
 | push a commit into the swarm | `got push origin main` (drives `git push`; the publisher's daemon holds the key) |
-| share it with someone | send them the `share gotp1:…` line `got publish` prints |
-| clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |
+| share it with someone | send them the `share gotp2:…` line `got publish` prints |
+| clone from a link, a pointer, a torrent file or a name | `got clone gotp2:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got2… dir` |
 | update a clone | `got pull` (in the clone; add `--merge` when it diverged, or `got rebase`) · `git pull` when git is installed |
-| check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` · `got resolve --torrent repo.torrent` |
+| check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp2:…` · `got resolve --torrent repo.torrent` |
 | see what the cache holds, and bound it | `got cache info` · `got cache prune --keep 2` (add `--dry-run` first) |
 | read the manual | `got help`, `got help commit` |
 
@@ -235,7 +240,7 @@ update — each ranked and tracked as an issue.
 
 ## Platform support
 
-`got` and `git-remote-got` build and run on **macOS, Linux and Windows** (amd64 + arm64); `make
+`got` and `git-remote-got` build and run on **macOS 13+, Linux and Windows** (amd64 + arm64); `make
 check` cross-compiles all six targets and the Windows job runs natively in CI. Details, including
 the two behaviours behind build tags and the per-target test matrix:
 [`docs/platforms.md`](docs/platforms.md).

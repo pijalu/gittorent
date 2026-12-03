@@ -3,12 +3,13 @@
 
 // Package source turns a locator into the resolver that fetch consumes.
 //
-// Four locator forms exist and each one only says where the bytes are: a pointer
+// Five locator forms exist and each one only says where the bytes are: a pointer
 // file (a local path or file: URL), a magnet link (the info-hash of the signed
-// snapshot torrent plus peer hints), a packed link (the same facts in about 90
-// characters), a `.torrent` file (the conventional BitTorrent document, carrying the
-// same info-hash and the publisher's addresses) and a bare repository ID (`got1…`),
-// which is resolved through the DHT. None of them is a trust root — the snapshot
+// snapshot torrent plus peer hints), a packed link (the same facts in about 160
+// characters for got2), a `.torrent` file (the conventional BitTorrent document,
+// carrying the same info-hash and the publisher's addresses) and a bare repository
+// ID (`got2…`, or legacy `got1…`), which is resolved through the DHT. None of them
+// is a trust root — the snapshot
 // signature and the signed digests decide what is accepted — so this package is
 // deliberately small: it maps a string to a resolver and never inspects content.
 //
@@ -40,9 +41,9 @@ const Prefix = "got::"
 //
 // Routing is decided once, in classify.go's order: an explicit scheme first, then
 // the disk — an existing regular file is read as a file even when its name starts
-// with `got1` — and only a non-file, well-formed repository ID goes to the DHT.
-// A `got1…` string that is neither is refused with the expected shape, instead of
-// starting a search for a key that cannot exist.
+// with `got1` or `got2` — and only a non-file, well-formed repository ID goes to
+// the DHT. A repository-like string that is neither is refused with the expected
+// shape, instead of starting a search for a key that cannot exist.
 //
 // Discovery settings that the locator does not carry — explicit peers, a private
 // bootstrap list — are read from the environment, which is how flags reach both
@@ -57,7 +58,7 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 		return Follow(strings.TrimPrefix(target, FollowPrefix), cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, magnet.Scheme):
 		return MagnetFor(target, cacheRoot, timeout, warn)
-	case strings.HasPrefix(target, packed.Prefix):
+	case packed.HasPrefix(target):
 		return PackedFor(target, cacheRoot, timeout, warn)
 	case strings.HasPrefix(target, "file:"):
 		return fileSource(strings.TrimPrefix(target, "file:"), cacheRoot, timeout, warn)
@@ -70,7 +71,7 @@ func For(url, cacheRoot string, timeout time.Duration, warn func(string)) (fetch
 		return fileSource(target, cacheRoot, timeout, warn)
 	case IsRepoID(target):
 		return DHT(target, cacheRoot, timeout, warn)
-	case strings.HasPrefix(target, "got1"):
+	case LooksLikeRepoID(target):
 		return nil, RepoIDError(target)
 	default:
 		return pointer.FileResolver{Path: target}, nil
@@ -89,7 +90,7 @@ func fileSource(path, cacheRoot string, timeout time.Duration, warn func(string)
 
 // DHT resolves a bare repository ID through the signed BEP-44 item that names it.
 // Discovery only decides what to request; the record it returns is signed by the
-// repository key and verified before use.
+// Ed25519 discovery key and verified before use, never as a content trust root.
 func DHT(repoID, cacheRoot string, timeout time.Duration, warn func(string)) (fetch.Source, error) {
 	return dhtWith(repoID, cacheRoot, timeout, warn, nil)
 }
