@@ -5,10 +5,11 @@ package daemon
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -112,9 +113,9 @@ func remoteTLSConfig() *tls.Config {
 	}
 }
 
-// validateTLSCertificates applies the advisory's interim authentication floor.
-// Go's X.509 stack does not yet expose ML-DSA certificates, so only P-384 and
-// RSA-3072-or-larger chains are accepted; P-256 and Ed25519 are refused.
+// validateTLSCertificates applies the advisory's final authentication algorithm.
+// Go 1.27 supports ML-DSA-87 in X.509 and TLS 1.3; every chain key must use it.
+// Classical and smaller ML-DSA parameter sets are refused, not fallbacks.
 func validateTLSCertificates(chain [][]byte) error {
 	if len(chain) == 0 {
 		return errors.New("remote TLS certificate chain is empty")
@@ -132,17 +133,10 @@ func validateTLSCertificates(chain [][]byte) error {
 }
 
 func validateTLSCertificate(cert *x509.Certificate) error {
-	switch pub := cert.PublicKey.(type) {
-	case *ecdsa.PublicKey:
-		if pub.Curve == elliptic.P384() {
-			return nil
-		}
-	case *rsa.PublicKey:
-		if pub.N != nil && pub.N.BitLen() >= 3072 {
-			return nil
-		}
+	if pub, ok := cert.PublicKey.(*mldsa.PublicKey); ok && pub.Parameters() == mldsa.MLDSA87() {
+		return nil
 	}
-	return fmt.Errorf("remote TLS certificate %q uses %T; provision a P-384 or RSA-3072-or-larger certificate", cert.Subject.CommonName, cert.PublicKey)
+	return fmt.Errorf("remote TLS certificate %q uses %T; provision an ML-DSA-87 certificate", cert.Subject.CommonName, cert.PublicKey)
 }
 
 // verifyRemoteConnection runs after ordinary X.509 verification and applies
@@ -166,7 +160,11 @@ func verifyRemoteConnection(state tls.ConnectionState) error {
 // prefix.crt / prefix.key. Production material comes from the operator.
 func generateTestCertificate(t testingTB, prefix, host string) (certPath, keyPath string) {
 	t.Helper()
-	return generateTestCertificateWithCurve(t, prefix, host, elliptic.P384())
+	key, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatalf("generate ML-DSA-87 test key: %v", err)
+	}
+	return generateTestCertificateWithSigner(t, prefix, host, key.PublicKey(), key)
 }
 
 func generateTestCertificateWithCurve(t testingTB, prefix, host string, curve elliptic.Curve) (certPath, keyPath string) {
@@ -175,6 +173,11 @@ func generateTestCertificateWithCurve(t testingTB, prefix, host string, curve el
 	if err != nil {
 		t.Fatalf("generate test key: %v", err)
 	}
+	return generateTestCertificateWithSigner(t, prefix, host, &key.PublicKey, key)
+}
+
+func generateTestCertificateWithSigner(t testingTB, prefix, host string, publicKey any, privateKey crypto.Signer) (certPath, keyPath string) {
+	t.Helper()
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if err != nil {
 		t.Fatalf("generate test serial: %v", err)
@@ -191,16 +194,16 @@ func generateTestCertificateWithCurve(t testingTB, prefix, host string, curve el
 		DNSNames:              []string{"localhost"},
 		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, publicKey, privateKey)
 	if err != nil {
 		t.Fatalf("generate test certificate: %v", err)
 	}
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	keyDER, err := x509.MarshalECPrivateKey(key)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
 	if err != nil {
 		t.Fatalf("marshal test key: %v", err)
 	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
 	certPath, keyPath = prefix+".crt", prefix+".key"
 	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
 		t.Fatal(err)

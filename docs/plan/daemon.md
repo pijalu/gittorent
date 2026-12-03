@@ -279,12 +279,13 @@ Remote access is disabled by default. Enabling it requires all of:
 
 Use gRPC over TLS 1.3 with HTTP/2. Both client and server MUST restrict key
 establishment to X25519MLKEM768 (RFC 10024): neither an empty/default group
-list nor a classical-only fallback is permitted. Until Go's X.509 stack supports
-ML-DSA certificates, every certificate in the verified chain, including its
-root, MUST use P-384 or RSA with a modulus of at least 3072 bits; P-256 and
-Ed25519 certificates are refused at server startup and after client chain
-verification. The client MUST authenticate the server and MUST NOT offer an
-insecure-skip-verify production option. Basic authentication follows
+list nor a classical-only fallback is permitted. Go 1.27 provides ML-DSA X.509
+and TLS support, so every certificate in the verified chain, including its root,
+MUST use ML-DSA-87. P-256, P-384, RSA, Ed25519 and every other classical
+certificate chain are refused at server startup and after client chain
+verification; there is no interim classical-certificate exception. The client
+MUST authenticate the server and MUST NOT offer an insecure-skip-verify
+production option. Basic authentication follows
 RFC 7617 semantics, but Base64 is not encryption: credentials are sent only
 inside the authenticated TLS channel. Plaintext remote TCP, wildcard binds
 without an explicit warning/confirmation, and credential command-line flags
@@ -297,8 +298,8 @@ of derived authenticators and bounded verification concurrency. Repeated
 failures receive generic errors and per-user/source throttling. TLS and RPC
 handshakes have deadlines; connections, streams, message sizes, and job queues
 have finite limits. Basic credentials authorize daemon operations only. They
-are not Ed25519 identities and never relax client-side signature, info-hash,
-or sequence checks.
+are not repository signing identities and never relax client-side ML-DSA-87
+signature, info-hash, or sequence checks.
 
 The local client obtains server TLS trust and credentials through explicit
 configuration. Passwords are prompted without echo or read from a protected

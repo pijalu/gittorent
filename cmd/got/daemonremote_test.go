@@ -4,8 +4,7 @@
 package main
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
+	"crypto/mldsa"
 	crand "crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -27,7 +26,7 @@ func mustTestCertificate(t *testing.T) (certPath, keyPath string) {
 	dir := t.TempDir()
 	// generateTestCertificate lives in the daemon package; build an
 	// equivalent self-signed pair here to keep the cmd tests self-contained.
-	priv, err := ecdsa.GenerateKey(elliptic.P384(), crand.Reader)
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
@@ -47,18 +46,18 @@ func mustTestCertificate(t *testing.T) (certPath, keyPath string) {
 		DNSNames:              []string{"localhost"},
 		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
 	}
-	der, err := x509.CreateCertificate(crand.Reader, &tmpl, &tmpl, &priv.PublicKey, priv)
+	der, err := x509.CreateCertificate(crand.Reader, &tmpl, &tmpl, priv.PublicKey(), priv)
 	if err != nil {
 		t.Fatalf("create certificate: %v", err)
 	}
 	certPath = filepath.Join(dir, "cert.pem")
 	keyPath = filepath.Join(dir, "key.pem")
 	certOut := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	keyDER, err := x509.MarshalECPrivateKey(priv)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
 	if err != nil {
 		t.Fatalf("marshal key: %v", err)
 	}
-	keyOut := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	keyOut := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
 	if err := os.WriteFile(certPath, certOut, 0o600); err != nil {
 		t.Fatal(err)
 	}

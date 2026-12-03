@@ -5,7 +5,11 @@ package daemon
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -223,6 +227,14 @@ func TestTLSConfigurationValidation(t *testing.T) {
 	if len(cfg.CurvePreferences) != 1 || cfg.CurvePreferences[0] != tls.X25519MLKEM768 {
 		t.Fatalf("CurvePreferences = %v, want only X25519MLKEM768", cfg.CurvePreferences)
 	}
+	leaf, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, ok := leaf.PublicKey.(*mldsa.PublicKey)
+	if !ok || pub.Parameters() != mldsa.MLDSA87() {
+		t.Fatalf("remote TLS leaf key = %T, want ML-DSA-87", leaf.PublicKey)
+	}
 
 	// Mismatched or missing halves are refused.
 	if _, err := LoadTLSConfig(cert, filepath.Join(dir, "absent.key")); err == nil {
@@ -241,32 +253,90 @@ func TestTLSConfigurationRejectsP256Certificate(t *testing.T) {
 	dir := t.TempDir()
 	cert, key := generateTestCertificateWithCurve(t, filepath.Join(dir, "tls"), "127.0.0.1", elliptic.P256())
 	if _, err := LoadTLSConfig(cert, key); err == nil {
-		t.Fatal("P-256 certificate accepted; provision P-384 or RSA-3072-or-larger instead")
+		t.Fatal("P-256 certificate accepted; provision ML-DSA-87 instead")
+	}
+}
+
+func TestTLSConfigurationRejectsP384Certificate(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := generateTestCertificateWithCurve(t, filepath.Join(dir, "tls"), "127.0.0.1", elliptic.P384())
+	if _, err := LoadTLSConfig(cert, key); err == nil {
+		t.Fatal("P-384 interim certificate accepted after ML-DSA-87 became available")
+	}
+}
+
+func TestTLSPolicyRejectsSupersededAuthenticationAlgorithms(t *testing.T) {
+	edPublic, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsa44, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsa65, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		publicKey any
+	}{
+		{"RSA-3072", rsaKey.Public()},
+		{"Ed25519", edPublic},
+		{"ML-DSA-44", mldsa44.PublicKey()},
+		{"ML-DSA-65", mldsa65.PublicKey()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cert := &x509.Certificate{PublicKey: tc.publicKey}
+			if err := validateTLSCertificate(cert); err == nil {
+				t.Fatalf("%s certificate passed the ML-DSA-87-only policy", tc.name)
+			}
+		})
 	}
 }
 
 func TestRemoteConnectionChecksEveryCertificateAnchor(t *testing.T) {
+	pq := loadMLDSATestCertificate(t)
 	p384 := loadTestCertificate(t, elliptic.P384())
 	p256 := loadTestCertificate(t, elliptic.P256())
 	if err := verifyRemoteConnection(tls.ConnectionState{
-		VerifiedChains: [][]*x509.Certificate{{p384, p384}},
+		VerifiedChains: [][]*x509.Certificate{{pq, pq}},
 	}); err != nil {
-		t.Fatalf("P-384 chain rejected: %v", err)
+		t.Fatalf("ML-DSA-87 chain rejected: %v", err)
 	}
-	if err := verifyRemoteConnection(tls.ConnectionState{
-		VerifiedChains: [][]*x509.Certificate{{p384, p256}},
-	}); err == nil {
-		t.Fatal("chain with a P-256 root was accepted")
+	for _, anchor := range []*x509.Certificate{p384, p256} {
+		if err := verifyRemoteConnection(tls.ConnectionState{
+			VerifiedChains: [][]*x509.Certificate{{pq, anchor}},
+		}); err == nil {
+			t.Fatalf("chain with a classical %T root was accepted", anchor.PublicKey)
+		}
 	}
 	if err := verifyRemoteConnection(tls.ConnectionState{}); err == nil {
 		t.Fatal("connection without a verified chain was accepted")
 	}
 }
 
+func loadMLDSATestCertificate(t *testing.T) *x509.Certificate {
+	t.Helper()
+	certPath, keyPath := generateTestCertificate(t, filepath.Join(t.TempDir(), "tls"), "127.0.0.1")
+	return loadTestCertificatePair(t, certPath, keyPath)
+}
+
 func loadTestCertificate(t *testing.T, curve elliptic.Curve) *x509.Certificate {
 	t.Helper()
 	certPath, keyPath := generateTestCertificateWithCurve(t,
 		filepath.Join(t.TempDir(), "tls"), "127.0.0.1", curve)
+	return loadTestCertificatePair(t, certPath, keyPath)
+}
+
+func loadTestCertificatePair(t *testing.T, certPath, keyPath string) *x509.Certificate {
+	t.Helper()
 	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
 		t.Fatal(err)
