@@ -1,195 +1,378 @@
 ---
 name: got
 description: >
-  Drive `got` — Git Over Torrent — from an agent: publish a Git repository as a signed
-  snapshot seeded over BitTorrent, clone/verify it again, and run the everyday Git
-  vocabulary with no `git` binary on PATH. Covers the command map, the flags that bite,
-  the output fields to parse, and the failure modes with their meaning.
+  Operate `got` (Git Over Torrent): initialise and commit without Git, publish and seed signed
+  snapshots, clone and update them, reconcile divergence, run the daemon, and diagnose transfers.
+  Covers every command, locator, discovery and tracker control, remote administration, cache,
+  resource limit, verification step, and common failure.
 when_to_use: >
-  When the task involves distributing, mirroring, archiving or transferring a Git
-  repository without a hosting server, or when a machine has no usable `git` but must
-  still init/commit/log/branch and publish or fetch a repository. Also when inspecting a
-  `got` publication (pointer file, magnet link, `got1…` repository ID) or debugging a
-  failed `got publish`/`clone`/`resolve`.
+  Use when distributing, mirroring, archiving, or transferring a Git repository without a hosting
+  server; when a machine needs local Git operations without a `git` executable; or when inspecting
+  or debugging a `gotp1:`, `magnet:`, pointer, torrent, or `got1` publication.
 ---
 
-`got` publishes a Git repository once and lets everyone clone it from each other over
-BitTorrent. Two binaries, one protocol: `got` (CLI, and an all-in-one Git client) and
-`git-remote-got` (the Git remote helper that `git clone got://…` drives). Everything a
-consumer accepts is verified: ML-DSA-87 signature + got1 key commitment → repository ID → sequence monotonicity →
-chunk info-hash + sha256/size → `git index-pack` + `git fsck --strict` → applied refs equal
-the signed refs map.
+# got agent operating manual
 
-Two hard limits, always worth stating before you start:
+`got` publishes verified Git snapshots over BitTorrent. `git-remote-got` is the helper used by
+`got clone`, `got push`, and plain Git with `got::` URLs. ML-DSA-87 authenticates repositories and
+snapshots; Ed25519 is used only to sign BEP-44 discovery records. There is no legacy repository
+authentication mode and no anonymous write path.
 
-- **Writes are keyed.** The swarm itself is read-only: a push (`got push`, or `git push` against a
-  `got::` remote) authenticates with the repository's signing key and publishes through the
-  seeding daemon — there is no anonymous write path, and a stranger gets a read-only refusal.
-  `got` is not a forge.
-- **Public.** Torrents expose peer addresses and have no access control. Peer hints are
-  dialable addresses (LAN, WAN or DNS name), so a publication is reachable wherever the
-  announced address is reachable.
+Treat publications as **public**: torrents expose peer addresses and provide no access control.
+Never send `.git/got/keys/`, an ML-DSA-87 private key, or daemon credentials. Back up the publisher's
+key privately; losing it means a new repository identity.
 
-## 1. Confirm what you have
+Start with `got version`, `got help`, and `got help COMMAND`. Both executables must be installed;
+`got clone` looks for `git-remote-got` next to `got` and then on `PATH`. Keep `GOT_CACHE` and, for
+isolated tests, `GOT_DAEMON_STATE_DIR` explicit.
+
+## Publisher quickstart
+
+In the publisher's first terminal, create public content and commit it. No canonical Git executable
+is needed for these operations:
 
 ```sh
-got version                        # e.g. got v0.1.2 from a release; v0.1.2-137-g9b3762f from a checkout build
-got help                           # command list
-got help publish                   # synopsis, notes, every flag — the manual is in the binary
+got init --repo demo --user "Your Name <you@example.com>"
+printf '# My public project\n' > demo/README.md
+got add --repo demo README.md
+got commit --repo demo -m "first commit"
 ```
 
-Both binaries must exist; `got clone` looks for `git-remote-got` **next to `got`** first and
-falls back to `PATH`. If a clone fails with `exec: "git-remote-got": executable file not found`,
-that is the cause, not the repository.
+Publish in the foreground and leave the process running while the consumer clones:
 
-Keep the cache explicit in anything you script: `export GOT_CACHE=/tmp/got-cache` (default is
-`$XDG_CACHE_HOME/got`, else `~/.cache/got`).
+```sh
+got publish --repo demo --pointer "$PWD/pointer.json"
+```
 
-## 2. Command map
+Wait for `serving; press ctrl-c to stop`. Copy the complete **`share gotp1:…`** line to the consumer;
+the consumer uses only the untruncated `gotp1:` token as the locator. The token pins this exact
+publication and carries the current peer hints. A clone records a `follow:` origin so later pulls can
+find newer publications. Do not send the pointer as an off-machine address: it contains local paths.
 
-| goal | command |
+Use a second terminal to inspect the publisher:
+
+```sh
+got daemon status
+got daemon statistics
+got daemon jobs list
+got daemon repo list
+got cache info
+```
+
+A running daemon with at least one repository and torrent is the basic health check. `peers 0` is
+normal when idle; uploaded bytes increase after a peer actually receives verified content. `no jobs`
+means no background work is pending, not that seeding stopped. Ctrl-C on `got publish` hands seeding
+to the automatically started per-user daemon. With daemon use disabled, stopping the foreground
+process stops that source of bytes.
+
+For the next change, either repeat `got add`, `got commit`, and `got publish`, or use authenticated
+push. Push additionally requires Git 2.40+ on the client and daemon host, a running publisher daemon,
+and the signing key in its registered source. Configure the pointer remote once, then push from the
+checkout:
+
+```sh
+got remote --repo demo add origin "got::$PWD/pointer.json"
+# Make and commit a change first.
+(cd demo && got push origin main)
+```
+
+The daemon checks the update, publishes the next signed sequence, rewrites the pointer, and seeds it.
+A consumer without the publisher's key receives a read-only refusal. To re-seed existing publications
+without creating a sequence, run `got serve --repo demo --pointer "$PWD/pointer.json"` and share its
+fresh locator if addresses changed.
+
+## Consumer quickstart
+
+Use a new target directory and quote the locator exactly as received:
+
+```sh
+got clone 'gotp1:…' consumer
+cd consumer
+got remote
+got pull
+```
+
+The initial checkout is the pinned, verified publication. Later `got pull` operations follow the
+newest publication and fall back to the pin when discovery cannot answer. `Already up to date.` is a
+successful no-op. Inspect a publication without changing the checkout with
+`got resolve --packed 'gotp1:…'`; `cached true` means a verified local copy answered, not that a remote
+seeder is online.
+
+After local commits, a pull can report that the branch and snapshot diverged. The pull records the
+new snapshot tip at `refs/remotes/origin/<branch>` without discarding local work. Choose one remedy:
+
+```sh
+got rebase                 # replay local commits onto the recorded origin tip
+# Or, instead of rebase:
+got pull --merge           # retain both histories with a merge commit
+got log --oneline -3
+```
+
+Rebase preserves authors and messages but creates new commit IDs. File-level conflicts are refused;
+resolve them with canonical Git when available. Neither remedy grants publish permission for the
+upstream identity.
+
+Monitor the consumer and explicitly seed its verified cache in a foreground terminal:
+
+```sh
+got daemon status
+got daemon statistics
+got daemon jobs list
+got cache info
+got seed
+```
+
+`got seed` serves everything in the selected cache, not only one repository. Use a dedicated
+`GOT_CACHE` when that scope is undesirable. Ctrl-C hands the cache seed to the consumer daemon.
+Preview retention with `got cache prune --keep 2 --dry-run` before pruning anything.
+
+The complete, executable publisher/consumer procedure—including two pushes, divergent pull, rebase,
+serve recovery, monitoring, and `git fsck`—is in [the beginner guide](../../docs/quickstart.md) and
+[its real transcript](../../docs/quickstart-transcript.md). Never invent output when reporting a run.
+
+## Locators and trust
+
+Give exactly one locator to `got clone`, `got pull`, or `got resolve`:
+
+| Locator | Invocation | Reachability and freshness |
+| --- | --- | --- |
+| Packed publication | `got clone 'gotp1:…' DIR`; `got resolve --packed 'gotp1:…'` | Pins repository, sequence, snapshot, and optional peers. Share the current complete token. |
+| Magnet | `got clone 'magnet:?xt=urn:btih:…&x.pe=HOST:PORT' DIR`; `got resolve --magnet 'magnet:…'` | Pins the snapshot torrent. Without `x.pe`, DHT discovery must find a peer. |
+| Pointer | `got clone --pointer P.json DIR`; `got resolve --pointer P.json` | Local/shared-file convenience; names machine-local paths. An existing positional file is always treated as a file. |
+| Torrent metainfo | `got clone --torrent REPO.torrent DIR`; `got resolve --torrent REPO.torrent` | File transport for the pinned publication; clone records its magnet origin. |
+| Repository identity | `got clone --id got1… DIR`; `got clone got1… DIR` | Follows the newest BEP-44 publication; requires DHT discovery. `--id` also verifies an expected identity with another locator. |
+| Follow origin | `got pull` on an origin recorded as `got::follow:…`; `got pull --follow --packed 'gotp1:…'` | Resolve newest first, then use the pin as a fallback. A failed fallback is still an error. |
+| Push remote | `git remote set-url origin 'got::/absolute/path/pointer.json'`; `(cd DIR && got push origin main)` | Writable only through the publisher daemon holding the key. A `follow:` origin is not a push target. |
+
+All content still passes signature and repository checks, sequence monotonicity, chunk info-hash plus
+SHA-256/size checks, Git pack/index validation, `git fsck --strict`, and an exact signed-ref comparison.
+A locator is untrusted routing input, not a reason to skip verification. Never delete cache state to
+bypass a rollback refusal.
+
+## Command map
+
+### Publication, transfer, and inspection
+
+| Goal | Command and important controls |
 | --- | --- |
-| create a repository + signing key pair | `got init --user "Name <email>"` (`--branch`, `--bare`) |
-| local Git, no `git` needed | `got add .` · `got commit -m "msg"` (also `-a`, `--amend`) · `got status` · `got log --oneline` · `got diff [--cached] [FROM TO]` · `got show REV` · `got branch` · `got checkout` · `got switch -c NAME` · `got merge NAME` (fast-forward when possible, else a three-way merge commit; a path changed on both sides is refused — got merges whole files, not lines) · `got rebase [UPSTREAM]` (replay your commits onto an upstream tip; authors kept) · `got tag -m "msg" NAME` · `got remote add origin URL` |
-| fork workflow: track an upstream, publish your own | `got clone <upstream locator> fork/` · `got init --user "You <you@example.com>"` (gives the fork its own key and repository id) · commit · `got publish` — the fork serves its own chain; `got pull` keeps tracking the upstream. When they diverge, `got pull` refuses and names the two remedies: `got pull --merge` (a merge commit; existing clients keep fast-forwarding) or `got rebase` (your commits replayed onto the snapshot tip it recorded as `refs/remotes/origin/<branch>` — a rebase rewrites your public ref and strands clones made before it; publish warns you) |
-| publish + seed | `got publish --repo PATH --pointer P.json` (`--torrent OUT.torrent` also writes the publication as a torrent file) |
-| re-seed every recorded publication | `got serve --repo PATH --pointer P.json` |
-| serve everything in a cache | `got seed --cache DIR` |
-| keep seeding past the terminal | `got daemon start` · `got daemon status [--json]` · `got daemon statistics [--json]` · `got daemon stop` · `got daemon repo add PATH\|list\|show ID\|remove ID\|rescan` — `init`/`clone`/`pull`/`publish`/`serve`/`seed` start it automatically once per user; `GOT_NO_DAEMON=1` or `--no-daemon` bypasses it; `GOT_DAEMON_STATE_DIR=DIR` isolates a second profile (its own registry, socket, log). All state is plain JSON files, no database |
-| clone from a locator | `got clone gotp1:… DIR` · `got clone --pointer P.json DIR` · `got clone 'magnet:?xt=…' DIR` · `got clone --torrent REPO.torrent DIR` · `got clone --id got1… DIR` · `got clone P.json DIR` (an existing file is always read as a file, even one named `got1…`) |
-| hand a repository over as a file | `got publish --torrent repo.torrent` then send `repo.torrent`; a clone records the magnet link inside it as the origin |
-| hand a repository to a human | print the `share gotp1:…` line (`got publish`/`got serve` print it); it is ~160 characters and pastes into a chat unedited |
-| inspect what a consumer would trust | `got resolve --pointer P.json` · `got resolve --packed gotp1:…` · `got resolve --torrent REPO.torrent` · `got resolve --id got1…` |
-| push a commit into a published repository | `got push` — runs `git push` against the repository's own pointer remote (`got::<path>/pointer.json`); needs `git` ≥ 2.40 on PATH **and** on the daemon host, and a daemon that holds the signing key. Set the pointer remote first: `git remote set-url origin got::<path>/pointer.json` |
+| Create a repository/key pair | `got init [--repo PATH] [--branch main] [--bare] [--user "Name <email>"]`; additive on an existing repository and reuses its key. |
+| Publish and seed | `got publish [--repo PATH] [--pointer P.json] [--listen ADDR] [--torrent OUT.torrent]`; every run mints the next sequence, then serves in the foreground. |
+| Re-seed recorded publications | `got serve [--repo PATH] [--pointer P.json] [--listen ADDR]`; does not pack or increment the sequence. |
+| Seed a whole cache | `got seed [--cache DIR] [--listen ADDR]`; no checkout required. |
+| Clone/update a target | `got clone LOCATOR DIR`; rerunning on an existing clone fetches the next snapshot. |
+| Pull without Git | `got pull [--repo PATH] [--follow] [--merge] [--timeout 5m]` plus an optional locator flag. |
+| Resolve without checkout changes | `got resolve --pointer P.json`, `--packed gotp1:…`, `--magnet 'magnet:…'`, `--torrent FILE`, or `--id got1…`. |
+| Authenticated push | `(cd DIR && got push [repository] [refspec…])`; other arguments pass to canonical `git push`. Default policy denies deletes and non-fast-forward updates. |
+| Cache inventory/retention | `got cache info [--cache DIR]`; `got cache prune [--keep 2] [--dry-run] [--cache DIR]`. State, the newest mirror, and the torrent database are retained. |
+| Version/help | `got version`; `got help`; `got help publish`; `got COMMAND --help`. |
 
-Discovery flags on `publish`/`serve`/`seed`/`resolve`/`clone`: `--offline` (no network
-discovery), `--no-announce` (seed silently), `--bootstrap NODES` (private DHT),
-`--peer ADDRS` (dial hints for bytes; it does not replace the snapshot locator).
+Publish, serve, and seed accept `--chunk-bytes SIZE`, `--max-upload RATE`, `--max-download RATE`, and
+`--max-peers N` where shown by `got help COMMAND`. Sizes/rates accept forms such as `256k` and `2M`.
+`--chunk-bytes` defaults to 512 KiB; transfer rates are otherwise unlimited and peer count uses the
+torrent library default. These limits do not weaken content verification.
 
-Serving scope: `got seed` serves everything in the cache on purpose, and a fetch that answers
-from a cache that already holds the publication (`got clone`/`got pull`/`git fetch` re-run) holds
-and announces every torrent that shared chunk cache describes — chunks of other repositories
-included — for as long as the command runs. A fresh download holds only the chunks of the
-snapshot it verified. Give a command its own `--cache`/`GOT_CACHE` directory if a pull of one
-repository should not advertise the rest of the cache.
+### Local Git operations without a `git` executable
 
-## 3. The publish → clone loop
+Use `--repo PATH` from outside a checkout, or run inside it. Go's flag parser does not combine short
+flags: use `got commit -a -m "message"`, not `-am`.
 
-`got publish` and `got serve` seed in the **foreground** while they run; on ctrl-c the daemon
-takes the swarm over, so the publication keeps seeding after the script exits. Start it by hand
-(`got daemon start`) to keep seeding past the terminal, or export `GOT_NO_DAEMON=1` for runs that
-must not touch it (CI, hermetic tests). Wait for the `serving; press ctrl-c to stop` line before
-cloning.
-
-```sh
-export GOT_CACHE=/tmp/demo-cache
-mkdir -p /tmp/demo/src && cd /tmp/demo/src
-
-got init --user "You <you@example.com>"        # prints: repository got1…, key …repository.mldsa87.pem
-printf '# hello\n' > README.md
-got add README.md && got commit -m "first commit"
-
-got publish --offline --pointer /tmp/demo/pointer.json &   # --offline: no DHT chatter in tests
-# wait for "serving" in the output, then:
-got clone --pointer /tmp/demo/pointer.json /tmp/demo/copy
-git -C /tmp/demo/copy log --oneline            # proves the clone is a real repository
-```
-
-To exercise the sharing path a user actually takes, read the `share gotp1:…` line out of the
-publish output and clone from that string alone — it is the whole address of the repository, and
-no file has to travel with it:
-
-```sh
-share=$(got publish --repo /tmp/demo/src --pointer /tmp/demo/pointer.json | sed -n 's/^share //p')
-got clone "$share" /tmp/demo/shared-copy
-```
-
-Then move the repository forward: commit in the source, `got publish` again (the `sequence`
-increments), and `git pull --ff-only` in the clone. Never edit the clone to test an update —
-the update must come from a new publication.
-
-## 4. Output fields to parse
-
-`got publish` / `got serve` print `key value` lines:
-
-```
-share gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
-repository got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
-sequence 1
-chunks 1 (new 1, already staged 0)
-infohash 1d55d48094067ccbd78ec695a6c17765ec3393bc
-pointer /tmp/got-v1-docs.Q2zIWL/pointer.json
-seeders [127.0.0.1:53095]
-serving; press ctrl-c to stop
-to let someone else clone this repository, send them the line above starting with "share"
-```
-
-- `share` — a packed link (`gotp1:…`, ~160 characters): repository identity payload, pinned sequence, snapshot
-  info-hash and peers, base64url-encoded. This is the line to give a human. It pins one
-  publication, so it is dead when its peers are; ask for a fresh one after re-seeding.
-  A clone made from it records `got::follow:gotp1:…` as `origin`, so the *next* `got pull` or
-  `git pull` follows the newest publication and falls back to the pin when the name cannot be
-  resolved. `got pull --follow` does the same for a locator you type yourself.
-- `repository` — the got1 identity consumers pin. It changes only through a deliberate new key pair; share the new ID afterward.
-- `sequence` — freshness. Monotonic. A consumer refuses a lower one (rollback).
-- `infohash` + `magnet` — the address of the **signed snapshot document's own torrent**; the
-  longer form of the same locator. `x.pe` carries the seeder addresses and is optional: a link
-  with only `xt` resolves through DHT discovery (needs `GOT_DHT=on`; refused with the remedy
-  when discovery is off), so it keeps working after the publisher's address changes.
-- `pointer` — local convenience file, rewritten on every publication. It names paths on this
-  machine, so it is not shareable off-host; use the `share` line for that.
-- `publications` — printed when `got serve` re-seeds more than the newest publication: the
-  sequences now being served, oldest first (e.g. `publications [1 2]`). Old magnet links come
-  back to life — serve holds their torrents and re-announces them.
-
-`got resolve` prints what verification produced: `repository`, `sequence`, `digest`, `head`,
-`cached`, then one `ref` line per ref and one `artifact <infohash> <sha256> <size>` line per
-chunk. Use `cached true` to tell "this cache answered" from "the publisher answered": for a
-pointer file that is reachability, and for a magnet or `gotp1:` link (which pin one publication,
-so a cached copy *is* the named bytes) it only means the bytes were already verified locally.
-
-## 5. Failure modes and what they mean
-
-| output | meaning / what to do |
+| Operation | Commands |
 | --- | --- |
-| `flag provided but not defined: -am` | Go flag syntax: `got commit -a -m "msg"`, never combined short flags |
-| `got: dht item not published: no dht node reachable … configure GOT_DHT_BOOTSTRAP` | a warning, not a failure: the snapshot is published and seeded, only name lookup is unavailable. Use `--offline` to silence it, or publish the pointer/magnet instead |
-| `git-remote-got: no dht item found for repository …` | `--id` needs the DHT record; `--peer` cannot supply it. Ask the publisher for a pointer or a magnet |
-| `no peers available for torrent: timed out transferring artifact` (with the remedy appended) | nobody served the bytes. A clone with no reachable seeder **waits** for its timeout instead of failing fast, so run `got serve --pointer …` on the publishing machine first; it re-seeds the same sequence without minting a new one. Large publications over slow peers that legitimately exceed the 10-minute helper bound: export `GOT_FETCH_TIMEOUT=1h30m` before `git fetch` (a Go duration, plain seconds also accepted) |
-| `no peers available for torrent: no peers supplied for … and no discovery source` | the locator carried no peer hint and discovery is off: pass `--peer ADDRS`, drop `--offline`, or use a locator that names its swarm (a `got1…` name, or a bare magnet) |
-| `dht discovery is disabled: the locator names no peers and discovery is off …` | a magnet with no `x.pe` needs discovery to find its swarm: set `GOT_DHT=on` (+ `GOT_DHT_BOOTSTRAP` for a private swarm), pass `--peer ADDR`, or use the whole link `got serve` prints |
-| `got: snapshot is for a different repository: …` | you pinned the wrong `got1…` id with `--id` |
-| rollback / `ErrRollback` | the pointer points at an older sequence than this cache verified; that is the attack the state file stops. Do not delete `state.json` to "fix" it |
-| `invalid packed link: …` | the `gotp1:` line was truncated or altered in transit (a chat client that "fixes" the text, an ellipsis). Ask for the line again; base64 is not resilient to edits |
-| `peer address "0.0.0.0:6882" is not dialable` | the link carries a wildcard bind address, which names no machine. The publisher needs a routable listen address or an up address; nothing a consumer can do |
-| key permission error (`require 0600`) | the repository key is group/world readable; `chmod 600 .git/got/keys/repository.mldsa87.pem` (unix only) |
-| `git push needs a running daemon with the repository registered: no daemon policy; …` | no daemon answered at the state root (or `GOT_NO_DAEMON=1` is set): `got daemon start`, make sure the repository is registered — `init`/`publish`/`serve` register automatically — then push again |
-| `rpc error … remote is read-only: the daemon serving this pointer does not accept pushes` | the daemon you reached does not hold this repository's writable registration with the signing key. Push through the daemon on the machine that holds the key |
-| `git push needs the repository's own pointer file: got::<git-dir>/got/pointer.json …` | the origin is a pin (`follow:…`) or another locator; pushes read the pointer file. `git remote set-url origin got::<path>/pointer.json`, then push |
-| `receive-pack requires canonical git; this host has only the built-in engine` | the daemon host has no git ≥ 2.40; push is the one flow that needs git on both ends |
-| `got daemon repo add` refuses a path | `path is not a got repository or cache source` — it registers git repositories with `got` records and cache roots, not arbitrary directories; `<id> already registered from <path>` means it is already in the registry — `got daemon repo list` shows what it holds |
-| `Error: Process cannot access the file … .torrent.db` on Windows | a previous `got` process still holds the cache; let it exit, don't delete the file |
+| Stage and inspect | `got add [--repo PATH] [--] PATH...`; `got add -A .`; `got status`; `got diff [--cached|--staged] [FROM TO]`; `got show [REV]`. With no path, `got add` stages all changes including deletions. |
+| Commit and history | `got commit -m MESSAGE [-a] [--amend] [--allow-empty] [--author "Name <email>"]`; `got log [-n N] [--oneline]`. Identity comes from `--author`, repository config written by `got init --user`, then the environment; it is never invented. |
+| Branches/worktree | `got branch [NAME]`; `got branch -d NAME`; `got checkout [-b|-c] [-f] NAME`; `got switch [-c] [-f] NAME`. `-f` discards local changes. |
+| Tags/remotes | `got tag [-m MESSAGE] NAME`; `got tag -d NAME`; `got remote`; `got remote add NAME URL`; `got remote remove NAME`. |
+| Merge/rebase | `got merge REF`; `got rebase [UPSTREAM]`. Merge is whole-file, not line-level. Rebase defaults to the recorded `refs/remotes/origin/<branch>` and linearises replayed merge sides. |
 
-## 6. Reporting a result
+### Daemon lifecycle, repositories, and jobs
 
-Before you claim success, check the artifacts rather than the exit code alone:
+Normal init/clone/pull/publish/serve/seed operations automatically start or reuse one per-user daemon.
+`--daemon auto|off|local|remote`, `--no-daemon`, `--daemon-endpoint HOST:PORT`, and
+`--daemon-state-dir DIR` control that policy on daemon-touching transfer commands. The daemon has no
+idle shutdown.
 
 ```sh
-got resolve --pointer P.json            # sequence + head you expect, cached false|true
-git -C DIR fsck --strict --no-dangling --no-progress   # silent == clean
-git -C DIR rev-parse HEAD               # equals the head `got resolve` printed
+got daemon start [--foreground]
+got daemon status [--json]
+got daemon statistics [--json]
+got daemon stop
+
+got daemon repo add PATH
+got daemon repo list [--json]
+got daemon repo show REPOSITORY [--json]
+got daemon repo remove REPOSITORY
+got daemon repo rescan [REPOSITORY]
+
+got daemon jobs list [--json]
+got daemon jobs show JOB_ID [--json]
+got daemon jobs cancel JOB_ID
+got daemon jobs watch JOB_ID
 ```
 
-Say explicitly which locator was used, the `sequence`, and whether a seeder was running —
-"published and cloned" without a live seeder only proves the local cache.
+Use `repo add` only for a Git repository with `got` records or a cache source, not an arbitrary
+directory. `repo remove` unregisters it; it is not a request to delete the checkout. `rescan` refreshes
+recorded publications. Job IDs come from `jobs list` or a submitted background operation. `cancel`
+requests cancellation; `watch` follows one job; `show` retrieves its current state. Add `--json` only
+where the command help lists it, and parse fields rather than matching human-aligned whitespace.
 
-## 7. Deeper documentation
+For remote administration, explicitly configure TLS and Basic authentication on the server:
 
-- `docs/concepts.md` — snapshots, chunks, locators, cache layout, verification order, security.
-- `docs/seeding.md` — the full publisher guide: keys, state tree, the daemon that outlives your
-  terminal (§7b), pushing through the daemon, re-seeding, troubleshooting.
-- `docs/git.md` — plain-git consumption and the keyed push path with every refusal.
-- `docs/platforms.md` — macOS/Linux/Windows support and per-target test status.
-- `docs/decentralization.md` — why there is no server, and what that costs.
-- `plan/daemon.md` — the daemon design: registry, JSON state, keyed push, prune coordination.
-- `docs/plan.md` — normative decisions (schema, verification order, milestones).
+```sh
+got daemon start \
+  --remote-listen HOST:PORT \
+  --remote-tls-cert server-cert.pem \
+  --remote-tls-key server-key.pem \
+  --remote-basic-file credentials.json \
+  [--remote-source-roots /allowed/root] \
+  [--remote-public]
+```
+
+`--remote-public` is required confirmation for a wildcard bind (`0.0.0.0` or `[::]`) exposed beyond
+loopback. Restrict remotely registrable sources with `--remote-source-roots`; separate multiple roots
+with the platform path-list separator (`:` on Unix, `;` on Windows). `start` and `stop` always
+administer the local host and refuse a selected remote endpoint. Clients select the endpoint and
+credentials with:
+
+```sh
+export GOT_DAEMON_ENDPOINT=daemon.example:7073
+export GOT_REMOTE_CA=/path/to/ca.pem          # or --remote-ca-file
+export GOT_REMOTE_USER=operator               # or --remote-basic-user
+export GOT_DAEMON_PASSWORD='use-a-secret-channel'
+got daemon status --json
+got daemon repo list --json
+```
+
+A terminal prompts without echo when a user is configured but no password is supplied. Prefer that
+prompt: environment values can be visible to process or service inspection. Never put passwords in
+repository files, transcripts, or URLs. Remote fetches still construct and verify a local
+mirror; an endpoint does not turn the remote daemon into an unverified file proxy.
+
+## Discovery, trackers, and offline operation
+
+`--peer HOST:PORT[,HOST:PORT…]` adds direct byte-source hints; it does not replace the snapshot
+locator or supply a missing BEP-44 repository name. `--bootstrap NODES` selects DHT bootstrap nodes.
+`--offline` forbids network discovery and uses only supplied hints/cache. `--no-announce` seeds without
+DHT or tracker announcements while leaving publication carriers intact. A peer-less magnet or bare
+repository ID cannot work offline unless all necessary routing information is already available.
+
+Trackers are availability hints, never trust inputs. Announces use the refreshed/cached/embedded
+`ngosang/trackerslist` default unless overridden on resolve, clone, pull, publish, serve, seed, or
+daemon start:
+
+- `--tracker URL[,URL…]` supplies one BEP-12 tier; repeat it for multiple tiers. `GOT_TRACKERS` uses
+  newlines between tiers.
+- `--tracker-list FILE_OR_URL` reads a local file, `file:` URL, or HTTP(S) list. Invalid explicit input
+  fails rather than silently selecting public trackers. `GOT_TRACKER_LIST` is the environment form.
+- `--no-tracker` / `GOT_NO_TRACKER=1` disables configured and carrier-provided trackers. Publishing
+  also strips old announce URLs from reused metainfo. DHT behavior is unchanged.
+
+Use `--offline --no-tracker --listen 127.0.0.1:0` and explicit isolated cache/state directories for
+hermetic loopback tests. Such a locator's loopback peer works only on the same machine. For real
+sharing, provide a routable listener and any required firewall/NAT configuration.
+
+## Environment reference
+
+Flags take precedence over their corresponding environment settings. Helper processes receive
+configuration through the environment because canonical Git cannot pass CLI flags to them.
+
+| Variable | Meaning / default |
+| --- | --- |
+| `GOT_CACHE` | Verified mirrors, chunks, torrent DB, and tracker cache; `$XDG_CACHE_HOME/got`, else `~/.cache/got`. |
+| `GOT_CHUNK_BYTES` | Target chunk size; 512 KiB. |
+| `GOT_MAX_UPLOAD`, `GOT_MAX_DOWNLOAD` | Send/receive byte-rate caps, e.g. `500k`, `2M`; unlimited. |
+| `GOT_MAX_PEERS` | Established connections per torrent; library default. |
+| `GOT_DHT` | `on`/`off` name and peer discovery; `on`. |
+| `GOT_DHT_BOOTSTRAP` | Comma-separated DHT bootstrap nodes; public routers. |
+| `GOT_DHT_LISTEN` | DHT UDP bind address; empty/all interfaces. |
+| `GOT_PEERS` | Comma-separated direct peer hints merged with discovered peers; none. |
+| `GOT_NO_TRACKER` | `1` disables all configured and carried trackers; unset. |
+| `GOT_TRACKERS`, `GOT_TRACKER_LIST` | Explicit announce tiers or a tracker-list file/URL; refreshed public default. |
+| `GOT_DAEMON` | Daemon policy `auto`, `off`, `local`, or `remote`; `auto`. |
+| `GOT_NO_DAEMON` | `1` bypasses starting/contacting a daemon; push then refuses. Explicit local daemon policy can override inherited bypass settings. |
+| `GOT_DAEMON_STATE_DIR` | Isolates daemon registry, socket, logs, and profile; `$XDG_STATE_HOME/got`, else `~/.local/state/got`. |
+| `GOT_DAEMON_ENDPOINT` | Remote daemon `host:port` for administration/push; none. Direct helper fetches refuse it. |
+| `GOT_REMOTE_LISTEN` | Environment source for the opt-in remote-control bind; unset/local IPC only. TLS/auth flags remain mandatory. |
+| `GOT_REMOTE_CA` | CA PEM used to authenticate a remote daemon; system roots. |
+| `GOT_REMOTE_USER` | Remote Basic-auth user; none. |
+| `GOT_DAEMON_PASSWORD` | Remote Basic-auth password; otherwise an echo-free terminal prompt when applicable. |
+| `GOT_FETCH_TIMEOUT` | Go duration such as `90s`, `10m`, or `1h30m` (plain seconds accepted); bounds helper fetch and a pull without `--timeout`. Helper default is 10 minutes. |
+| `GOT_DEBUG` | `1` restores torrent-library logging, otherwise quiet; unset. |
+
+## Reading output and proving a result
+
+`got publish`/`got serve` print `share`, `repository`, `sequence`, chunk counts, `infohash`, `magnet`,
+`pointer`, and `seeders`. The `share` line is what a new consumer needs. `repository` is the `got1`
+identity; `sequence` must increase; `seeders` must be dialable by the intended consumer. `got serve`
+can also print `publications` when old pinned sequences are available again.
+
+`got resolve` reports repository, sequence, digest, head, refs, artifacts, and `cached`. A nonzero exit
+or missing expected head is not success. For a cloned result, also check:
+
+```sh
+git -C DIR fsck --strict --no-dangling --no-progress
+git -C DIR rev-parse HEAD
+got daemon status
+got daemon statistics
+got cache info
+```
+
+State which locator and sequence were tested and whether an independent seeder was running. A cached
+clone alone does not demonstrate remote reachability. Reproduce documentation workflows from a source
+checkout with:
+
+```sh
+make build
+make check
+make e2e
+work=$(mktemp -d)
+sh scripts/documentation-quickstart.sh "$work" "$PWD/bin"
+make site
+```
+
+The script's successful final line is `quickstart workflow: PASS`. `make site` must render and validate
+every canonical document locally. Do not claim a gate passed unless it was actually run.
+
+For checkout work, `make tools` installs the pinned lint/protobuf tools, `make test` runs unit tests,
+`make cross` compiles all six release targets and vets Windows, and `make check` is the complete
+pre-commit gate. Optional real-environment checks are `make e2e-network` (LAN/container),
+`make e2e-nat` (privileged Docker network namespaces), and `make e2e-interop` (aria2c); read their
+prerequisites before running them. Releases are annotated `vX.Y.Z` tags on `main`, not a
+`make release` command: only tag and push after the required gates pass, then let
+`.github/workflows/release.yml`
+re-run its gates, stamp binaries, package archives, and publish checksums.
+
+## Failure modes and remedies
+
+| Symptom | Meaning / action |
+| --- | --- |
+| `flag provided but not defined: -am` | Use separate Go flags: `got commit -a -m "message"`. |
+| `git-remote-got` not found | Install both executables; put the helper beside `got` or on `PATH`. |
+| DHT item/name not found | A bare `got1` identity or peer-less magnet needs discovery. Enable `GOT_DHT=on`, configure `GOT_DHT_BOOTSTRAP`, or use a pointer/packed link/magnet with a live peer. `--peer` alone cannot name a repository. |
+| DHT announcement warning after publish | The signed snapshot is staged and seeded; only name discovery failed. Use the printed share/magnet/pointer, fix bootstrap reachability, or use `--offline` intentionally for a hint-only test. |
+| No peers / artifact transfer timeout | Nobody reachable served the bytes. Publisher recovery is `got serve`; cache recovery is `got seed`. Add a current `--peer` or ask for a fresh share line. Raise `GOT_FETCH_TIMEOUT` only for a legitimate slow transfer. |
+| No peers and no discovery source | The locator had no usable peer hint and discovery was disabled. Drop `--offline`, add `--peer`, or use a locator with swarm hints. |
+| `invalid packed link` | The `gotp1:` token was truncated/edited. Ask for the entire share line again; never substitute an ellipsis. |
+| Wildcard peer `0.0.0.0` is not dialable | The publisher advertised a bind address, not a routable host. It must publish with a reachable listener/address. |
+| Snapshot is for a different repository | The supplied `--id got1…` expectation does not match the signed repository; do not bypass it. |
+| Rollback/sequence refusal | Cache state already verified a newer sequence. Preserve state and investigate the stale publication; never delete `state.json` as a fix. |
+| Divergent pull | Choose `got rebase` or `got pull --merge`; the fetched tip is recorded under `refs/remotes/origin/`. |
+| Key requires mode `0600` | On Unix, restrict `.git/got/keys/repository.mldsa87.pem` with `chmod 600`; never weaken key handling. |
+| Push needs a running/registered daemon | Run `got daemon start`, inspect `got daemon repo list`, and use the daemon host holding the signing key. `GOT_NO_DAEMON=1` intentionally disables this path. |
+| Remote is read-only | Expected for a stranger or a daemon without the writable registration/key. Publish a separate fork identity instead of bypassing authentication. |
+| Push needs the repository's own pointer | Set `origin` to `got::/absolute/path/pointer.json`; a `follow:` origin is for reading. |
+| Receive-pack requires canonical Git | Install Git 2.40+ on both push client and publisher daemon host. Other local operations can remain Git-free. |
+| Daemon repo add rejects a path | Register only a repository with `got` records or a cache source. Check existing registrations with `got daemon repo list`. |
+| Windows cannot access `.torrent.db` | Another `got` process still holds the cache. Let it exit; do not delete the database. |
+
+## Deeper documentation
+
+- [Concepts and verification](../../docs/concepts.md)
+- [Publisher and seeding guide](../../docs/seeding.md)
+- [Plain Git and push guide](../../docs/git.md)
+- [Platform support](../../docs/platforms.md)
+- [Production readiness](../../docs/production-readiness.md)
+- [Daemon design](../../docs/plan/daemon.md)
+- [Normative protocol decisions](../../docs/plan.md)
+
+Planning and research pages can record historical design decisions. Follow the current binary help and
+protocol-v1 rules above, never a superseded authentication or locator design.

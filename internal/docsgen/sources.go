@@ -1,0 +1,129 @@
+// Copyright (C) 2026 Pierre Poissinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package docsgen builds and validates the complete local GitHub Pages manual.
+package docsgen
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+type document struct {
+	Source string
+	Output string
+	Title  string
+	Kind   string
+}
+
+// Sources returns the canonical project-document inventory. Vendored research,
+// generated distribution files, and agent state are deliberately not project documents.
+func Sources(root string) ([]string, error) {
+	set := map[string]bool{
+		"README.md": true, "AGENTS.md": true, "LICENSE": true, "skills/got/SKILL.md": true,
+	}
+	err := filepath.WalkDir(filepath.Join(root, "docs"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		set[filepath.ToSlash(rel)] = true
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("inventory documentation: %w", err)
+	}
+	sources := make([]string, 0, len(set))
+	for source := range set {
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(source)))
+		if err != nil {
+			return nil, fmt.Errorf("document %s: %w", source, err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("document %s is not a regular file", source)
+		}
+		sources = append(sources, source)
+	}
+	sort.Strings(sources)
+	return sources, nil
+}
+
+func loadDocuments(root string) ([]document, map[string]document, error) {
+	sources, err := Sources(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	documents := make([]document, 0, len(sources))
+	bySource := make(map[string]document, len(sources))
+	for _, source := range sources {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(source)))
+		if err != nil {
+			return nil, nil, fmt.Errorf("read %s: %w", source, err)
+		}
+		doc := document{
+			Source: source,
+			Output: documentOutput(source),
+			Title:  documentTitle(source, string(data)),
+			Kind:   documentKind(source),
+		}
+		documents = append(documents, doc)
+		bySource[source] = doc
+	}
+	return documents, bySource, nil
+}
+
+func documentOutput(source string) string {
+	if strings.HasSuffix(source, ".md") {
+		return strings.TrimSuffix(source, ".md") + ".html"
+	}
+	return source + ".html"
+}
+
+func documentTitle(source, content string) string {
+	if source == "LICENSE" {
+		return "GNU General Public License"
+	}
+	for _, line := range strings.Split(stripFrontMatter(content), "\n") {
+		if strings.HasPrefix(line, "# ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "# "))
+		}
+	}
+	return strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))
+}
+
+func documentKind(source string) string {
+	switch {
+	case source == "docs/feasibility.md":
+		return "Research provenance; historical evidence, not the current command manual"
+	case source == "docs/plan.md":
+		return "Normative protocol decisions and implementation history"
+	case strings.HasPrefix(source, "docs/plan/"):
+		return "Planning document; may record historical design decisions"
+	case source == "skills/got/SKILL.md":
+		return "Current agent operating manual"
+	case source == "LICENSE":
+		return "Project license"
+	default:
+		return "Current project document"
+	}
+}
+
+func stripFrontMatter(content string) string {
+	if !strings.HasPrefix(content, "---\n") {
+		return content
+	}
+	if end := strings.Index(content[4:], "\n---\n"); end >= 0 {
+		return content[4+end+5:]
+	}
+	return content
+}

@@ -58,7 +58,7 @@ PROTOC_GEN_GO_GRPC := $(GOBIN)/protoc-gen-go-grpc
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
 LDFLAGS := -X github.com/pijalu/gittorent/internal/version.stamped=$(VERSION)
 
-.PHONY: all build cross install tools test check vet lint license loc proto e2e clean
+.PHONY: all build cross install tools test check vet lint license loc proto site e2e clean
 
 all: check
 
@@ -88,6 +88,11 @@ install:
 
 test:
 	$(GO) test ./... -count=1
+
+# site renders every canonical project document and validates all local links
+# before producing the artifact used by local previews and GitHub Pages.
+site:
+	$(GO) run ./cmd/gotdocs -source . -output dist/site
 
 # tools installs any pinned binary that is missing from GOBIN or was built
 # from a different version, then proves every installed binary really is the
@@ -164,7 +169,7 @@ loc:
 license:
 	@sh scripts/license-check.sh
 
-check: vet lint license test cross
+check: vet lint license test cross site
 
 # proto lints and regenerates the control protocol from proto/gotd/v1. It
 # uses the pinned tools from `make tools` and prepends the SPDX header to the

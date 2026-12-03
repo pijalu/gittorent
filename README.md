@@ -20,107 +20,161 @@ not — as long as someone, anywhere, still seeds.
 
 Project site: <https://pijalu.github.io/gittorent/>
 
-## Thirty seconds, real output
+## Publisher quickstart
 
-Every console block in this README is copied from a real run of the commands shown, not written by
-hand. (There used to be a screenshot of the quick start here; a picture of a terminal goes stale
-the moment the output changes and nothing can check it, so the transcripts are the only artifact of
-record.)
+New here? The [complete beginner guide](docs/quickstart.md) expands every step and its failure
+remedies. The console excerpts below come from [one real publisher/consumer run](docs/quickstart-transcript.md);
+`sh` blocks are procedures to adapt, not fabricated output.
 
-A repository is published from the source machine (this is an actual run, trimmed to the lines
-that matter):
+Publish public content only. Install both binaries ([install](#install)), then initialise a signing
+identity and make a commit with `got` alone:
+
+```sh
+got init --repo demo --user "Your Name <you@example.com>"
+printf '# My public project\n' > demo/README.md
+got add --repo demo README.md
+got commit --repo demo -m "first commit"
+got publish --repo demo --pointer "$PWD/pointer.json"
+```
+
+Keep `got publish` running while the first consumer clones. It seeds in the foreground; Ctrl-C hands
+the publication to the automatically started daemon. The real loopback publication (magnet line
+omitted) printed:
 
 ```console
-$ got init --repo /tmp/got-v1-quickstart.RVIGZo/demo --user "You <you@example.com>"
-repository got13pslwvl7b7f4ytzm5iuac7fhoztzy7ueo6cjijrmrnpjjeartdtrlvcorymxobeysbijdghbyddneier2siys55nsl45w4qsk6oa4y54znq6pvzyhcskk2qrvfxlgder
-key /private/tmp/got-v1-quickstart.RVIGZo/demo/.git/got/keys/repository.mldsa87.pem
-
-$ got add --repo /tmp/got-v1-quickstart.RVIGZo/demo README.md
-$ got commit --repo /tmp/got-v1-quickstart.RVIGZo/demo -m "first commit"
-453012a9344c12585401c9245b2717f2fae1ccf9
-
-$ got publish --repo /tmp/got-v1-quickstart.RVIGZo/demo --pointer /tmp/got-v1-quickstart.RVIGZo/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
-share gotp1:Advku1V_D8vMTyzqKAF8p3ZnnH6Ed4SUJiyLXpSQEZjnFdROjhl3BJiQUJGY4cDG0iCR1JGJd62S-dtyElecDmO8y2Hn1zg4pKVqEaluswyRAS0wnzpepU0Bn4P9zlImcjrcIC1AAQR_AAABzzg
-repository got13pslwvl7b7f4ytzm5iuac7fhoztzy7ueo6cjijrmrnpjjeartdtrlvcorymxobeysbijdghbyddneier2siys55nsl45w4qsk6oa4y54znq6pvzyhcskk2qrvfxlgder
+$ got publish --repo /tmp/got-v1-quickstart-final.yAEH4r/publisher --pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
+share gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ
+repository got1nx6yaghh2guo3rnvhwlanhb3fpkjakirkytcjg4wf7fbtjavkesiqzchckwdo4xpgfjjooqkqhrmr4x5x6g5oqobi4hom3uweonkj752e3geohbwodstm76773s52tfo
 sequence 1
 chunks 1 (new 1, already staged 0)
-infohash 2d309f3a5ea54d019f83fdce5226723adc202d40
-pointer /tmp/got-v1-quickstart.RVIGZo/pointer.json
-seeders [127.0.0.1:53048]
+infohash 845b60b597b16614ec24e5e86996ed2383d4fd80
+pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json
+seeders [127.0.0.1:57044]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"
 ```
 
-The magnet and per-tracker lines are trimmed from this quick start; [the tracker guide](docs/seeding.md#trackers)
-shows complete current output. The statistics line below was refreshed from an isolated default-tracker run
-with a loopback tracker, so the documentation run did not contact public services.
+**What to share:** send the entire current `share gotp1:…` line, including the word `share`, without
+wrapping or truncating it. The consumer copies the `gotp1:` token—not the `share` label—into
+`got clone`. The token pins one publication; the recorded `follow:` origin finds later ones. Never
+share `.git/got/keys/`, the ML-DSA-87 private key, or daemon credentials. A pointer file contains
+machine-local paths, so do not use it as an off-host share mechanism.
 
-`got publish` stays in the foreground on purpose: that process **is** the swarm, so keep it
-running while others clone. When you do press ctrl-c, the seed does not die with it: the `got`
-daemon — started automatically, once per user, the first time a command needs one — takes over the
-publication and keeps announcing and serving. Ask it, and stop it when you no longer want to seed:
+Monitor in a second terminal. A running daemon with a swarm listener and a nonzero torrent count is
+the basic healthy state; `no jobs` is healthy, and verified upload bytes increase when peers fetch:
 
-```console
-$ got daemon statistics
-verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 2, peers 0, announces 2, tracker_announcing 2
-$ got daemon stop
-daemon stopped
+```sh
+got daemon status
+got daemon statistics
+got daemon jobs list
+got daemon repo list
+got daemon repo show got1…
+got resolve --packed 'gotp1:…'
 ```
 
-That `share` line is the whole address of the repository — 153 characters in this run, with the
-repository identity, the exact publication and a peer to ask, so it survives a chat message unedited:
+If seeding stopped, `got serve --repo demo --pointer "$PWD/pointer.json"` re-seeds the recorded
+publications and prints a fresh share line. `got daemon stop` deliberately stops daemon seeding.
+For an ordinary update, commit and run `got publish` again. Existing consumers use `got pull`; send a
+fresh share line to new consumers after re-seeding.
 
-```console
-$ got clone gotp1:Advku1V_D8vMTyzqKAF8p3ZnnH6Ed4SUJiyLXpSQEZjnFdROjhl3BJiQUJGY4cDG0iCR1JGJd62S-dtyElecDmO8y2Hn1zg4pKVqEaluswyRAS0wnzpepU0Bn4P9zlImcjrcIC1AAQR_AAABzzg /tmp/got-v1-quickstart.RVIGZo/literal-copy
-Cloning into '/tmp/got-v1-quickstart.RVIGZo/literal-copy'...
-remote origin got::follow:gotp1:Advku1V_D8vMTyzqKAF8p3ZnnH6Ed4SUJiyLXpSQEZjnFdROjhl3BJiQUJGY4cDG0iCR1JGJd62S-dtyElecDmO8y2Hn1zg4pKVqEaluswyRAS0wnzpepU0Bn4P9zlImcjrcIC1AAQR_AAABzzg
-$ git -C /tmp/got-v1-quickstart.RVIGZo/literal-copy log --oneline
-453012a first commit
+An authenticated push is the exceptional update path: it needs Git 2.40+ on both ends and the
+writable publisher daemon that holds the repository key. Set the pointer remote once, then commit
+and push from another publisher checkout:
+
+```sh
+got clone --pointer "$PWD/pointer.json" publisher-checkout
+git -C publisher-checkout remote set-url origin "got::$PWD/pointer.json"
+git -C publisher-checkout config user.name "Your Name"
+git -C publisher-checkout config user.email "you@example.com"
+printf 'published through got push\n' > publisher-checkout/pushed.txt
+got add --repo publisher-checkout pushed.txt
+got commit --repo publisher-checkout -m "pushed commit"
+(cd publisher-checkout && got push origin main)
+got resolve --pointer "$PWD/pointer.json"
 ```
 
-A pointer file, a magnet link, a `.torrent` file and the bare repository name all work the same
-way when they can travel (same machine, CI, a shared disk, a chat attachment).
+A consumer without that key gets a read-only refusal; `got init` in a consumer creates a separate
+fork identity, not write permission.
 
-A link pins **one publication**, which is what makes sharing it reproducible — the clone is exactly
-the state that was shared. Got records that pin with a `follow:` marker in `origin`, so the *next*
-`got pull` (or `git pull`) asks for the repository's newest publication and falls back to the pin
-when nobody answers. Nothing extra to type, and nothing lost when you are offline.
+## Consumer quickstart
 
-```console
-$ got clone --pointer /tmp/got-share/pointer.json copy
-Cloning into 'copy'...
-$ cd copy && git log --oneline
-0a18d19 first commit
+Receive the complete `share gotp1:…` line from the publisher. Copy its unchanged `gotp1:` token into
+the clone command and choose a new directory:
+
+```sh
+got clone 'gotp1:…' consumer
+cd consumer
+got remote
+got pull
 ```
 
-Publishing again moves the repository forward; consumers just update:
+The real clone used only that locator plus loopback-only discovery flags:
 
 ```console
-$ got publish --pointer /tmp/got-demo/pointer.json     # after the next commit, in the source
-sequence 2
-
-$ git pull --ff-only                                  # in the clone
-From got::/tmp/got-demo/pointer.json
-   5cf65b7..8227e43  main       -> origin/main
-Updating 5cf65b7..8227e43
-Fast-forward
- README.md | 1 +
- 1 file changed, 1 insertion(+)
+$ got clone --offline --no-tracker gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ /tmp/got-v1-quickstart-final.yAEH4r/consumer
+Cloning into '/tmp/got-v1-quickstart-final.yAEH4r/consumer'...
+remote origin got::follow:gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ
+$ git -C /tmp/got-v1-quickstart-final.yAEH4r/consumer log --oneline -1
+c741cfa first commit
 ```
 
-Every clone and every pull prints what it verified, including whether a locator was answered
-locally instead of by the publisher:
+The first checkout is exactly the pinned publication. `follow:` makes `got pull` ask for the newest
+one and fall back to the pin if discovery is unavailable. A real update fast-forwarded as follows
+(the explicit pointer and peer keep the recording on loopback):
 
 ```console
-$ got resolve --pointer /tmp/got-v1-quickstart.RVIGZo/pointer.json --offline
-repository got13pslwvl7b7f4ytzm5iuac7fhoztzy7ueo6cjijrmrnpjjeartdtrlvcorymxobeysbijdghbyddneier2siys55nsl45w4qsk6oa4y54znq6pvzyhcskk2qrvfxlgder
-sequence 2
-digest ab40121f7e9c22ef6ab2810cae2afe75a4f14f86ff2e92cba26652de3ca52b69
-head refs/heads/main 453012a9344c12585401c9245b2717f2fae1ccf9
-cached false
-ref refs/heads/main 453012a9344c12585401c9245b2717f2fae1ccf9
-artifact a3f7342a9704149fbad96517d01e5db7be5a3253 e7294221aa08adcc2992d2257caba9b2857450c6c39615ed3ea850ec606adbb7 211 bytes
+$ got pull --repo /tmp/got-v1-quickstart-final.yAEH4r/consumer --pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json --peer 127.0.0.1:57043 --offline --no-tracker
+from c741cfa
+to c2e719c
+ref refs/heads/main
+fast-forward c741cfa..c2e719c
 ```
+
+To rebase your own changes after the publisher moves, set a local identity, commit, then pull and
+rebase. The pull records the new tip before refusing divergence; no local commit is lost:
+
+```sh
+git config user.name "Your Name"
+git config user.email "you@example.com"
+printf 'my local note\n' > local-note.txt
+got add local-note.txt
+got commit -m "consumer note"
+got pull       # if this reports divergence:
+got rebase
+got log --oneline -3
+```
+
+The real remedy replayed one local commit onto the newer publisher history:
+
+```console
+$ got rebase --repo /tmp/got-v1-quickstart-final.yAEH4r/consumer
+rebased 1 commit(s) onto 7309560
+$ git -C /tmp/got-v1-quickstart-final.yAEH4r/consumer log --oneline -3
+7309560 consumer note
+f656bc4 second pushed commit
+c2e719c pushed commit
+```
+
+Use `got pull --merge` instead if you want a merge commit. Rebase creates new local commit IDs and
+does not grant publish permission.
+
+Your daemon retains and seeds verified content after clone/pull. Monitor torrent, job, cache, and
+byte activity with the same commands on the consumer:
+
+```sh
+got daemon status
+got daemon statistics
+got daemon jobs list
+got cache info
+got resolve --packed 'gotp1:…'
+got seed       # optional foreground seed of everything in this cache; Ctrl-C hands it to the daemon
+```
+
+`cached true` from `resolve` means a verified local copy answered, not that a remote seeder is
+online. `peers 0` is normal while idle. If a locator cannot find bytes, ask the publisher to run
+`got serve` and send a fresh line; for direct tests, pass its printed seeder as `--peer HOST:PORT`.
+If discovery is disabled, enable it or use a locator with a live peer. See
+[all consumer failure remedies](docs/quickstart.md#5-if-something-does-not-work).
 
 ## Five things worth knowing
 
@@ -249,8 +303,9 @@ Read [`AGENTS.md`](AGENTS.md) first, then:
 
 ```sh
 make tools    # pinned lint toolchain
-make check    # vet + lint + license gate + unit tests + cross-build
+make check    # vet + lint + license + unit tests + cross-build + site validation
 make e2e      # clone/fetch/pull against real git over torrent
+make site     # render every document and crawl the local GitHub Pages artifact
 ```
 
 Both must be green before a commit is proposed; CI runs exactly those commands on

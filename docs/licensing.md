@@ -71,9 +71,11 @@ include that directory. `make license` checks this digest as well as the project
 
 ## Dependency audit
 
-Basis: modules whose packages actually compile into `got` / `git-remote-got` or into their
-tests — the union of `go list -deps ./...` module paths. That is 90 paths, one of which is this
-repository's own module, so **89 dependencies** are classified below (15 + 42 + 18 + 2 + 3 + 9).
+Basis: modules whose packages actually compile into project commands (including `gotdocs`) or
+tests — the union of `go list -deps ./...` module paths. The current host graph has 92 paths, one
+of which is this repository's own module, so **91 dependencies** are classified below
+(15 + 43 + 19 + 2 + 3 + 9). This recount also classifies `golang.org/x/term`, which the previous
+host-graph list omitted.
 Modules that appear only in the `go list -m all` graph are neither built nor distributed and are
 listed separately in `§ Graph-only modules`.
 
@@ -94,7 +96,7 @@ GPLv3-compatible (Apache-2.0 is explicitly listed as compatible by the FSF and b
 compatibility notes). Obligation: keep `NOTICE` contents if a distributed form includes them,
 and preserve the license text. We do not modify these packages.
 
-### MIT (42)
+### MIT (43)
 
 `github.com/alecthomas/atomic`, `github.com/anacrolix/chansync`, `github.com/anacrolix/envpprof`,
 `github.com/anacrolix/go-libutp`, `github.com/anacrolix/go-utp`, `github.com/anacrolix/missinggo`,
@@ -109,22 +111,22 @@ and preserve the license text. We do not modify these packages.
 `github.com/pion/sdp/v3`, `github.com/pion/srtp/v3`, `github.com/pion/stun/v3`,
 `github.com/pion/transport/v3`, `github.com/pion/transport/v4`, `github.com/pion/turn/v4`,
 `github.com/pion/webrtc/v4`, `github.com/protolambda/ctxlock`, `github.com/rs/dnscache`,
-`github.com/sergi/go-diff`, `github.com/tidwall/btree`, `go.etcd.io/bbolt`,
-`lukechampine.com/blake3`, `google.golang.org/protobuf`.
+`github.com/sergi/go-diff`, `github.com/tidwall/btree`, `github.com/yuin/goldmark`,
+`go.etcd.io/bbolt`, `lukechampine.com/blake3`, `google.golang.org/protobuf`.
 
 GPLv3-compatible. Obligation: preserve copyright and permission notices in source
 distributions. (`github.com/pion/*` also ships a `LICENSES/` directory for its sub-dependencies;
 those texts ride along with the module cache and are not needed for our binary distribution, but
 do not delete them from vendored copies.)
 
-### BSD-3-Clause (18)
+### BSD-3-Clause (19)
 
 `github.com/bahlo/generic-list-go`, `github.com/bits-and-blooms/bitset`, `github.com/bradfitz/iter`,
 `github.com/cloudflare/circl`, `github.com/edsrzf/mmap-go`, `github.com/go-git/gcfg/v2`,
 `github.com/google/go-cmp`, `github.com/google/uuid`, `github.com/ProtonMail/go-crypto`,
 `github.com/spaolacci/murmur3`, `github.com/wlynxg/anet`, `golang.org/x/crypto`,
 `golang.org/x/exp`, `golang.org/x/net`, `golang.org/x/sync`, `golang.org/x/sys`,
-`golang.org/x/text`, `golang.org/x/time`.
+`golang.org/x/term`, `golang.org/x/text`, `golang.org/x/time`.
 
 GPLv3-compatible. Obligation: do not use the names of the copyright holders or contributors to
 endorse derived products; retain the notice and disclaimer.
@@ -190,6 +192,16 @@ with the pinned pipeline in the Makefile: `buf` v1.75.0, `protoc-gen-go` matchin
 runtime version, and `protoc-gen-go-grpc`, all installed by `make tools` — they are build-time
 tools, not linked dependencies. `make proto` re-lints (`buf lint`) and regenerates them.
 `github.com/Microsoft/go-winio` stays Windows-only (named-pipe dial/listen for gRPC local IPC).
+
+### The documentation generator
+
+`github.com/yuin/goldmark` v1.7.13 (MIT) renders the canonical Markdown with GFM extensions and
+stable heading IDs. Its copyright and permission notice were read from the module's `LICENSE` in
+the module cache. `golang.org/x/net/html` (BSD-3-Clause), now a direct dependency, parses and renders
+HTML for link rewriting and the generated-artifact crawl. Both are pinned in `go.mod`/`go.sum`, used
+by `cmd/gotdocs` and its tests, and unmodified. They build the local documentation artifact; the
+Goldmark renderer and `x/net/html` parser are not linked into the released `got` or
+`git-remote-got` binaries.
 
 ### No other licenses
 

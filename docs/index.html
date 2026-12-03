@@ -15,7 +15,8 @@
   <div class="wrap">
     <a class="brand" href="#">got<span>_</span></a>
     <nav class="site" aria-label="Sections">
-      <a href="#quickstart">Quick start</a>
+      <a href="#quickstart">Publisher</a>
+      <a href="#consumer">Consumer</a>
       <a href="#why">Why</a>
       <a href="#how">How</a>
       <a href="#status">Limits</a>
@@ -43,88 +44,131 @@
   </ul>
   <div class="actions">
     <a class="btn primary" href="#quickstart">Quick start</a>
-    <a class="btn" href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">How it works</a>
+    <a class="btn" href="docs/concepts.html">How it works</a>
     <a class="btn" href="https://github.com/pijalu/gittorent">Source on GitHub</a>
   </div>
 </section>
 
 <section id="quickstart" class="wrap">
-  <h2>Quick start</h2>
-  <p>Four commands on the publishing machine, one on the other side. Everything below is a real
-  run, trimmed to the lines that matter.</p>
-
+  <h2>Publisher quickstart</h2>
+  <p>Publish public content only. <a href="#install">Install both binaries</a>, then initialise a
+  repository, commit with <code>got</code> alone, and publish. The complete
+  <a href="docs/quickstart.html">beginner guide</a> includes troubleshooting; console excerpts here
+  come from <a href="docs/quickstart-transcript.html">one real run</a>.</p>
   <ol class="steps">
-    <li>Create the repository and its signing key pair:
-      <pre class="wrap">got init --repo /tmp/got-v1-docs.Q2zIWL/demo --user "You &lt;you@example.com&gt;"
-      <span class="k">repository</span> got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
-      <span class="k">key</span> /private/tmp/got-v1-docs.Q2zIWL/demo/.git/got/keys/repository.mldsa87.pem
-
-      got add --repo /tmp/got-v1-docs.Q2zIWL/demo README.md
-      got commit --repo /tmp/got-v1-docs.Q2zIWL/demo -m "first commit"
-      <span class="k">e46e4293015ff50cee0ae2ca4622f8d9b1268d98</span></pre>
-      <p class="small muted">The got1 ID commits to the ML-DSA-87 authentication key. Lose the
-      key pair and the project becomes a different repository; never commit it.</p>
+    <li>Initialise the ML-DSA-87 repository identity and make the first commit:
+      <pre>got init --repo demo --user "Your Name &lt;you@example.com&gt;"
+printf '# My public project\n' &gt; demo/README.md
+got add --repo demo README.md
+got commit --repo demo -m "first commit"</pre>
+      <p class="small muted">Back up <code>.git/got/keys/</code> privately; never commit or send it.
+      Ed25519 signs only BEP-44 discovery, never repository content.</p>
     </li>
-
-    <li>Publish and seed. The command seeds in the foreground while it runs — and on ctrl-c the
-      daemon takes the swarm over, so the publication keeps seeding after the terminal closes.
-      The first line is the whole address of the repository — 153 characters in this run,
-      small enough to send to someone.
-      <pre class="wrap">got publish --repo /tmp/got-v1-docs.Q2zIWL/demo --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
-      <span class="k">share</span> gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
-      <span class="k">repository</span> got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
-      <span class="k">sequence</span> 1
-      <span class="k">chunks</span> 1 (new 1, already staged 0)
-      <span class="k">infohash</span> 1d55d48094067ccbd78ec695a6c17765ec3393bc
-      <span class="k">pointer</span> /tmp/got-v1-docs.Q2zIWL/pointer.json
-      <span class="k">seeders</span> [127.0.0.1:53095]
+    <li>Publish and keep this foreground process running while the first consumer clones:
+      <pre>got publish --repo demo --pointer "$PWD/pointer.json"</pre>
+      <p>On Ctrl-C, the automatically started daemon takes over the seed. This real loopback run
+      (magnet line omitted) printed the locator and swarm state:</p>
+      <pre class="wrap">$ got publish --repo /tmp/got-v1-quickstart-final.yAEH4r/publisher --pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
+<span class="k">share</span> gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ
+<span class="k">repository</span> got1nx6yaghh2guo3rnvhwlanhb3fpkjakirkytcjg4wf7fbtjavkesiqzchckwdo4xpgfjjooqkqhrmr4x5x6g5oqobi4hom3uweonkj752e3geohbwodstm76773s52tfo
+<span class="k">sequence</span> 1
+<span class="k">chunks</span> 1 (new 1, already staged 0)
+<span class="k">infohash</span> 845b60b597b16614ec24e5e86996ed2383d4fd80
+<span class="k">pointer</span> /tmp/got-v1-quickstart-final.yAEH4r/pointer.json
+<span class="k">seeders</span> [127.0.0.1:57044]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"</pre>
-        <p class="small muted">Ctrl-c hands the swarm to <code>got daemon</code>, which keeps
-        announcing what you published from its registry — <a
-        href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">§7b of the publisher
-        guide</a> walks the whole takeover.</p>
-      </li>
-
-    <li>Clone it, on another machine, holding nothing but that line:
-      <pre class="wrap">got clone gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c /tmp/got-v1-docs.Q2zIWL/literal-copy
-      <span class="k">Cloning into</span> '/tmp/got-v1-docs.Q2zIWL/literal-copy'...
-      <span class="k">remote origin</span> got::follow:gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c</pre>
-      <p class="small muted">A pointer file, a magnet link, a <code>.torrent</code> file and a
-      repository name work the same way when a file can travel. A link pins one publication, so
-      the clone is exactly what was shared; the <code>follow:</code> marker in <code>origin</code>
-      makes the next pull follow the newest one.</p>
+      <div class="callout"><strong>Share exactly this:</strong> send the entire current
+      <code>share gotp1:…</code> line, including <code>share</code>, without wrapping or truncation.
+      The consumer copies only the unchanged <code>gotp1:</code> token into <code>got clone</code>.
+      Never send private keys, daemon credentials, or a machine-local pointer as an off-host share.
+      The token pins this publication; the recorded <code>follow:</code> origin finds later ones.</div>
     </li>
-
-    <li>Move it forward. Publishing again bumps the <code>sequence</code>; consumers update:
-      <pre class="wrap"><span class="c"># in the source, after the next commit</span>
-      got publish --repo /tmp/got-v1-docs.Q2zIWL/demo --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
-      <span class="k">share</span> gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAqc_PcvEzZQM663KWVh2lqVs3LadAQR_AAABz30
-      <span class="k">sequence</span> 2
-
-      <span class="c"># in the clone</span>
-      got pull --repo /tmp/got-v1-docs.Q2zIWL/literal-copy --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --offline
-      from e46e429
-      to c963321
-      ref refs/heads/main
-      fast-forward e46e429..c963321</pre>
+    <li>Monitor in a second terminal:
+      <pre>got daemon status
+got daemon statistics
+got daemon jobs list
+got daemon repo list
+got daemon repo show got1…
+got resolve --packed 'gotp1:…'</pre>
+      <p class="small muted">Healthy status reports a running swarm listener; statistics has a
+      nonzero torrent count. <code>no jobs</code> and idle <code>peers 0</code> are healthy.
+      Verified upload bytes rise when peers fetch. Recover with
+      <code>got serve --repo demo --pointer "$PWD/pointer.json"</code>; it re-seeds recorded
+      publications and prints a fresh share line. <code>got daemon stop</code> deliberately stops
+      daemon seeding.</p>
+    </li>
+    <li>Update directly with another <code>got commit</code> and <code>got publish</code>, or use an
+      authenticated push. Push requires Git 2.40+ on both ends and the writable publisher daemon
+      holding the key. Set the pointer remote once in another publisher checkout:
+      <pre>got clone --pointer "$PWD/pointer.json" publisher-checkout
+git -C publisher-checkout remote set-url origin "got::$PWD/pointer.json"
+git -C publisher-checkout config user.name "Your Name"
+git -C publisher-checkout config user.email "you@example.com"
+printf 'published through got push\n' &gt; publisher-checkout/pushed.txt
+got add --repo publisher-checkout pushed.txt
+got commit --repo publisher-checkout -m "pushed commit"
+(cd publisher-checkout &amp;&amp; got push origin main)
+got resolve --pointer "$PWD/pointer.json"</pre>
+      <p class="small muted">A consumer without the publisher key gets a read-only refusal.
+      <code>got init</code> there creates a separate fork identity, not write permission.</p>
     </li>
   </ol>
+</section>
 
-  <p>Ask any locator what a consumer would actually trust — including whether it was answered
-  from the cache:</p>
-  <pre class="wrap">got resolve --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --offline
-  <span class="k">repository</span> got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
-  <span class="k">sequence</span> 2
-  <span class="k">digest</span> d375627138dc569033c827f763effc398f576efc4a75ac3bdb41a5958a400dbf
-  <span class="k">head</span> refs/heads/main c9633217fae9d1d899067458f0fcaf0784fd63e4
-  <span class="k">cached</span> false
-  ref refs/heads/main c9633217fae9d1d899067458f0fcaf0784fd63e4
-  artifact 731641a4b737dad82579e8cfb53540dd87fac383 8d41ab0734e2e54b75773395b40381f1b45c469a43ed026f51b6535bfae605a3 431 bytes</pre>
-
-  <p class="small muted">Using got without canonical git? Every command above still works with
-  no <code>git</code> binary on <code>PATH</code> — the built-in engine packs, indexes, checks and
-  checks out.</p>
+<section id="consumer" class="wrap">
+  <h2>Consumer quickstart</h2>
+  <p>Receive the complete <code>share gotp1:…</code> line. Copy its <code>gotp1:</code> token—not
+  the <code>share</code> label and not an ellipsis—into a new clone:</p>
+  <pre class="wrap">got clone 'gotp1:…' consumer
+cd consumer
+got remote
+got pull</pre>
+  <p>The real clone used only that locator plus loopback-only discovery flags:</p>
+  <pre class="wrap">$ got clone --offline --no-tracker gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ /tmp/got-v1-quickstart-final.yAEH4r/consumer
+<span class="k">Cloning into</span> '/tmp/got-v1-quickstart-final.yAEH4r/consumer'...
+<span class="k">remote origin</span> got::follow:gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ
+$ git -C /tmp/got-v1-quickstart-final.yAEH4r/consumer log --oneline -1
+c741cfa first commit</pre>
+  <p>The initial checkout is the pinned publication. <code>follow:</code> lets
+  <code>got pull</code> find the newest one and fall back to the pin. A real update (with an explicit
+  loopback pointer and peer) fast-forwarded:</p>
+  <pre class="wrap">$ got pull --repo /tmp/got-v1-quickstart-final.yAEH4r/consumer --pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json --peer 127.0.0.1:57043 --offline --no-tracker
+from c741cfa
+to c2e719c
+ref refs/heads/main
+fast-forward c741cfa..c2e719c</pre>
+  <h3>Rebase local changes after divergence</h3>
+  <p>Set a local identity and commit. If the publisher moves first, pull records the new tip and
+  refuses divergence; rebase then replays the local commits:</p>
+  <pre>git config user.name "Your Name"
+git config user.email "you@example.com"
+printf 'my local note\n' &gt; local-note.txt
+got add local-note.txt
+got commit -m "consumer note"
+got pull       # if this reports divergence:
+got rebase
+got log --oneline -3</pre>
+  <pre class="wrap">$ got rebase --repo /tmp/got-v1-quickstart-final.yAEH4r/consumer
+rebased 1 commit(s) onto 7309560
+$ git -C /tmp/got-v1-quickstart-final.yAEH4r/consumer log --oneline -3
+7309560 consumer note
+f656bc4 second pushed commit
+c2e719c pushed commit</pre>
+  <p class="small muted">Use <code>got pull --merge</code> for a merge commit instead. Rebase creates
+  new local commit IDs and grants no publish permission.</p>
+  <h3>Monitor torrent and seed activity</h3>
+  <pre>got daemon status
+got daemon statistics
+got daemon jobs list
+got cache info
+got resolve --packed 'gotp1:…'
+got seed       # optional foreground seed of the whole cache; Ctrl-C hands it to the daemon</pre>
+  <p class="small muted"><code>cached true</code> means a verified local copy answered, not that a
+  remote seeder is online. <code>peers 0</code> is normal while idle. If no bytes are reachable, ask
+  the publisher for a fresh <code>got serve</code> share line or use its live seeder as
+  <code>--peer HOST:PORT</code>. See the
+  <a href="docs/quickstart.html#5-if-something-does-not-work">complete consumer remedies</a>.</p>
 </section>
 
 <section id="why" class="wrap">
@@ -166,7 +210,7 @@ to let someone else clone this repository, send them the line above starting wit
             → snapshot torrent → seed all → pointer + share line + magnet link
 <span class="k">consumer:</span>   packed link | pointer | magnet | torrent file | name → verify signature → download missing chunks
             → verify → index-pack → mirror → upload-pack</pre>
-  <p><a href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">Read the deep
+  <p><a href="docs/concepts.html">Read the deep
   dive</a> — what gets written, where the cache lives, the exact verification order and the
   security model.</p>
 </section>
@@ -181,13 +225,13 @@ to let someone else clone this repository, send them the line above starting wit
       <tr><th>Area</th><th>Today</th></tr>
     </thead>
     <tbody>
-      <tr><td>Write path</td><td>Keyed, not anonymous: <code>got push</code> authenticates with the repository's signing key and publishes the next snapshot through the daemon, which seeds it like any other publication. A stranger gets an explicit read-only refusal. <a href="https://github.com/pijalu/gittorent/blob/main/docs/git.md#push">Push, end to end</a>.</td></tr>
+      <tr><td>Write path</td><td>Keyed, not anonymous: <code>got push</code> authenticates with the repository's signing key and publishes the next snapshot through the daemon, which seeds it like any other publication. A stranger gets an explicit read-only refusal. <a href="docs/git.html#push">Push, end to end</a>.</td></tr>
       <tr><td>Object format</td><td>SHA-1 only; SHA-256 repositories are refused at init and publish.</td></tr>
       <tr><td>Peers</td><td>Any address another machine can dial — LAN, WAN, or a DNS name. The socket listens on every interface and asks the router to map its port over UPnP/NAT-PMP; discovery is DHT, PEX, uTP and IPv6. Reaching a peer across a hostile NAT is still <em>unproven</em>.</td></tr>
       <tr><td>Privacy</td><td>None. Torrents leak peer IP addresses and offer no access control — publish public repositories only.</td></tr>
       <tr><td>Interop</td><td>Public-swarm, NAT and third-party-client behaviour is <em>unproven</em>.</td></tr>
       <tr><td>Refused loudly</td><td>Shallow or partial repositories, alternates, symlinks in artifacts, thin packs, LFS payloads, oversized metainfo, snapshots naming delta artifacts. Chunks are whole packs: updates are incremental at chunk granularity, with no delta layer.</td></tr>
-      <tr><td>Platforms</td><td>macOS 13+, Linux and Windows on amd64/arm64 — <a href="https://github.com/pijalu/gittorent/blob/main/docs/platforms.md">per-target test status</a>.</td></tr>
+      <tr><td>Platforms</td><td>macOS 13+, Linux and Windows on amd64/arm64 — <a href="docs/platforms.html">per-target test status</a>.</td></tr>
     </tbody>
   </table>
   <div class="callout">What a repository is not: a server. There is no host to trust, and no
@@ -239,58 +283,36 @@ make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)
         command or environment opt-in.</p>
 </section>
 
-<section id="docs" class="wrap">
-  <h2>Documentation</h2>
-  <div class="grid">
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">How it works</a></h3>
-      <p class="small muted">Snapshots, chunks, torrent locators, cache layout, verification
-      order, security model — the deep dive behind this page.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/seeding.md">Publishing and seeding</a></h3>
-      <p class="small muted">Step-by-step publisher guide: keys, the publish/serve loop, the
-      daemon that outlives your terminal, state tree, sharing caveats, every error with its
-      cause.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/git.md">With plain git</a></h3>
-      <p class="small muted">Consume a publication with the Git you already have:
-      <code>git-remote-got</code>, <code>got::</code> URLs, <code>git clone/fetch/pull</code>,
-      pushing through the daemon, the refusals you can meet, and the environment variables that
-      reach the helper.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/decentralization.md">Decentralised operation</a></h3>
-      <p class="small muted">The no-server model: self-certifying identity, discovery without an
-      operator, trust boundaries, threat model, offline behaviour.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/platforms.md">Platform support</a></h3>
-      <p class="small muted">macOS, Linux and Windows: what is tested where, and the two
-      behaviours that need build tags.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/skills/got/SKILL.md">Agent skill</a></h3>
-      <p class="small muted">A ready-made skill so an AI agent can drive got without rediscovering
-      the flags and the failure modes.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/docs/plan.md">Implementation plan</a></h3>
-      <p class="small muted">Normative decisions: snapshot schema, canonical encoding,
-      verification order, milestones.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent/blob/main/AGENTS.md">Contributor rules</a></h3>
-      <p class="small muted">Ground rules, layout, pinned toolchain, testing and license
-      policy.</p>
-    </div>
-    <div class="card">
-      <h3><a href="https://github.com/pijalu/gittorent">Repository</a></h3>
-      <p class="small muted">Source, issues, releases and archives with checksums.</p>
-    </div>
-  </div>
-</section>
+  <section id="docs" class="wrap">
+    <h2>Documentation</h2>
+    <p>Every canonical project document is formatted and served locally—no GitHub-content redirect.
+    The <a href="documents.html">complete document index</a> also carries source and provenance
+    labels for planning and research material.</p>
+    <table>
+      <thead><tr><th>Document</th><th>What it covers</th></tr></thead>
+      <tbody>
+        <tr><td><a href="README.html">README</a></td><td>Project overview, publisher and consumer quickstarts, command map, install and limits.</td></tr>
+        <tr><td><a href="docs/quickstart.html">Beginner quickstart</a></td><td>Complete init/commit/publish/push/share/seed and clone/pull/rebase/monitor procedures.</td></tr>
+        <tr><td><a href="docs/quickstart-transcript.html">Real quickstart transcript</a></td><td>Unedited output from the executable publisher/consumer workflow.</td></tr>
+        <tr><td><a href="docs/concepts.html">Concepts</a></td><td>Snapshots, chunks, locators, cache layout, verification order and security.</td></tr>
+        <tr><td><a href="docs/seeding.html">Publishing and seeding</a></td><td>Keys, publish/serve loops, daemon registry, remote operation and troubleshooting.</td></tr>
+        <tr><td><a href="docs/git.html">Plain Git</a></td><td><code>git-remote-got</code>, <code>got::</code> URLs, clone/fetch/pull and authenticated push.</td></tr>
+        <tr><td><a href="docs/decentralization.html">Decentralized operation</a></td><td>Identity, discovery, threat model and offline behavior.</td></tr>
+        <tr><td><a href="docs/platforms.html">Platform support</a></td><td>macOS, Linux and Windows test status and network evidence.</td></tr>
+        <tr><td><a href="docs/production-readiness.html">Production readiness</a></td><td>Observed gaps and their severity.</td></tr>
+        <tr><td><a href="docs/licensing.html">Licensing</a></td><td>Project and dependency license audit.</td></tr>
+        <tr><td><a href="skills/got/SKILL.html">Agent skill</a></td><td>Complete agent operating manual and command-selection rules.</td></tr>
+        <tr><td><a href="AGENTS.html">Contributor rules</a></td><td>Ground rules, layout, testing and toolchain policy.</td></tr>
+        <tr><td><a href="docs/plan.html">Implementation plan</a></td><td>Normative protocol decisions and milestone history.</td></tr>
+        <tr><td><a href="docs/plan/daemon.html">Daemon design</a></td><td>Control API, registry, jobs, authenticated push and recovery.</td></tr>
+        <tr><td><a href="docs/plan/documentation.html">Documentation execution plan</a></td><td>The D1–D5 work items and acceptance criteria for this site and these workflows.</td></tr>
+        <tr><td><a href="docs/plan/tracker.html">Tracker design</a></td><td>Tracker tiers, refresh policy and acceptance gates.</td></tr>
+        <tr><td><a href="docs/feasibility.html">Feasibility research</a></td><td>Research-provenance evidence behind the protocol.</td></tr>
+        <tr><td><a href="LICENSE.html">GPL-3.0-or-later</a></td><td>The complete project license.</td></tr>
+      </tbody>
+    </table>
+    <p><a class="btn" href="https://github.com/pijalu/gittorent">Source, issues and releases on GitHub</a></p>
+  </section>
 
 </main>
 
@@ -298,11 +320,11 @@ make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)
   <div class="wrap">
     <p><strong>got</strong> — Git Over Torrent, v0.1.2. Copyright (C) 2026 Pierre Poissinger.</p>
     <p>Free software under the GNU General Public License, version 3 or later
-      (<a href="https://github.com/pijalu/gittorent/blob/main/LICENSE">GPL-3.0-or-later</a>).
+      (<a href="LICENSE.html">GPL-3.0-or-later</a>).
       Distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
       implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.</p>
-    <p class="small">Code examples on this page are transcripts of real runs against a local demo
-      repository.</p>
+    <p class="small">Console excerpts are copied from the linked real run; command procedures
+      are labeled separately. Every project document is available locally in the catalogue.</p>
   </div>
 </footer>
 
