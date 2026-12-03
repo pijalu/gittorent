@@ -47,7 +47,7 @@ func magnetLink(snapDesc artifact.Descriptor, peers []string, trackers [][]strin
 
 // packedLink builds the short form of the same publication: the repository
 // identity, the pinned sequence, the snapshot info-hash and the peers, in about
-// 160 characters for got2. It is what a person pastes into a chat message, and it
+// 160 characters for got1. It is what a person pastes into a chat message, and it
 // expands to the magnet link above, so nothing new has to be verified.
 func packedLink(key *identity.Key, sequence int64, snapDesc artifact.Descriptor, peers []string) (string, error) {
 	link := packed.Link{

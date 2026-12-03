@@ -56,7 +56,7 @@ const maxRegistryBytes = 1 << 20
 // daemon host: a remote daemon never returns it to a caller (§3).
 type Repository struct {
 	// ID is the stable repository identity clients address: for a publisher
-	// record it is the got2 repository ID derived from the signing key pair, for
+	// record it is the got1 repository ID derived from the signing key pair, for
 	// a cache record the derived cache URI. It is not a path.
 	ID string `json:"id"`
 	// URI is the canonical repository URI; it equals ID today.
@@ -417,7 +417,7 @@ func cacheRepositoryNames(root string) ([]string, error) {
 // means, never from where it happens to live today:
 //
 //   - a publisher record is the repository identity got already uses: the
-//     got1/got2 repository ID committed to the keys inside the source;
+//     got1 repository ID committed to the keys inside the source;
 //   - a cache record is a local serving handle for one root: a stable digest
 //     of the canonical root, namespaced so it cannot collide with a publisher
 //     identity.

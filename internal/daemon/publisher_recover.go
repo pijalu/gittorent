@@ -172,8 +172,8 @@ func (s *server) finalizeInterruptedPush(rec *pushTransaction) error {
 	if err != nil {
 		return fmt.Errorf("load signing key: %w", err)
 	}
-	if !key.PostQuantum() || key.ID() != rec.RepositoryID {
-		return publish.ErrMigrationRequired
+	if key.ID() != rec.RepositoryID {
+		return fmt.Errorf("signing key is %s, recorded repository is %s", key.ID(), rec.RepositoryID)
 	}
 	pointerFile := recordedPointerPath(rec.StateDir)
 	input := publish.FinalizeInput{

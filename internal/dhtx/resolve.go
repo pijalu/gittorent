@@ -36,7 +36,7 @@ const (
 
 // Resolver turns a repository ID into snapshot bytes and peers using nothing but
 // the DHT. It satisfies the consumer source interface `fetch.Source`
-// structurally, so `got clone got2…` runs the same verification pipeline as a
+// structurally, so `got clone got1…` runs the same verification pipeline as a
 // magnet or a pointer file.
 //
 // Everything it returns is untrusted: the item only names bytes, and the

@@ -8,7 +8,7 @@ package source
 // first and falling back to the pinned one. It exists because the two halves of the
 // obvious workflow disagree about which publication is meant.
 //
-//	got clone gotp2:… dir      # the link pins one publication: reproducible
+//	got clone gotp1:… dir      # the link pins one publication: reproducible
 //	got pull                   # …and this should follow the newest
 //
 // `got clone` records the link it was given with this modifier in front of it, so the

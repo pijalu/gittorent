@@ -119,9 +119,6 @@ type FinalizeInput struct {
 func FinalizeRecorded(key *identity.Key, stateDir, pointerPath string, peers []string,
 	in FinalizeInput,
 ) error {
-	if err := requirePostQuantum(key); err != nil {
-		return err
-	}
 	snap := &snapshot.Snapshot{
 		Sequence: in.Sequence,
 		Head:     snapshot.Head{Ref: in.HeadRef, OID: in.HeadOID},

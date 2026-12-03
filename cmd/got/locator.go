@@ -5,7 +5,7 @@ package main
 
 // This file owns the locator vocabulary of the CLI: how a flag or a positional
 // argument becomes the single `got::` payload, and how that payload becomes a
-// resolver. Every command that fetches goes through it, so `got clone gotp2:…`,
+// resolver. Every command that fetches goes through it, so `got clone gotp1:…`,
 // `got clone --pointer P.json`, `got clone --torrent out.torrent` and `got pull`
 // cannot drift apart.
 
@@ -42,9 +42,9 @@ type locators struct {
 func (l *locators) register(fs *flag.FlagSet) {
 	fs.StringVar(&l.pointer, "pointer", "", "pointer file to read")
 	fs.StringVar(&l.magnet, "magnet", "", "magnet link (magnet:?xt=urn:btih:…)")
-	fs.StringVar(&l.packed, "packed", "", "packed link (gotp2:…; gotp1 legacy links accepted)")
+	fs.StringVar(&l.packed, "packed", "", "packed link (gotp1:…)")
 	fs.StringVar(&l.torrent, "torrent", "", "torrent file (.torrent) naming the publication")
-	fs.StringVar(&l.repoID, "id", "", "repository id (got2…, or legacy got1…) to resolve through the DHT")
+	fs.StringVar(&l.repoID, "id", "", "repository id (got1…) to resolve through the DHT")
 }
 
 // count reports how many locators the caller supplied.
@@ -79,7 +79,7 @@ func (l locators) lifted(rest []string) (locators, []string) {
 	case source.NamesFile(first):
 		l.pointer = first
 	case source.IsRepoID(first), source.LooksLikeRepoID(first):
-		// A well-formed ID resolves through the DHT; a malformed got1/got2 ID
+		// A well-formed ID resolves through the DHT; a malformed got1 ID
 		// keeps the same slot so location() reports exactly what is wrong with it.
 		l.repoID = first
 	default:

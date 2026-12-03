@@ -55,14 +55,14 @@
 
   <ol class="steps">
     <li>Create the repository and its signing key pair:
-      <pre class="wrap">got init --repo /tmp/got-pq-quickstart.CP0X4y/demo --user "You &lt;you@example.com&gt;"
-<span class="k">repository</span> got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
-<span class="k">key</span> /private/tmp/got-pq-quickstart.CP0X4y/demo/.git/got/keys/repository.mldsa87.pem
+      <pre class="wrap">got init --repo /tmp/got-v1-docs.Q2zIWL/demo --user "You &lt;you@example.com&gt;"
+      <span class="k">repository</span> got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
+      <span class="k">key</span> /private/tmp/got-v1-docs.Q2zIWL/demo/.git/got/keys/repository.mldsa87.pem
 
-got add --repo /tmp/got-pq-quickstart.CP0X4y/demo README.md
-got commit --repo /tmp/got-pq-quickstart.CP0X4y/demo -m "first commit"
-<span class="k">f658bc0422e7999311fcad29aa9a8cce37ea8eb8</span></pre>
-      <p class="small muted">The got2 ID commits to the ML-DSA-87 authentication key. Lose the
+      got add --repo /tmp/got-v1-docs.Q2zIWL/demo README.md
+      got commit --repo /tmp/got-v1-docs.Q2zIWL/demo -m "first commit"
+      <span class="k">e46e4293015ff50cee0ae2ca4622f8d9b1268d98</span></pre>
+      <p class="small muted">The got1 ID commits to the ML-DSA-87 authentication key. Lose the
       key pair and the project becomes a different repository; never commit it.</p>
     </li>
 
@@ -70,14 +70,14 @@ got commit --repo /tmp/got-pq-quickstart.CP0X4y/demo -m "first commit"
       daemon takes the swarm over, so the publication keeps seeding after the terminal closes.
       The first line is the whole address of the repository — 153 characters in this run,
       small enough to send to someone.
-      <pre class="wrap">got publish --repo /tmp/got-pq-quickstart.CP0X4y/demo --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json --listen 127.0.0.1:0 --no-tracker --no-announce
-<span class="k">share</span> gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
-<span class="k">repository</span> got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
-<span class="k">sequence</span> 1
-<span class="k">chunks</span> 1 (new 1, already staged 0)
-<span class="k">infohash</span> a6037a324c9d0220312369ee6e0f0810f0963eec
-<span class="k">pointer</span> /tmp/got-pq-quickstart.CP0X4y/pointer.json
-<span class="k">seeders</span> [127.0.0.1:59632]
+      <pre class="wrap">got publish --repo /tmp/got-v1-docs.Q2zIWL/demo --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
+      <span class="k">share</span> gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
+      <span class="k">repository</span> got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
+      <span class="k">sequence</span> 1
+      <span class="k">chunks</span> 1 (new 1, already staged 0)
+      <span class="k">infohash</span> 1d55d48094067ccbd78ec695a6c17765ec3393bc
+      <span class="k">pointer</span> /tmp/got-v1-docs.Q2zIWL/pointer.json
+      <span class="k">seeders</span> [127.0.0.1:53095]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"</pre>
         <p class="small muted">Ctrl-c hands the swarm to <code>got daemon</code>, which keeps
@@ -87,9 +87,9 @@ to let someone else clone this repository, send them the line above starting wit
       </li>
 
     <li>Clone it, on another machine, holding nothing but that line:
-      <pre class="wrap">got clone gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA /tmp/got-pq-quickstart.CP0X4y/literal-copy
-<span class="k">Cloning into</span> '/tmp/got-pq-quickstart.CP0X4y/literal-copy'...
-<span class="k">remote origin</span> got::follow:gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA</pre>
+      <pre class="wrap">got clone gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c /tmp/got-v1-docs.Q2zIWL/literal-copy
+      <span class="k">Cloning into</span> '/tmp/got-v1-docs.Q2zIWL/literal-copy'...
+      <span class="k">remote origin</span> got::follow:gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c</pre>
       <p class="small muted">A pointer file, a magnet link, a <code>.torrent</code> file and a
       repository name work the same way when a file can travel. A link pins one publication, so
       the clone is exactly what was shared; the <code>follow:</code> marker in <code>origin</code>
@@ -98,29 +98,29 @@ to let someone else clone this repository, send them the line above starting wit
 
     <li>Move it forward. Publishing again bumps the <code>sequence</code>; consumers update:
       <pre class="wrap"><span class="c"># in the source, after the next commit</span>
-got publish --repo /tmp/got-pq-quickstart.CP0X4y/demo --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json --listen 127.0.0.1:0 --no-tracker --no-announce
-<span class="k">share</span> gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAvMmldPeIVrBBgdZTk0JcgnL8nWUAQR_AAAB6VI
-<span class="k">sequence</span> 2
+      got publish --repo /tmp/got-v1-docs.Q2zIWL/demo --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
+      <span class="k">share</span> gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAqc_PcvEzZQM663KWVh2lqVs3LadAQR_AAABz30
+      <span class="k">sequence</span> 2
 
-<span class="c"># in the clone</span>
-got pull --repo /tmp/got-pq-quickstart.CP0X4y/literal-copy --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-from f658bc0
-to 589b54b
-ref refs/heads/main
-fast-forward f658bc0..589b54b</pre>
+      <span class="c"># in the clone</span>
+      got pull --repo /tmp/got-v1-docs.Q2zIWL/literal-copy --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --offline
+      from e46e429
+      to c963321
+      ref refs/heads/main
+      fast-forward e46e429..c963321</pre>
     </li>
   </ol>
 
   <p>Ask any locator what a consumer would actually trust — including whether it was answered
   from the cache:</p>
-  <pre class="wrap">got resolve --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-<span class="k">repository</span> got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
-<span class="k">sequence</span> 2
-<span class="k">digest</span> 92a9dff5421e22bb949dfa7dc37cfde498083f903c3bae543f4ab615f78df0be
-<span class="k">head</span> refs/heads/main 589b54bbecef57b9407baa1a9800f8e903768102
-<span class="k">cached</span> false
-ref refs/heads/main 589b54bbecef57b9407baa1a9800f8e903768102
-artifact 35c4c9b96cf8cd93c3165fe73b4967312e1d2d05 8d80bf4a4262ab385a90054f63cc4c13f78e7ee8481192050e47f176aa2fc530 508 bytes</pre>
+  <pre class="wrap">got resolve --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --offline
+  <span class="k">repository</span> got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
+  <span class="k">sequence</span> 2
+  <span class="k">digest</span> d375627138dc569033c827f763effc398f576efc4a75ac3bdb41a5958a400dbf
+  <span class="k">head</span> refs/heads/main c9633217fae9d1d899067458f0fcaf0784fd63e4
+  <span class="k">cached</span> false
+  ref refs/heads/main c9633217fae9d1d899067458f0fcaf0784fd63e4
+  artifact 731641a4b737dad82579e8cfb53540dd87fac383 8d41ab0734e2e54b75773395b40381f1b45c469a43ed026f51b6535bfae605a3 431 bytes</pre>
 
   <p class="small muted">Using got without canonical git? Every command above still works with
   no <code>git</code> binary on <code>PATH</code> — the built-in engine packs, indexes, checks and
@@ -221,8 +221,8 @@ make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)
   <h2>Security model</h2>
   <p>Every consumer verifies, in this fixed order, before a single object reaches Git:</p>
   <ul class="checks">
-    <li>ML-DSA-87 signature over canonical snapshot v2 bytes, with the signed public key bound to the got2 ID.</li>
-    <li>Repository ID and snapshot format.</li>
+    <li>Repository ID, snapshot format 1 and the signed ML-DSA-87 public key's commitment.</li>
+          <li>ML-DSA-87 signature over canonical snapshot v1 bytes with that committed key.</li>
     <li>Sequence monotonicity — a lower sequence, or an equal one with a different digest, is fatal.</li>
     <li>Artifact info-hash plus signed sha256 and size.</li>
     <li><code>git index-pack</code> for every chunk and <code>git fsck --strict</code>.</li>
@@ -234,10 +234,9 @@ make install  <span class="c"># both into $(go env GOBIN), else $(go env GOPATH)
     add no privacy — publishing reveals peer addresses and there is no access control. Published
     snapshots cannot be revoked, only superseded; if a secret reaches a published commit, rotate
     the secret.</p>
-  <p>New repositories use got2/ML-DSA-87. Existing got1 repositories change only after explicit
-    <code>got init --post-quantum</code>, which creates a new ID to share. Legacy Ed25519-only
-    fetches require <code>GOT_ALLOW_LEGACY_ED25519=1</code> during migration; new publications
-    never use that fallback.</p>
+  <p>Snapshot format 1, got1 identities and gotp1 links always require ML-DSA-87. Ed25519 is
+        used only for BEP-44 discovery. There is no legacy repository-authentication mode, migration
+        command or environment opt-in.</p>
 </section>
 
 <section id="docs" class="wrap">

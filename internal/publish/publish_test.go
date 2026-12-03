@@ -219,95 +219,6 @@ func TestPublishRequiresKey(t *testing.T) {
 	}
 }
 
-type legacyMigrationFixture struct {
-	repoDir string
-	gitDir  string
-	key     *identity.Key
-	keyPath string
-}
-
-func newLegacyMigrationFixture(t *testing.T) legacyMigrationFixture {
-	t.Helper()
-	repoDir := filepath.Join(t.TempDir(), "repo")
-	gittest.InitWorktree(t, repoDir, "main")
-	gitDir := strings.TrimSpace(gittest.Git(t, repoDir, "rev-parse", "--absolute-git-dir"))
-	legacy, err := identity.GenerateLegacy()
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacyPath := filepath.Join(gitDir, "got", publish.LegacyKeyPath)
-	if err := legacy.WriteFile(legacyPath); err != nil {
-		t.Fatal(err)
-	}
-	id, err := publish.Init(gitDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if id != legacy.ID() {
-		t.Fatalf("Init silently migrated legacy ID: got %q, want %q", id, legacy.ID())
-	}
-	return legacyMigrationFixture{repoDir: repoDir, gitDir: gitDir, key: legacy, keyPath: legacyPath}
-}
-
-func migrateLegacyRepository(t *testing.T, f legacyMigrationFixture) (string, string) {
-	t.Helper()
-	if _, err := publish.Publish(context.Background(), publish.Options{RepoPath: f.repoDir}); !errors.Is(err, publish.ErrMigrationRequired) {
-		t.Fatalf("legacy Publish error = %v, want ErrMigrationRequired", err)
-	}
-	if err := publish.FinalizeRecorded(f.key, state.PublisherDir(f.gitDir), "", nil, publish.FinalizeInput{}); !errors.Is(err, publish.ErrMigrationRequired) {
-		t.Fatalf("legacy FinalizeRecorded error = %v, want ErrMigrationRequired", err)
-	}
-	oldID, newID, err := publish.Upgrade(f.gitDir)
-	if err != nil {
-		t.Fatalf("Upgrade: %v", err)
-	}
-	if oldID != f.key.ID() || !strings.HasPrefix(newID, "got2") || newID == oldID {
-		t.Fatalf("Upgrade IDs = %q -> %q", oldID, newID)
-	}
-	upgraded, err := publish.LoadKey(f.gitDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !upgraded.PostQuantum() || !upgraded.Public().Equal(f.key.Public()) {
-		t.Fatal("upgrade did not retain discovery key and add ML-DSA-87")
-	}
-	if _, err := os.Stat(f.keyPath); err != nil {
-		t.Fatalf("legacy recovery key was removed: %v", err)
-	}
-	return oldID, newID
-}
-
-func TestLegacyRepositoryRequiresExplicitMigration(t *testing.T) {
-	f := newLegacyMigrationFixture(t)
-	oldID, newID := migrateLegacyRepository(t, f)
-	previous := &state.Publisher{Repository: oldID, Sequence: 7}
-	if err := previous.Save(state.PublisherDir(f.gitDir)); err != nil {
-		t.Fatal(err)
-	}
-	result, err := publish.Publish(context.Background(), publish.Options{RepoPath: f.repoDir})
-	if err != nil {
-		t.Fatalf("Publish after explicit upgrade: %v", err)
-	}
-	defer result.Seeder.Close()
-	if result.Repository != newID || result.Snapshot.Format != snapshot.Format || result.Sequence != 8 {
-		t.Fatalf("upgraded publication repository=%q format=%d sequence=%d", result.Repository, result.Snapshot.Format, result.Sequence)
-	}
-}
-
-func TestMigratedRepositoryRejectsLegacyPublicationState(t *testing.T) {
-	f := newLegacyMigrationFixture(t)
-	oldID, newID := migrateLegacyRepository(t, f)
-	previous := &state.Publisher{Repository: oldID, Sequence: 7}
-	if err := previous.Save(state.PublisherDir(f.gitDir)); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := publish.Resume(context.Background(), publish.Options{RepoPath: f.repoDir})
-	if err == nil || !strings.Contains(err.Error(), oldID) || !strings.Contains(err.Error(), newID) {
-		t.Fatalf("Resume after migration error = %v, want legacy/new repository mismatch; publish v2 before serving", err)
-	}
-}
-
 func TestInitIsIdempotent(t *testing.T) {
 	f := newFixture(t)
 	again, err := publish.Init(f.gitDir)
@@ -322,17 +233,17 @@ func TestInitIsIdempotent(t *testing.T) {
 // TestRepoIDIsDerivedFromKey pins the ID encoding documented in plan.md §1.2.
 func TestRepoIDEncoding(t *testing.T) {
 	f := newFixture(t)
-	if !strings.HasPrefix(f.repoID, "got2") {
-		t.Fatalf("repository id %q lacks the got2 prefix", f.repoID)
+	if !strings.HasPrefix(f.repoID, "got1") {
+		t.Fatalf("repository id %q lacks the got1 prefix", f.repoID)
 	}
-	if len(f.repoID) != len("got2")+128 {
+	if len(f.repoID) != len("got1")+128 {
 		t.Fatalf("repository id %q is %d chars, want 132", f.repoID, len(f.repoID))
 	}
 	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(f.repoID[4:]))
 	if err != nil {
 		t.Fatalf("decode repository id: %v", err)
 	}
-	if len(raw) != identity.V2IDPayloadSize || string(raw[:ed25519.PublicKeySize]) != string(f.pubKey) {
+	if len(raw) != identity.IDPayloadSize || string(raw[:ed25519.PublicKeySize]) != string(f.pubKey) {
 		t.Fatal("repository id does not encode the discovery key and ML-DSA commitment")
 	}
 }

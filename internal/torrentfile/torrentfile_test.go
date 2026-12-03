@@ -23,7 +23,10 @@ import (
 // snapshotName builds a plausible snapshot torrent name for one repository.
 func snapshotName(t *testing.T, sequence int64) string {
 	t.Helper()
-	id := identity.RepoIDFromPublic(bytes.Repeat([]byte{7}, 32))
+	id, err := identity.RepoIDFromPayload(bytes.Repeat([]byte{7}, identity.IDPayloadSize))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return id + "." + itoa(sequence) + magnet.SnapshotSuffix
 }
 

@@ -6,9 +6,9 @@
 // Five locator forms exist and each one only says where the bytes are: a pointer
 // file (a local path or file: URL), a magnet link (the info-hash of the signed
 // snapshot torrent plus peer hints), a packed link (the same facts in about 160
-// characters for got2), a `.torrent` file (the conventional BitTorrent document,
+// characters for got1), a `.torrent` file (the conventional BitTorrent document,
 // carrying the same info-hash and the publisher's addresses) and a bare repository
-// ID (`got2…`, or legacy `got1…`), which is resolved through the DHT. None of them
+// ID (`got1…`), which is resolved through the DHT. None of them
 // is a trust root — the snapshot
 // signature and the signed digests decide what is accepted — so this package is
 // deliberately small: it maps a string to a resolver and never inspects content.
@@ -41,7 +41,7 @@ const Prefix = "got::"
 //
 // Routing is decided once, in classify.go's order: an explicit scheme first, then
 // the disk — an existing regular file is read as a file even when its name starts
-// with `got1` or `got2` — and only a non-file, well-formed repository ID goes to
+// with `got1` — and only a non-file, well-formed repository ID goes to
 // the DHT. A repository-like string that is neither is refused with the expected
 // shape, instead of starting a search for a key that cannot exist.
 //

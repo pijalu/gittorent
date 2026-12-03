@@ -23,13 +23,19 @@ import (
 )
 
 // testRepository is the identity every fixture link below carries.
-func testRepository() []byte { return bytes.Repeat([]byte{9}, 32) }
+func testRepository() string {
+	id, err := identity.RepoIDFromPayload(bytes.Repeat([]byte{9}, identity.IDPayloadSize))
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
 
 // testPackedLink builds a packed link pinning one publication of the fixture repo.
 func testPackedLink(t *testing.T) string {
 	t.Helper()
 	uri, err := packed.Link{
-		RepositoryID:     identity.RepoIDFromPublic(testRepository()),
+		RepositoryID:     testRepository(),
 		Sequence:         2,
 		SnapshotInfoHash: "b73d4b9215cf138fc16d56bae909f494df863696",
 		Peers:            []string{"192.168.0.137:58540"},
@@ -88,7 +94,7 @@ func testPointerFile(t *testing.T) string {
 		`"snapshot":"snapshot.json","snapshotSha256":%q,`+
 		`"artifacts":[{"infoHash":%q,"torrent":"artifact.torrent"}],`+
 		`"peers":["192.168.0.137:58540"]}`,
-		pointer.Format, identity.RepoIDFromPublic(testRepository()),
+		pointer.Format, testRepository(),
 		strings.Repeat("a", 64), "b73d4b9215cf138fc16d56bae909f494df863696")
 	path := filepath.Join(t.TempDir(), "pointer.json")
 	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
@@ -101,7 +107,7 @@ func testPointerFile(t *testing.T) string {
 // any locator that names a repository — which is what decides whether asking for the
 // newest publication is even possible.
 func TestRepositoryOfReadsEveryLocatorForm(t *testing.T) {
-	repoID := identity.RepoIDFromPublic(testRepository())
+	repoID := testRepository()
 	name := repoID + ".2" + magnet.SnapshotSuffix
 	cases := []struct {
 		label   string
@@ -134,7 +140,7 @@ func TestRepositoryOfReadsEveryLocatorForm(t *testing.T) {
 // resolution: the DHT can only advertise the address it sees from outside, which on a
 // LAN is usually not the one another machine can dial.
 func TestPeersOfKeepsThePublishersAddress(t *testing.T) {
-	repoID := identity.RepoIDFromPublic(testRepository())
+	repoID := testRepository()
 	cases := []struct {
 		label     string
 		locator   string
@@ -203,7 +209,7 @@ func TestFollowOnARepositoryKeepsBothHalves(t *testing.T) {
 	if !ok {
 		t.Fatalf("%T renders no location", resolved)
 	}
-	want := source.FollowPrefix + identity.RepoIDFromPublic(testRepository())
+	want := source.FollowPrefix + testRepository()
 	if named.String() != want {
 		t.Fatalf("location %q, want %q", named.String(), want)
 	}
@@ -227,7 +233,7 @@ func TestFollowWrapsAPointerFile(t *testing.T) {
 	if len(hinted.Peers()) != 1 {
 		t.Fatalf("hints %v, want the pointer's peer", hinted.Peers())
 	}
-	want := source.FollowPrefix + identity.RepoIDFromPublic(testRepository())
+	want := source.FollowPrefix + testRepository()
 	named, ok := resolved.(interface{ String() string })
 	if !ok {
 		t.Fatalf("%T renders no location", resolved)

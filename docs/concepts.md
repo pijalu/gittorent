@@ -37,7 +37,7 @@ other remote.
 
 `got init` creates two independent keys per repository: an ML-DSA-87 key that authenticates
 snapshots and an Ed25519 key used only for BEP-44 discovery routing. The PKCS#8 key pair lives at
-`<git-dir>/got/keys/repository.mldsa87.pem` (mode `0600`). Its public name is `got2` plus lowercase
+`<git-dir>/got/keys/repository.mldsa87.pem` (mode `0600`). Its public name is `got1` plus lowercase
 base32 of the 32-byte discovery public key followed by the 48-byte SHA-384 digest of the ML-DSA-87
 public key (132 characters total). Every signed snapshot carries the ML-DSA-87 public key; the
 consumer checks both its signature and its digest against that ID. Discovery can therefore locate
@@ -46,11 +46,9 @@ content, but cannot authenticate it.
 Losing the key pair loses the identity — consumers reject snapshots signed by a different
 repository ID. Never commit it; it is inside `.git`, not in the working tree.
 
-Existing got1 repositories are not silently rotated. Run `got init --post-quantum` to retain the
-Ed25519 discovery key, add an ML-DSA-87 key and continue the sequence under a new got2 ID. The old
-`repository.ed25519` file remains for recovery, and the new ID must be shared. Fetching legacy
-Ed25519-only snapshots requires the temporary explicit override `GOT_ALLOW_LEGACY_ED25519=1`;
-new publications always use ML-DSA-87.
+There is no legacy repository-authentication mode: format 1, got1 identities and gotp1 links
+always require ML-DSA-87. A lost key pair cannot be recovered or migrated; a deliberate new key
+pair creates a new repository ID that must be shared.
 
 ## Chunks, and why forks are cheap
 
@@ -71,11 +69,11 @@ remains: a fork seeds its upstream's chunks only when it publishes with the same
 
 | locator | what it is | why you would use it |
 | --- | --- | --- |
-| **packed link** | `gotp2:…`, ~160 characters: got2 identity payload, sequence, snapshot info-hash, peers | sharing in a chat message; it survives a paste unedited |
+| **packed link** | `gotp1:…`, ~160 characters: got1 identity payload, sequence, snapshot info-hash, peers | sharing in a chat message; it survives a paste unedited |
 | **pointer file** | a small JSON file naming the newest snapshot and the peers serving it | local convenience, CI, a hand-off that is not public |
 | **magnet link** | `magnet:?xt=urn:btih:…` — the info-hash of the signed snapshot torrent, with optional `x.pe` peer hints | self-contained sharing; nothing mutable is transmitted |
 | **torrent file** | `…torrent` — the standard BitTorrent document for the snapshot torrent, with the publisher's addresses under `nodes` | a file can travel where a message cannot: an attachment, a USB stick, a download directory, a script |
-| **repository name** | `got2…`, resolved through a BEP-44 DHT item signed by the discovery key | discovery with no link at all |
+| **repository name** | `got1…`, resolved through a BEP-44 DHT item signed by the discovery key | discovery with no link at all |
 
 All five are **hints, never trust roots**. A locator decides *where* bytes are; the signature and
 the signed digests decide *what* they are. A hostile pointer, magnet, torrent file or packed link
@@ -85,9 +83,9 @@ can therefore only make a client fetch bytes that fail verification.
 
 A publication has four facts a remote consumer cannot derive: the repository identity payload,
 the pinned sequence (1-9 bytes), the snapshot info-hash (20 bytes) and the peers to ask (7 bytes
-each for an IPv4 address and port). Gotp2 carries the 80-byte got2 payload, so the common one-peer
-form is about 160 characters after binary packing and base64url encoding. Legacy gotp1 retains the
-32-byte got1 payload and its original wire format; prefix/version mismatches are rejected.
+each for an IPv4 address and port). Gotp1 carries the 80-byte got1 payload, so the common one-peer
+form is about 160 characters after binary packing and base64url encoding. Other prefixes, payload
+lengths and wire-format versions are rejected.
 
 A pointer file is not portable in the first place — its `snapshot` and `artifacts` entries name
 paths on the publishing machine. The packed link carries identity and digests instead of paths,
@@ -106,11 +104,11 @@ that was shared, and the same clone must pick up later publications when it pull
 by writing a marker into `origin`:
 
 ```console
-$ got clone gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8fg /tmp/got-docs/copy
-Cloning into '/tmp/got-docs/copy'...
-remote origin got::follow:gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8fg
-$ git -C /tmp/got-docs/copy config --get remote.origin.url
-got::follow:gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8fg
+$ got clone gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c /tmp/got-v1-docs.Q2zIWL/literal-copy
+Cloning into '/tmp/got-v1-docs.Q2zIWL/literal-copy'...
+remote origin got::follow:gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
+$ git -C /tmp/got-v1-docs.Q2zIWL/literal-copy config --get remote.origin.url
+got::follow:gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
 ```
 
 The clone used the pin, so the checkout is the shared state. A later `got pull` or `git pull` reads
@@ -162,7 +160,7 @@ addresses and needs nothing else — the hints are the whole network definition
 its publisher chose, so such a link never touches the DHT. A link that names its
 swarm by info-hash alone (`magnet:?xt=urn:btih:<hash>` with no `x.pe`) is
 usable wherever discovery is on: the same DHT announces that make a
-name-only `got2…` clone work also answer per info-hash, so the snapshot and
+name-only `got1…` clone work also answer per info-hash, so the snapshot and
 every chunk are found without a single explicit address, and the client
 announces what it just verified like any other swarm member. With `GOT_DHT=off`
 (or `--offline`) the peer-less link is refused up front, naming the remedy:
@@ -204,9 +202,9 @@ repository (7 MB of history) plans 13 chunks at the default.
 
 Fixed and load-bearing — every consumer runs it before a single object reaches Git:
 
-1. ML-DSA-87 signature over the canonical snapshot v2 bytes, with the signed public key bound to
-   the got2 ID's SHA-384 commitment. Legacy Ed25519/v1 input requires `GOT_ALLOW_LEGACY_ED25519=1`.
-2. Repository ID and snapshot format.
+1. Repository ID, snapshot format 1 and the ML-DSA-87 public key's SHA-384 commitment.
+2. ML-DSA-87 signature over the canonical snapshot v1 bytes with that committed public key.
+   Ed25519 repository signatures and all other formats are rejected.
 3. Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is
    fatal.
 4. Per-chunk info-hash plus the signed sha256 and size.
@@ -230,7 +228,7 @@ failures, or the reverse.
 ```
 ~/.cache/got/cache.lock                    cache-root lock: shared by fetch and the serving
                                            commands, exclusive for prune
-~/.cache/got/repos/<got2-repository-id>
+~/.cache/got/repos/<got1-repository-id>
   mirror.git/                 verified bare mirror; upload-pack serves this
   snapshots/<sequence>.json   verified snapshot history
   state.json                  highest verified sequence + digest (rollback guard)
@@ -256,7 +254,7 @@ $ got cache info --cache /tmp/got-pq-quickstart.CP0X4y/consumer-cache-2
 cache /tmp/got-pq-quickstart.CP0X4y/consumer-cache-2
 chunks 2 packs 783 bytes
 repositories 1 total 51191 bytes
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+repository got1y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
   sequence 2
   snapshots 2 1,2
   bytes 50408

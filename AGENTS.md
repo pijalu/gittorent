@@ -49,7 +49,8 @@ Read before changing anything: [`docs/feasibility.md`](docs/feasibility.md) (evi
 - **Never publish a live `.git` directory.** Only content-addressed chunk packs built from an explicit ref allowlist (`refs/heads/*`, `refs/tags/*`), into a staging dir.
 - **Immutability first.** Artifacts are immutable content-addressed chunk packs (one self-contained Git pack per torrent, named after the SHA-256 of its bytes) and the signed snapshot is published as its own immutable torrent; the only mutable thing is the pointer. Freshness is `sequence`, never timestamps.
 - **Reuse is a requirement, not an optimisation.** A chunk's name is its content address, so two repositories holding the same objects must derive the same torrent info-hash. Never let local state (pack layout, compression config, ordering) leak into published chunk bytes; a fork must seed the packs it shares with its upstream (plan.md §3.2d).
-- **Verify before use, in this order:** signature → repository/format → sequence monotonicity → per-chunk info-hash + sha256/size → pack indexing per chunk + repository integrity check → applied refs equal the signed refs map. With git on `PATH` that is `git index-pack` + `git fsck --strict --no-dangling`; without it, `internal/gitlocal`'s `IndexPack` (self-contained pack only) and `Fsck` (every reachable object re-hashed, refs must resolve). Same order, same refusals either way.
+- **Verify before use, in this order:** repository/format + ML-DSA-87 key commitment → signature → sequence monotonicity → per-chunk info-hash + sha256/size → pack indexing per chunk + repository integrity check → applied refs equal the signed refs map. With git on `PATH` that is `git index-pack` + `git fsck --strict --no-dangling`; without it, `internal/gitlocal`'s `IndexPack` (self-contained pack only) and `Fsck` (every reachable object re-hashed, refs must resolve). Same order, same refusals either way.
+  - **One repository-authentication protocol.** Snapshot format 1, `got1` identities and `gotp1:` links require ML-DSA-87. Ed25519 is exclusively for BEP-44 discovery. There is no Ed25519 verification fallback, migration command or legacy environment opt-in.
 - **Public, read-only.** `git push` fails with a clear message. No access-control claims.
 - **A locator is a hint.** A pointer or a magnet link only says *where* bytes are; the signature and the signed digests say *what* they are. Magnet v1 (plan.md §3.2c) must never be allowed to weaken that: reject unknown/unsupported URI parameters loudly instead of ignoring them.
 - **Every holder announces.** A process that has verified bytes serves them and, when discovery is
@@ -80,10 +81,10 @@ internal/gitlocal/      go-git engine: the local repository vocabulary (discover
                         upstream tip), tag, remote, local clone, identity) and the same Ops
                         pack/index/refs/fsck operations, used when
                         git is absent; no wire protocol (upload-pack stays canonical)
-internal/identity/      ML-DSA-87 authentication + Ed25519 BEP-44 discovery keys; got2 IDs
+internal/identity/      ML-DSA-87 authentication + Ed25519 BEP-44 discovery keys; got1 IDs
 internal/refs/          ref name + OID validation under the publication allowlist (syntactic;
                         canonical git check-ref-format stays the authority)
-internal/snapshot/      snapshot v2 schema, canonical bytes, ML-DSA-87 sign/verify; gated v1 reader
+internal/snapshot/      snapshot v1 schema, canonical bytes, ML-DSA-87 sign/verify only
 internal/chunk/         content-addressed chunk plan, pack bytes, publish-side verification
 internal/artifact/      staging, sha256, v1 torrent metainfo creation, VerifyData (piece hashes)
 internal/torrentx/      anacrolix/torrent client config: hybrid peer (download + serve),
@@ -94,12 +95,12 @@ internal/seed/          serve and announce everything a client cache holds (`got
 internal/pointer/       the pointer Resolver interface and the pointer file form (a local path
                         or file: URL); http(s) locators are refused loudly by the router
 internal/magnet/        magnet v1 link parse/encode + BEP-9 resolver (fetch.Source)
-internal/packed/        the gotp2: packed link — a publication in ~160 characters (gotp1 readable)
+internal/packed/        the gotp1: packed link — a publication in ~160 characters
                         (parse/render/canonicalise, fetch.Source over its peer hints)
 internal/dhtx/          BEP-44 signed items + the DHT resolver for a bare repository ID
                         (cancellation propagates, availability falls back to re-verified cache)
 internal/source/        locator routing: one string, one resolver — pointer file, magnet, packed
-                        link, torrent file, repository ID, follow; the disk wins over got1/got2 prefix routing
+                        link, torrent file, repository ID, follow; the disk wins over got1 prefix routing
 internal/torrentfile/   the .torrent document form: a publication handed over as a file
                         (read, validate, render as its magnet link)
 internal/mirror/        the bare Git mirror a verified snapshot is applied to: index-pack per

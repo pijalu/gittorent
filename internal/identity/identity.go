@@ -22,14 +22,13 @@ import (
 	"github.com/pijalu/gittorent/internal/fsx"
 )
 
-// Repository ID generations. v1 embeds an Ed25519 key. v2 embeds the BEP-44
-// discovery key and a SHA-384 commitment to the ML-DSA-87 authentication key.
+// The initial repository identity embeds the BEP-44 discovery key and a
+// SHA-384 commitment to the ML-DSA-87 authentication key.
 const (
-	legacyIDPrefix = "got1"
-	idPrefix       = "got2"
+	idPrefix = "got1"
 
-	// V2IDPayloadSize is discovery public key || SHA-384(ML-DSA-87 public key).
-	V2IDPayloadSize = ed25519.PublicKeySize + sha512.Size384
+	// IDPayloadSize is discovery public key || SHA-384(ML-DSA-87 public key).
+	IDPayloadSize = ed25519.PublicKeySize + sha512.Size384
 )
 
 var (
@@ -43,8 +42,7 @@ var base32NoPad = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // Key is a repository signing key. The zero value is not usable.
 type Key struct {
-	// priv signs only BEP-44 discovery items. For got2 identities it is not a
-	// content-authentication anchor; pq alone authenticates snapshots.
+	// priv signs only BEP-44 discovery items; pq alone authenticates snapshots.
 	priv ed25519.PrivateKey
 	pq   *mldsa.PrivateKey
 }
@@ -52,49 +50,22 @@ type Key struct {
 // Generate creates independent ML-DSA-87 authentication and Ed25519 BEP-44
 // discovery keys. The discovery key cannot replace ML-DSA snapshot verification.
 func Generate() (*Key, error) {
-	legacy, err := GenerateLegacy()
-	if err != nil {
-		return nil, err
-	}
-	return legacy.Upgrade()
-}
-
-// GenerateLegacy creates a v1 Ed25519 key for compatibility fixtures and
-// migration code. New repositories must use Generate instead.
-func GenerateLegacy() (*Key, error) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		return nil, fmt.Errorf("generate ed25519 key: %w", err)
-	}
-	return &Key{priv: priv}, nil
-}
-
-// Upgrade adds a fresh ML-DSA-87 authentication key while retaining the BEP-44
-// routing key. The resulting got2 ID is a new identity and must be shared anew.
-func (k *Key) Upgrade() (*Key, error) {
-	if k.pq != nil {
-		return k, nil
+		return nil, fmt.Errorf("generate Ed25519 discovery key: %w", err)
 	}
 	pq, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
 		return nil, fmt.Errorf("generate ML-DSA-87 key: %w", err)
 	}
-	return &Key{priv: k.priv, pq: pq}, nil
+	return &Key{priv: priv, pq: pq}, nil
 }
 
-// PostQuantum reports whether this key authenticates snapshots with ML-DSA-87.
-func (k *Key) PostQuantum() bool { return k.pq != nil }
+// MLDSAPublicKey returns the repository authentication key.
+func (k *Key) MLDSAPublicKey() *mldsa.PublicKey { return k.pq.PublicKey() }
 
-// MLDSAPublicKey returns the got2 authentication key, or nil for a legacy key.
-func (k *Key) MLDSAPublicKey() *mldsa.PublicKey {
-	if k.pq == nil {
-		return nil
-	}
-	return k.pq.PublicKey()
-}
-
-// Public returns the BEP-44 discovery public key. For got2 this key only
-// routes lookups; it does not authenticate repository content.
+// Public returns the BEP-44 discovery public key. This key only routes lookups;
+// it does not authenticate repository content.
 func (k *Key) Public() ed25519.PublicKey {
 	return k.priv.Public().(ed25519.PublicKey)
 }
@@ -104,12 +75,8 @@ func (k *Key) Sign(msg []byte) []byte {
 	return ed25519.Sign(k.priv, msg)
 }
 
-// SignSnapshot signs content with ML-DSA-87 for got2, or Ed25519 for an
-// explicitly loaded legacy key. Callers choose the matching snapshot format.
+// SignSnapshot signs content with ML-DSA-87.
 func (k *Key) SignSnapshot(msg []byte) ([]byte, error) {
-	if k.pq == nil {
-		return ed25519.Sign(k.priv, msg), nil
-	}
 	sig, err := k.pq.SignDeterministic(msg, nil)
 	if err != nil {
 		return nil, fmt.Errorf("sign with ML-DSA-87: %w", err)
@@ -119,31 +86,26 @@ func (k *Key) SignSnapshot(msg []byte) ([]byte, error) {
 
 // ID returns the repository identifier derived from this key.
 func (k *Key) ID() string {
-	if k.pq == nil {
-		return RepoIDFromPublic(k.Public())
-	}
 	return RepoIDFromMLDSA(k.Public(), k.MLDSAPublicKey())
 }
 
-// WriteFile stores one legacy key or a got2 key pair as standard PEM/PKCS#8
-// blocks with owner-only permissions. Go 1.27 serializes ML-DSA seed keys.
+// WriteFile stores the key pair as standard PEM/PKCS#8 blocks with owner-only
+// permissions. Go 1.27 serializes ML-DSA seed keys.
 func (k *Key) WriteFile(path string) error {
 	der, err := x509.MarshalPKCS8PrivateKey(k.priv)
 	if err != nil {
 		return fmt.Errorf("marshal discovery key: %w", err)
 	}
 	encoded := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if k.pq != nil {
-		der, err = x509.MarshalPKCS8PrivateKey(k.pq)
-		if err != nil {
-			return fmt.Errorf("marshal ML-DSA-87 key: %w", err)
-		}
-		encoded = append(encoded, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})...)
+	der, err = x509.MarshalPKCS8PrivateKey(k.pq)
+	if err != nil {
+		return fmt.Errorf("marshal ML-DSA-87 key: %w", err)
 	}
+	encoded = append(encoded, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})...)
 	return fsx.WriteFileAtomic(path, encoded, 0o600)
 }
 
-// LoadFile reads a PEM/PKCS#8 legacy key or got2 key pair, refusing world-readable
+// LoadFile reads a PEM/PKCS#8 key pair, refusing incomplete or world-readable
 // files so an accidental permission slip is caught at load time.
 func LoadFile(path string) (*Key, error) {
 	info, err := os.Stat(path)
@@ -179,6 +141,9 @@ func parseKeyBlocks(path string, data []byte) (*Key, error) {
 	if key.priv == nil {
 		return nil, fmt.Errorf("%w: %s has no Ed25519 BEP-44 discovery key", ErrBadKey, path)
 	}
+	if key.pq == nil {
+		return nil, fmt.Errorf("%w: %s has no ML-DSA-87 authentication key", ErrBadKey, path)
+	}
 	return key, nil
 }
 
@@ -204,13 +169,8 @@ func (k *Key) addPKCS8(path string, der []byte) error {
 	return nil
 }
 
-// RepoIDFromPublic encodes a legacy v1 Ed25519 repository ID.
-func RepoIDFromPublic(pub ed25519.PublicKey) string {
-	return legacyIDPrefix + encodeRepoID(pub)
-}
-
-// RepoIDFromMLDSA encodes a v2 identity: its BEP-44 discovery key followed by
-// a SHA-384 commitment to the ML-DSA-87 public key carried in each snapshot.
+// RepoIDFromMLDSA encodes the BEP-44 discovery key followed by a SHA-384
+// commitment to the ML-DSA-87 public key carried in each snapshot.
 func RepoIDFromMLDSA(discovery ed25519.PublicKey, signing *mldsa.PublicKey) string {
 	digest := sha512.Sum384(signing.Bytes())
 	payload := append(append([]byte{}, discovery...), digest[:]...)
@@ -221,22 +181,18 @@ func encodeRepoID(raw []byte) string {
 	return strings.ToLower(base32NoPad.EncodeToString(raw))
 }
 
-// RepoIDFromPayload canonically encodes a raw got1 or got2 identity payload.
-// It is used by versioned locators that carry the payload instead of its text.
+// RepoIDFromPayload canonically encodes a raw identity payload. It is used by
+// packed locators that carry the payload instead of its text.
 func RepoIDFromPayload(payload []byte) (string, error) {
-	switch len(payload) {
-	case ed25519.PublicKeySize:
-		return legacyIDPrefix + encodeRepoID(payload), nil
-	case V2IDPayloadSize:
-		return idPrefix + encodeRepoID(payload), nil
-	default:
-		return "", fmt.Errorf("%w: payload is %d bytes, want %d or %d", ErrBadRepoID, len(payload), ed25519.PublicKeySize, V2IDPayloadSize)
+	if len(payload) != IDPayloadSize {
+		return "", fmt.Errorf("%w: payload is %d bytes, want %d", ErrBadRepoID, len(payload), IDPayloadSize)
 	}
+	return idPrefix + encodeRepoID(payload), nil
 }
 
-// ParseRepoID validates either generation and returns its BEP-44 discovery key.
-// Callers authenticating snapshots must use the snapshot's generation-specific
-// verification path; a got2 discovery key is not an authentication public key.
+// ParseRepoID validates an ID and returns its BEP-44 discovery key. Callers
+// authenticating snapshots must use ValidateForRepository: the discovery key is
+// not an authentication public key.
 func ParseRepoID(id string) (ed25519.PublicKey, error) {
 	raw, err := RepoIDPayload(id)
 	if err != nil {
@@ -245,25 +201,12 @@ func ParseRepoID(id string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(append([]byte(nil), raw[:ed25519.PublicKeySize]...)), nil
 }
 
-// ParseLegacyRepoID decodes only a got1 Ed25519 identity.
-func ParseLegacyRepoID(id string) (ed25519.PublicKey, error) {
-	if !strings.HasPrefix(id, legacyIDPrefix) {
-		return nil, fmt.Errorf("%w: %q lacks the %q prefix", ErrBadRepoID, id, legacyIDPrefix)
-	}
-	raw, err := decodeRepoID(id, legacyIDPrefix, ed25519.PublicKeySize)
-	return ed25519.PublicKey(raw), err
-}
-
 // RepoIDPayload validates an ID and returns its raw identity payload.
 func RepoIDPayload(id string) ([]byte, error) {
-	switch {
-	case strings.HasPrefix(id, legacyIDPrefix):
-		return decodeRepoID(id, legacyIDPrefix, ed25519.PublicKeySize)
-	case strings.HasPrefix(id, idPrefix):
-		return decodeRepoID(id, idPrefix, V2IDPayloadSize)
-	default:
-		return nil, fmt.Errorf("%w: %q lacks a supported got1/got2 prefix", ErrBadRepoID, id)
+	if !strings.HasPrefix(id, idPrefix) {
+		return nil, fmt.Errorf("%w: %q lacks the %q prefix", ErrBadRepoID, id, idPrefix)
 	}
+	return decodeRepoID(id, idPrefix, IDPayloadSize)
 }
 
 func decodeRepoID(id, prefix string, size int) ([]byte, error) {
@@ -278,7 +221,7 @@ func decodeRepoID(id, prefix string, size int) ([]byte, error) {
 	return raw, nil
 }
 
-// VerifyMLDSARepoID binds a snapshot-supplied ML-DSA-87 key to the got2 ID.
+// VerifyMLDSARepoID binds a snapshot-supplied ML-DSA-87 key to the got1 ID.
 // Without this check the signed public-key field would be a movable trust root.
 func VerifyMLDSARepoID(id string, pub *mldsa.PublicKey) error {
 	if pub == nil || pub.Parameters() != mldsa.MLDSA87() {
@@ -287,7 +230,7 @@ func VerifyMLDSARepoID(id string, pub *mldsa.PublicKey) error {
 	if !strings.HasPrefix(id, idPrefix) {
 		return fmt.Errorf("%w: %q lacks the %q prefix", ErrBadRepoID, id, idPrefix)
 	}
-	raw, err := decodeRepoID(id, idPrefix, V2IDPayloadSize)
+	raw, err := decodeRepoID(id, idPrefix, IDPayloadSize)
 	if err != nil {
 		return err
 	}

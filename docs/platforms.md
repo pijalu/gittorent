@@ -132,8 +132,7 @@ What must hold, and what the script asserts:
 - a consumer that has never seen this repository downloads the snapshot over the wire and lands
   refs identical to the publisher's, with `git fsck --strict` clean.
 
-Real output, this repository at sequence 1 (paths shortened and legacy got1/gotp1 identifier
-lines omitted; current publications use got2/gotp2):
+Real output, this repository at sequence 1 (paths and repository/packed identifier lines omitted):
 
 ```
 $ make e2e-network

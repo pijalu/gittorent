@@ -181,7 +181,7 @@ func (s *server) openPushSession(stream gotdv1.Publisher_ReceivePackServer) (*pu
 	}
 	gitDir := rec.Source
 	key, keyErr := publish.LoadKey(gitDir)
-	if keyErr != nil || !key.PostQuantum() || key.ID() != repoID {
+	if keyErr != nil || key.ID() != repoID {
 		return nil, status.Errorf(codes.PermissionDenied, "repository %s is not writable through receive-pack", repoID)
 	}
 	if !s.pushSems.begin(repoID) {
@@ -311,7 +311,7 @@ func (s *server) runPushSession(ctx context.Context, sess *pushSession, stream g
 // engine cannot serve receive-pack at all.
 func (s *server) openPushWork(ctx context.Context, work *pushWork) error {
 	key, err := publish.LoadKey(work.sess.gitDir)
-	if err != nil || !key.PostQuantum() || key.ID() != work.sess.repo.ID {
+	if err != nil || key.ID() != work.sess.repo.ID {
 		return status.Errorf(codes.PermissionDenied, "repository %s has no usable signing key", work.sess.repo.ID)
 	}
 	work.key = key

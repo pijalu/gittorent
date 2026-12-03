@@ -31,22 +31,22 @@ A repository is published from the source machine (this is an actual run, trimme
 that matter):
 
 ```console
-$ got init --repo /tmp/got-pq-quickstart.CP0X4y/demo --user "You <you@example.com>"
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
-key /private/tmp/got-pq-quickstart.CP0X4y/demo/.git/got/keys/repository.mldsa87.pem
+$ got init --repo /tmp/got-v1-quickstart.RVIGZo/demo --user "You <you@example.com>"
+repository got13pslwvl7b7f4ytzm5iuac7fhoztzy7ueo6cjijrmrnpjjeartdtrlvcorymxobeysbijdghbyddneier2siys55nsl45w4qsk6oa4y54znq6pvzyhcskk2qrvfxlgder
+key /private/tmp/got-v1-quickstart.RVIGZo/demo/.git/got/keys/repository.mldsa87.pem
 
-$ got add --repo /tmp/got-pq-quickstart.CP0X4y/demo README.md
-$ got commit --repo /tmp/got-pq-quickstart.CP0X4y/demo -m "first commit"
-f658bc0422e7999311fcad29aa9a8cce37ea8eb8
+$ got add --repo /tmp/got-v1-quickstart.RVIGZo/demo README.md
+$ got commit --repo /tmp/got-v1-quickstart.RVIGZo/demo -m "first commit"
+453012a9344c12585401c9245b2717f2fae1ccf9
 
-$ got publish --repo /tmp/got-pq-quickstart.CP0X4y/demo --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json --listen 127.0.0.1:0 --no-tracker --no-announce
-share gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+$ got publish --repo /tmp/got-v1-quickstart.RVIGZo/demo --pointer /tmp/got-v1-quickstart.RVIGZo/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
+share gotp1:Advku1V_D8vMTyzqKAF8p3ZnnH6Ed4SUJiyLXpSQEZjnFdROjhl3BJiQUJGY4cDG0iCR1JGJd62S-dtyElecDmO8y2Hn1zg4pKVqEaluswyRAS0wnzpepU0Bn4P9zlImcjrcIC1AAQR_AAABzzg
+repository got13pslwvl7b7f4ytzm5iuac7fhoztzy7ueo6cjijrmrnpjjeartdtrlvcorymxobeysbijdghbyddneier2siys55nsl45w4qsk6oa4y54znq6pvzyhcskk2qrvfxlgder
 sequence 1
 chunks 1 (new 1, already staged 0)
-infohash a6037a324c9d0220312369ee6e0f0810f0963eec
-pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-seeders [127.0.0.1:59632]
+infohash 2d309f3a5ea54d019f83fdce5226723adc202d40
+pointer /tmp/got-v1-quickstart.RVIGZo/pointer.json
+seeders [127.0.0.1:53048]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"
 ```
@@ -71,11 +71,11 @@ That `share` line is the whole address of the repository — 153 characters in t
 repository identity, the exact publication and a peer to ask, so it survives a chat message unedited:
 
 ```console
-$ got clone gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA /tmp/got-pq-quickstart.CP0X4y/literal-copy
-Cloning into '/tmp/got-pq-quickstart.CP0X4y/literal-copy'...
-remote origin got::follow:gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
-$ git -C /tmp/got-pq-quickstart.CP0X4y/literal-copy log --oneline
-f658bc0 first commit
+$ got clone gotp1:Advku1V_D8vMTyzqKAF8p3ZnnH6Ed4SUJiyLXpSQEZjnFdROjhl3BJiQUJGY4cDG0iCR1JGJd62S-dtyElecDmO8y2Hn1zg4pKVqEaluswyRAS0wnzpepU0Bn4P9zlImcjrcIC1AAQR_AAABzzg /tmp/got-v1-quickstart.RVIGZo/literal-copy
+Cloning into '/tmp/got-v1-quickstart.RVIGZo/literal-copy'...
+remote origin got::follow:gotp1:Advku1V_D8vMTyzqKAF8p3ZnnH6Ed4SUJiyLXpSQEZjnFdROjhl3BJiQUJGY4cDG0iCR1JGJd62S-dtyElecDmO8y2Hn1zg4pKVqEaluswyRAS0wnzpepU0Bn4P9zlImcjrcIC1AAQR_AAABzzg
+$ git -C /tmp/got-v1-quickstart.RVIGZo/literal-copy log --oneline
+453012a first commit
 ```
 
 A pointer file, a magnet link, a `.torrent` file and the bare repository name all work the same
@@ -112,29 +112,28 @@ Every clone and every pull prints what it verified, including whether a locator 
 locally instead of by the publisher:
 
 ```console
-$ got resolve --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
-sequence 1
-digest 3d56512d72c1fa8e0c46a1c38ac5c1b30e63ffd98cadd1a8de4f780a1ad8e6f0
-head refs/heads/main f658bc0422e7999311fcad29aa9a8cce37ea8eb8
+$ got resolve --pointer /tmp/got-v1-quickstart.RVIGZo/pointer.json --offline
+repository got13pslwvl7b7f4ytzm5iuac7fhoztzy7ueo6cjijrmrnpjjeartdtrlvcorymxobeysbijdghbyddneier2siys55nsl45w4qsk6oa4y54znq6pvzyhcskk2qrvfxlgder
+sequence 2
+digest ab40121f7e9c22ef6ab2810cae2afe75a4f14f86ff2e92cba26652de3ca52b69
+head refs/heads/main 453012a9344c12585401c9245b2717f2fae1ccf9
 cached false
-ref refs/heads/main f658bc0422e7999311fcad29aa9a8cce37ea8eb8
-artifact f1810c20f651a6f20d30110048806a91d62df887 aefb3f884e28bea5ba557cb91f3523065a57f8a0dd580e3b90b27c01975cd2f1 275 bytes
+ref refs/heads/main 453012a9344c12585401c9245b2717f2fae1ccf9
+artifact a3f7342a9704149fbad96517d01e5db7be5a3253 e7294221aa08adcc2992d2257caba9b2857450c6c39615ed3ea850ec606adbb7 211 bytes
 ```
 
 ## Five things worth knowing
 
 1. **A key commitment is the identity.** `got init` creates an ML-DSA-87 authentication key and a
-   separate Ed25519 BEP-44 discovery key (one 132-character `got2…` name per repository). Lose the
-   key pair and consumers treat the project as a different repository; never commit it. Existing
-   got1 repositories migrate only through explicit `got init --post-quantum`; legacy fetches require
-   `GOT_ALLOW_LEGACY_ED25519=1` during migration.
+   separate Ed25519 BEP-44 discovery key (one 132-character `got1…` name per repository). Lose the
+   key pair and consumers treat the project as a different repository; never commit it. Snapshot
+   format 1 always requires ML-DSA-87; there is no legacy repository-authentication mode.
 2. **Content, not copies.** A publication is split into Git pack **chunks** named after the
    SHA-256 of their bytes, so identical objects are always the same torrent. A fork republishes
    only the chunks it added, and a peer holding only the upstream's chunks helps its clone.
 3. **Freshness is a number.** Each publication signs a snapshot with a `sequence`. Rollback and
    equal-sequence conflicts are refused — timestamps never decide anything.
-4. **Five ways to share, and one of them fits in a chat message.** A packed link (`gotp2:…`,
+4. **Five ways to share, and one of them fits in a chat message.** A packed link (`gotp1:…`,
    ~160 characters) carries the repository identity, the publication and a peer; a pointer file
    (a path), a magnet link (self-contained address of the signed snapshot) and a `.torrent` file
    (the conventional BitTorrent document, with your addresses in it) all work too, and a
@@ -171,7 +170,6 @@ got v0.1.2
 | you want to… | command |
 | --- | --- |
 | start a repository (and its signing key pair) | `got init --user "You <you@example.com>"` |
-| explicitly migrate an existing got1 identity | `got init --post-quantum` (creates a new got2 ID to share; keeps the legacy recovery key) |
 | work as usual | `got add .` · `got commit -m "msg"` · `got status` · `got log --oneline` · `got diff` |
 | branch, merge, tag, remotes | `got branch topic` · `got checkout topic` · `got merge topic` · `got tag -m "release" v1` · `got remote add origin URL` |
 | publish a snapshot and seed it | `got publish --pointer pointer.json` |
@@ -180,10 +178,10 @@ got v0.1.2
 | serve everything this cache holds | `got seed` |
 | keep seeding after ctrl-c | the daemon does it — check with `got daemon status` · `got daemon statistics`, stop with `got daemon stop`, run one explicitly with `got daemon start` |
 | push a commit into the swarm | `got push origin main` (drives `git push`; the publisher's daemon holds the key) |
-| share it with someone | send them the `share gotp2:…` line `got publish` prints |
-| clone from a link, a pointer, a torrent file or a name | `got clone gotp2:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got2… dir` |
+| share it with someone | send them the `share gotp1:…` line `got publish` prints |
+| clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |
 | update a clone | `got pull` (in the clone; add `--merge` when it diverged, or `got rebase`) · `git pull` when git is installed |
-| check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp2:…` · `got resolve --torrent repo.torrent` |
+| check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` · `got resolve --torrent repo.torrent` |
 | see what the cache holds, and bound it | `got cache info` · `got cache prune --keep 2` (add `--dry-run` first) |
 | read the manual | `got help`, `got help commit` |
 

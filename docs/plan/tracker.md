@@ -28,9 +28,9 @@ Non-goals:
   does; scrapes are optional (BEP 48) and never gate anything.
 - No private-torrent flag (`private` key) in v1; got publications are public by
   construction (no access control — stated in every security section).
-- Tracker support does not change either packed-link generation: current
-  `gotp2:…` and legacy `gotp1:…` links stay repository identity + sequence +
-  snapshot info-hash + peers. A publisher who wants a tracker in a link hands
+- Tracker support does not change packed-link generation: `gotp1:…` links stay
+  ML-DSA-87-bound repository identity + sequence + snapshot info-hash + peers.
+  A publisher who wants a tracker in a link hands
   out a magnet (which may carry `tr=`) or a torrent file instead.
 
 ## 2. Where the tracker URLs travel

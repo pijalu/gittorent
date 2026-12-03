@@ -47,11 +47,11 @@ func TestForStillRoutesARepositoryIDToTheDHT(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("GOT_DHT", "off")
-	got2, err := identity.Generate()
+	key, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, repoID := range []string{identity.RepoIDFromPublic(make([]byte, 32)), got2.ID()} {
+	for _, repoID := range []string{key.ID()} {
 		_, err := source.For(repoID, dir, 0, nil)
 		if !errors.Is(err, dhtx.ErrDiscoveryOff) {
 			t.Fatalf("For(%q) error %v, want dhtx.ErrDiscoveryOff from the DHT path", repoID, err)
@@ -66,7 +66,7 @@ func TestForRefusesAGot1StringThatIsNeither(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("GOT_DHT", "off")
-	for _, bad := range []string{"got1oops.json", "got1", "got1" + "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!", "got2", "got2oops.json"} {
+	for _, bad := range []string{"got1oops.json", "got1", "got1" + "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"} {
 		_, err := source.For(bad, dir, 0, nil)
 		if err == nil {
 			t.Fatalf("For(%q) was accepted", bad)
@@ -96,7 +96,7 @@ func TestForFileSchemeNamesTheDocument(t *testing.T) {
 // does not stop the ID from resolving through the DHT: only a regular file wins.
 func TestNamesFileRejectsDirectories(t *testing.T) {
 	dir := t.TempDir()
-	repoID := identity.RepoIDFromPublic(make([]byte, 32))
+	repoID := testRepository()
 	if err := os.Mkdir(filepath.Join(dir, repoID), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}

@@ -240,7 +240,7 @@ func TestE2EDaemonTracker(t *testing.T) {
 	// process announces started, distinct from the (now closed) publisher.
 	gitDir := strings.TrimSpace(gittest.Git(t, h.repoDir, "rev-parse", "--absolute-git-dir"))
 	addOut, err := runDaemonGot(env, filepath.Join(binaries, "got"), "daemon", "repo", "add", gitDir)
-	if err != nil || !strings.Contains(addOut, "got2") {
+	if err != nil || !strings.Contains(addOut, "got1") {
 		t.Fatalf("daemon repo add: %v\n%s", err, addOut)
 	}
 	eventually(t, 30*time.Second, "daemon started announces", func() bool {

@@ -243,7 +243,7 @@ func TestReconcileCommittingWithMovedRefsDegrades(t *testing.T) {
 	if after.Phase != pushPhaseDegraded {
 		t.Fatalf("record phase after recovery = %q, want %q", after.Phase, pushPhaseDegraded)
 	}
-	if got2 := refOID(t, worktree, "refs/heads/main"); got2 != oldOID {
-		t.Fatalf("ref moved to %s during a degraded recovery", got2)
+	if got := refOID(t, worktree, "refs/heads/main"); got != oldOID {
+		t.Fatalf("ref moved to %s during a degraded recovery", got)
 	}
 }

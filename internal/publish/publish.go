@@ -36,20 +36,13 @@ import (
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
-// KeyPath is the got2 key-pair location inside the publisher state directory.
-// LegacyKeyPath remains readable for an explicit migration and is never exported:
-// publications contain refs, objects and the ML-DSA public key only.
-const (
-	KeyPath       = "keys/repository.mldsa87.pem"
-	LegacyKeyPath = "keys/repository.ed25519"
-)
+// KeyPath is the key-pair location inside the publisher state directory.
+// Publications contain refs, objects and the ML-DSA public key, never private keys.
+const KeyPath = "keys/repository.mldsa87.pem"
 
 var (
 	// ErrNotInitialised reports a repository without a signing key.
 	ErrNotInitialised = errors.New("repository is not initialised for publishing")
-	// ErrMigrationRequired rejects new Ed25519-only publications until the
-	// operator explicitly creates the repository's new got2 identity.
-	ErrMigrationRequired = errors.New("post-quantum repository migration required")
 )
 
 // Options configures one publication run.
@@ -143,9 +136,6 @@ func Resume(ctx context.Context, opts Options) (*Result, error) {
 	}
 	key, err := LoadKey(repo.GitDir())
 	if err != nil {
-		return nil, err
-	}
-	if err := requirePostQuantum(key); err != nil {
 		return nil, err
 	}
 	stateDir := state.PublisherDir(repo.GitDir())
@@ -308,8 +298,8 @@ func warnf(warn func(string), format string, args ...any) {
 	warn(fmt.Sprintf(format, args...))
 }
 
-// Init creates a got2 key pair if no repository key exists. An existing got1
-// key is returned unchanged: migrating its public identity requires Upgrade.
+// Init creates a got1 key pair if no repository key exists. An existing key is
+// returned unchanged.
 func Init(gitDir string) (string, error) {
 	if key, err := LoadKey(gitDir); err == nil {
 		return key.ID(), nil
@@ -327,70 +317,19 @@ func Init(gitDir string) (string, error) {
 	return key.ID(), nil
 }
 
-// Upgrade explicitly migrates a got1 key to a new got2 identity. The Ed25519
-// discovery key and publication sequence continue, while a fresh ML-DSA-87 key
-// becomes the sole snapshot authenticator. The legacy file is left for recovery.
-func Upgrade(gitDir string) (oldID, newID string, err error) {
-	key, err := LoadKey(gitDir)
-	if err != nil {
-		return "", "", err
-	}
-	oldID = key.ID()
-	if key.PostQuantum() {
-		return oldID, oldID, nil
-	}
-	upgraded, err := key.Upgrade()
-	if err != nil {
-		return "", "", err
-	}
-	path := filepath.Join(state.PublisherDir(gitDir), KeyPath)
-	if err := upgraded.WriteFile(path); err != nil {
-		return "", "", err
-	}
-	return oldID, upgraded.ID(), nil
-}
-
-// KeyFilePath reports the active key path after a successful Init or Upgrade.
+// KeyFilePath reports the key path after a successful Init.
 func KeyFilePath(gitDir string) string {
-	dir := state.PublisherDir(gitDir)
-	path := filepath.Join(dir, KeyPath)
-	if _, err := os.Stat(path); err == nil {
-		return path
-	}
-	return filepath.Join(dir, LegacyKeyPath)
+	return filepath.Join(state.PublisherDir(gitDir), KeyPath)
 }
 
-// LoadKey reads the active got2 key pair, or the got1 key when no upgraded pair
-// exists. Publication paths separately require post-quantum authentication.
+// LoadKey reads the repository's got1 key pair.
 func LoadKey(gitDir string) (*identity.Key, error) {
-	dir := state.PublisherDir(gitDir)
-	path := filepath.Join(dir, KeyPath)
+	path := filepath.Join(state.PublisherDir(gitDir), KeyPath)
 	key, err := identity.LoadFile(path)
-	if err == nil {
-		if !key.PostQuantum() {
-			return nil, fmt.Errorf("%w: got2 key file %s contains no ML-DSA-87 key", ErrMigrationRequired, path)
-		}
-		return key, nil
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: no signing key at %s", ErrNotInitialised, path)
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	legacyPath := filepath.Join(dir, LegacyKeyPath)
-	key, legacyErr := identity.LoadFile(legacyPath)
-	if legacyErr == nil {
-		return key, nil
-	}
-	if errors.Is(legacyErr, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: no signing key at %s or %s", ErrNotInitialised, path, legacyPath)
-	}
-	return nil, legacyErr
-}
-
-func requirePostQuantum(key *identity.Key) error {
-	if key.PostQuantum() {
-		return nil
-	}
-	return fmt.Errorf("%w: run `got init --post-quantum` to create a new got2 identity; the old got1 ID remains %s", ErrMigrationRequired, key.ID())
+	return key, err
 }
 
 // Publish runs the full publication pipeline and returns the running seeder.
@@ -405,9 +344,6 @@ func Publish(ctx context.Context, opts Options) (*Result, error) {
 	}
 	key, err := LoadKey(repo.GitDir())
 	if err != nil {
-		return nil, err
-	}
-	if err := requirePostQuantum(key); err != nil {
 		return nil, err
 	}
 	refSet, err := repo.PublicRefs(ctx)
@@ -569,13 +505,8 @@ func loadPublisherState(stateDir string, key *identity.Key) (*state.Publisher, e
 		return nil, err
 	}
 	if prev != nil && prev.Repository != key.ID() {
-		// An explicit got1 -> got2 upgrade retains the discovery key and the
-		// sequence chain. Any other identity change is still a hard failure.
-		legacy, legacyErr := identity.ParseLegacyRepoID(prev.Repository)
-		if !key.PostQuantum() || legacyErr != nil || !legacy.Equal(key.Public()) {
-			return nil, fmt.Errorf("publisher state in %s belongs to repository %s, but the signing key is %s",
-				stateDir, prev.Repository, key.ID())
-		}
+		return nil, fmt.Errorf("publisher state in %s belongs to repository %s, but the signing key is %s",
+			stateDir, prev.Repository, key.ID())
 	}
 	return prev, nil
 }

@@ -37,7 +37,7 @@ func (h *harness) dhtEnv(relay string) []string {
 }
 
 // TestE2EDHTNameOnlyClone is the M7 acceptance test (§9.10 criterion 1): a
-// consumer holding only `got2…` clones the repository through a real DHT, with
+// consumer holding only `got1…` clones the repository through a real DHT, with
 // no pointer file, no magnet link and no explicit peer.
 func TestE2EDHTNameOnlyClone(t *testing.T) {
 	h := newHarness(t)
@@ -79,7 +79,7 @@ func TestE2EDHTNameOnlyClone(t *testing.T) {
 }
 
 // TestE2EDHTNameOnlyCLIClone covers the shortest form of the same claim:
-// `got clone got2… DIR`, with discovery configured and nothing else given.
+// `got clone got1… DIR`, with discovery configured and nothing else given.
 func TestE2EDHTNameOnlyCLIClone(t *testing.T) {
 	h := newHarness(t)
 	relay := dhtRelay(t)

@@ -6,6 +6,8 @@ package identity
 import (
 	"crypto/ed25519"
 	"crypto/mldsa"
+	"crypto/x509"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +20,8 @@ func TestGenerateAndID(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 	id := key.ID()
-	if !strings.HasPrefix(id, "got2") {
-		t.Fatalf("id %q lacks post-quantum got2 prefix", id)
+	if !strings.HasPrefix(id, "got1") {
+		t.Fatalf("id %q lacks ML-DSA-87 got1 prefix", id)
 	}
 	if len(id) != len(idPrefix)+128 {
 		t.Fatalf("id %q has length %d, want %d", id, len(id), len(idPrefix)+128)
@@ -34,12 +36,13 @@ func TestGenerateAndID(t *testing.T) {
 }
 
 func TestParseRepoIDRejects(t *testing.T) {
-	good := RepoIDFromPublic(make([]byte, ed25519.PublicKeySize))
+	good := idPrefix + strings.ToLower(base32NoPad.EncodeToString(make([]byte, IDPayloadSize)))
 	tests := []struct{ name, in string }{
 		{"empty", ""},
 		{"wrong prefix", "got9" + strings.TrimPrefix(good, "got1")},
 		{"bad base32", "got1!!!!"},
 		{"short key", "got1" + strings.ToLower(base32NoPad.EncodeToString(make([]byte, 16)))},
+		{"former discovery-only identity", "got1" + strings.ToLower(base32NoPad.EncodeToString(make([]byte, ed25519.PublicKeySize)))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,7 +58,7 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
-	path := filepath.Join(t.TempDir(), "keys", "repository.ed25519")
+	path := filepath.Join(t.TempDir(), "keys", "repository.mldsa87.pem")
 	if err := key.WriteFile(path); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
@@ -79,7 +82,7 @@ func TestKeyFileRoundTrip(t *testing.T) {
 	}
 }
 
-func TestV2IdentityBindsMLDSAKey(t *testing.T) {
+func TestIdentityBindsMLDSAKey(t *testing.T) {
 	key, err := Generate()
 	if err != nil {
 		t.Fatal(err)
@@ -96,27 +99,27 @@ func TestV2IdentityBindsMLDSAKey(t *testing.T) {
 	}
 }
 
-func TestLegacyKeyCompatibility(t *testing.T) {
-	key, err := GenerateLegacy()
+func TestLoadFileRejectsDiscoveryOnlyKey(t *testing.T) {
+	key, err := Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if key.PostQuantum() || !strings.HasPrefix(key.ID(), "got1") || len(key.ID()) != 56 {
-		t.Fatalf("legacy key produced %q, postQuantum=%v", key.ID(), key.PostQuantum())
+	der, err := x509.MarshalPKCS8PrivateKey(key.priv)
+	if err != nil {
+		t.Fatal(err)
 	}
-	pub, err := ParseLegacyRepoID(key.ID())
-	if err != nil || !pub.Equal(key.Public()) {
-		t.Fatalf("ParseLegacyRepoID = %v, %v", pub, err)
+	data := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	path := filepath.Join(t.TempDir(), "repository.mldsa87.pem")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	msg := []byte("legacy snapshot")
-	sig, err := key.SignSnapshot(msg)
-	if err != nil || !ed25519.Verify(key.Public(), msg, sig) {
-		t.Fatalf("legacy snapshot signature = %v", err)
+	if _, err := LoadFile(path); err == nil || !strings.Contains(err.Error(), "no ML-DSA-87") {
+		t.Fatalf("LoadFile discovery-only key error = %v", err)
 	}
 }
 
 func TestLoadFileRejectsGarbage(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "repository.ed25519")
+	path := filepath.Join(t.TempDir(), "repository.mldsa87.pem")
 	if err := os.WriteFile(path, []byte("not a pem"), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}

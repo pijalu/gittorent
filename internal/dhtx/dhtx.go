@@ -6,7 +6,7 @@
 //
 // The mapping is a pure function of the repository ID: the rendezvous target is
 // sha1(discovery pubkey ‖ salt), and the item is signed by the Ed25519 discovery
-// key that both ID generations encode. For got2 this key only routes discovery;
+// key encoded by the got1 repository ID. This key only routes discovery;
 // the separate ML-DSA-87 key authenticates the snapshot. The value names the
 // snapshot torrent by info-hash, so resolving a name never adds a trust anchor:
 // discovery decides what to request, and the snapshot signature decides what is

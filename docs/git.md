@@ -40,10 +40,10 @@ command that takes a remote:
 | --- | --- | --- |
 | `got::/path/pointer.json` | a pointer file: the newest snapshot, plus peers | a path the process can read |
 | `got::magnet:?xt=urn:btih:…` | one publication, by snapshot info-hash (`x.pe` peer hints optional) | reachable peers, or discovery when the link names none |
-| `got::gotp2:…` | the same publication in ~160 characters (`gotp1:` remains readable) | reachable peers |
+| `got::gotp1:…` | the same publication in ~160 characters (ML-DSA-87 identity payload only) | reachable peers |
 | `got::/path/repo.torrent` | the same publication as a BitTorrent document, with the publisher's addresses | reachable peers |
-| `got::got2…` | the repository name, resolved through the DHT (legacy `got1` remains gated) | discovery (see below) |
-| `got::follow:gotp2:…` | follow the newest publication, falling back to the pinned one | discovery, optionally |
+| `got::got1…` | the repository name, resolved through the DHT | discovery (see below) |
+| `got::follow:gotp1:…` | follow the newest publication, falling back to the pinned one | discovery, optionally |
 
 Pushes read the pointer file and nothing else: a push needs the repository's own pointer —
 `got::/path/pointer.json`, conventionally the publisher's `<git-dir>/got/pointer.json` — because
@@ -51,8 +51,8 @@ that is what names the writable registered repository. A `follow:` pin is fetch-
 [Push](#push).
 
 The disk wins over name matching: a locator that names an existing file is always read as that file,
-even when the name starts with `got1` or `got2`. A repository-like string that is neither a file
-nor a well-formed ID is refused with the expected shape (`got1` plus 52 base32 characters, or `got2`
+even when the name starts with `got1` or `got1`. A repository-like string that is neither a file
+nor a well-formed ID is refused with the expected shape (`got1` plus 52 base32 characters, or `got1`
 plus 128) instead of being searched for on the DHT.
 
 `got::follow:` is what `got clone` writes into `origin` when you clone from a link: the mirror is
@@ -226,7 +226,6 @@ down.
 | --- | --- | --- |
 | `GOT_CACHE` | client cache root: verified mirrors, downloaded chunks, the torrent database | `$XDG_CACHE_HOME/got`, else `~/.cache/got` |
 | `GOT_DHT` | `on`/`off`: whether name resolution through the DHT is allowed | `on` |
-| `GOT_ALLOW_LEGACY_ED25519` | `1` permits legacy got1/v1 snapshot fetching only during migration; never enables new Ed25519 publication | unset (legacy refused) |
 | `GOT_DHT_BOOTSTRAP` | comma-separated DHT nodes to start from | the public routers |
 | `GOT_DHT_LISTEN` | UDP address the DHT node binds (empty ⇒ every interface) | all interfaces |
 | `GOT_PEERS` | comma-separated peer addresses to dial, merged with whatever discovery answers | none |
@@ -256,7 +255,7 @@ over slow peers — is raised the same way, before `git fetch`:
 $ GOT_FETCH_TIMEOUT=1h30m git fetch
 ```
 
-Everything a `git` command does is verified before Git sees it: ML-DSA-87 snapshot signature and got2 key commitment →
+Everything a `git` command does is verified before Git sees it: ML-DSA-87 snapshot signature and got1 key commitment →
 repository/format → sequence monotonicity → per-chunk info-hash + SHA-256/size → pack indexing and
 `fsck` → applied refs equal the signed refs map. A locator only decides *where* bytes come from.
 
@@ -291,9 +290,9 @@ be polluted.
 | `git push needs a running daemon with the repository registered` | no daemon answered at the state root: start one and register the repository (the full remedy list in [`seeding.md`](seeding.md) §7b) |
 | `remote is read-only: the daemon serving this pointer does not accept pushes` | the daemon reached does not hold this repository's writable registration with the signing key — push through the daemon that does ([Push](#push)) |
 | `git push needs a canonical git on PATH` / `receive-pack requires canonical git` | push is the one `got` flow that needs git, on both the client and the daemon host; install git ≥ 2.40 there |
-| `got: no dht item found for repository …` | name-only URLs need discovery: set `GOT_DHT_BOOTSTRAP`, or use a pointer/magnet/`gotp2:` link instead of `got2…` |
-| `got: cannot follow got2…: … dht discovery is disabled …; using the publication the origin pins` | a warning: `GOT_DHT=off` (or no reachable DHT) means the pinned publication answered from the cache. Nothing failed |
-| `got: following got2…: … timed out …; using the publication the origin pins (if the publisher is on this network, add --peer ADDR and run again)` | the name resolved to an address this machine cannot dial (typical on the publisher's own LAN). Add `GOT_PEERS=<lan-address:port>` |
+| `got: no dht item found for repository …` | name-only URLs need discovery: set `GOT_DHT_BOOTSTRAP`, or use a pointer/magnet/`gotp1:` link instead of `got1…` |
+| `got: cannot follow got1…: … dht discovery is disabled …; using the publication the origin pins` | a warning: `GOT_DHT=off` (or no reachable DHT) means the pinned publication answered from the cache. Nothing failed |
+| `got: following got1…: … timed out …; using the publication the origin pins (if the publisher is on this network, add --peer ADDR and run again)` | the name resolved to an address this machine cannot dial (typical on the publisher's own LAN). Add `GOT_PEERS=<lan-address:port>` |
 | `invalid magnet link: parameter "ws" is not supported in magnet v1` | got honours `tr=` (trackers, [`seeding.md`](seeding.md#trackers)) but has no webseed or discovery service; remove `ws`/`as`/`xs` rather than expecting them to be ignored |
 | clone hangs after `Cloning into …` | no reachable peer holding the bytes. Check a seeder is alive (`got daemon status`, or start one with `got serve`) and that its address is reachable from this machine; `GOT_PEERS` names one directly |
 

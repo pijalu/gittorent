@@ -34,7 +34,7 @@ const usage = `got - Git Over Torrent
 
 Usage:
   got init    [--repo PATH] [--branch NAME] [--bare] create a repository here if needed
-                [--user "Name <email>"] [--post-quantum]  and its ML-DSA-87 signing key
+                [--user "Name <email>"]                  and its ML-DSA-87 signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
               [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
   got serve   [--repo PATH] [--pointer PATH]      re-seed every recorded publication
@@ -44,18 +44,18 @@ Usage:
                                                   the cache holds (you become a peer)
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
-  got resolve --packed gotp2:…                    same, from a short shareable link
+  got resolve --packed gotp1:…                    same, from a short shareable link
   got resolve --torrent FILE.torrent              same, from a .torrent file
-  got resolve --id got2…                          same, resolving a repository name only
+  got resolve --id got1…                          same, resolving a repository name only
   got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
-  got clone   gotp2:… DIRECTORY                   same, from a short link (paste-friendly)
+  got clone   gotp1:… DIRECTORY                   same, from a short link (paste-friendly)
   got clone   --torrent FILE.torrent DIRECTORY    same, from a .torrent file
-  got clone   --id got2… [--] DIRECTORY           same, from the name alone (DHT)
-  got clone   got2… DIRECTORY                     same, with the name as the first argument
+  got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
+  got clone   got1… DIRECTORY                     same, with the name as the first argument
   got pull    [--repo PATH]                       update a clone to the newest snapshot
-  got pull    [--pointer PATH | --magnet URI | --packed gotp2:… | --torrent FILE | --id got2…]
+  got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
   got pull    --follow                            follow the newest publication of the origin
   got push    [ARGS…]                             git push through the got remote helper
@@ -86,7 +86,7 @@ A normal Git workflow needs nothing but this binary:
   got add . && got commit -m "first commit"
   got branch topic && got checkout topic && got log --oneline && got diff
   got tag -m "release" v1 && got publish --pointer /tmp/pointer.json --torrent /tmp/repo.torrent
-  got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp2… link
+  got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
   got clone --torrent /tmp/repo.torrent ./other-copy  # or the .torrent file itself
   got pull                                            # in the clone; --merge if it diverged
   got rebase                                          # replay your commits onto the snapshot
@@ -207,7 +207,6 @@ func runInit(args []string) error {
 	repo := fs.String("repo", ".", "path to initialise")
 	branch := fs.String("branch", "main", "default branch when a repository is created here")
 	bare := fs.Bool("bare", false, "create a bare repository (no worktree)")
-	postQuantum := fs.Bool("post-quantum", false, "explicitly migrate an existing got1 key to got2/ML-DSA-87")
 	user := fs.String("user", "", "identity to record in the repository, as \"Name <email>\"")
 	var daemonPolicy daemonFlags
 	daemonPolicy.register(fs)
@@ -230,7 +229,7 @@ func runInit(args []string) error {
 	if err := recordIdentity(created, *user); err != nil {
 		return err
 	}
-	gitDir, err := initPublisherKey(created.Path(), *postQuantum)
+	gitDir, err := initPublisherKey(created.Path())
 	if err != nil {
 		return err
 	}
@@ -257,7 +256,7 @@ func recordIdentity(repo *gitlocal.Repo, user string) error {
 // resolves the git dir, because that is the path the key's location is defined
 // against — the same answer whether git is installed or not. The git dir is
 // also what the daemon must register: it is where got's records live.
-func initPublisherKey(repoPath string, postQuantum bool) (string, error) {
+func initPublisherKey(repoPath string) (string, error) {
 	ctx := context.Background()
 	runner, err := gitengine.Open(ctx)
 	if err != nil {
@@ -267,17 +266,7 @@ func initPublisherKey(repoPath string, postQuantum bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var id string
-	if postQuantum {
-		oldID, newID, upgradeErr := publish.Upgrade(opened.GitDir())
-		err = upgradeErr
-		id = newID
-		if err == nil && oldID != newID {
-			fmt.Printf("previous %s\n", oldID)
-		}
-	} else {
-		id, err = publish.Init(opened.GitDir())
-	}
+	id, err := publish.Init(opened.GitDir())
 	if err != nil {
 		return "", err
 	}

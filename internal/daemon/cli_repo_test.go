@@ -40,13 +40,13 @@ func TestCLIRepoCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repo add: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "registered got2") || !strings.Contains(out, "publisher") {
-		t.Fatalf("repo add output %q, want a registered got2 publisher record", out)
+	if !strings.Contains(out, "registered got1") || !strings.Contains(out, "publisher") {
+		t.Fatalf("repo add output %q, want a registered got1 publisher record", out)
 	}
 
 	// duplicate add: same record, still one repository.
 	out, _ = runGot(t, bin, root, "daemon", "repo", "add", gitDir)
-	if strings.Count(out, "registered got2") != 1 {
+	if strings.Count(out, "registered got1") != 1 {
 		t.Fatalf("duplicate add output %q, want exactly one registration line", out)
 	}
 
@@ -89,7 +89,7 @@ func assertRepoListed(t *testing.T, bin, root, gitDir string) string {
 	if err != nil || !strings.Contains(out, canonical) {
 		t.Fatalf("repo list: %v\n%s", err, out)
 	}
-	if !strings.HasPrefix(out, "got2") {
+	if !strings.HasPrefix(out, "got1") {
 		t.Fatalf("repo list output %q does not start with an ID", out)
 	}
 	return strings.SplitN(out, "\t", 2)[0]

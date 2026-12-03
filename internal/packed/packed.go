@@ -7,9 +7,9 @@
 // A pointer file cannot be shared off-host — it names local paths — and its JSON
 // is 480-odd bytes, of which compressible markup is most. Everything a remote
 // consumer needs is smaller than the markup that describes it: the repository
-// identity payload (80 bytes for got2, 32 for legacy got1), the sequence (1-9
-// bytes), the snapshot info-hash (20 bytes) and the peers to ask (7 bytes each).
-// This package encodes exactly that, then base64urls it, so a got2 publication
+// identity payload (80 bytes), the sequence (1-9 bytes), the snapshot info-hash
+// (20 bytes) and the peers to ask (7 bytes each).
+// This package encodes exactly that, then base64urls it, so a got1 publication
 // fits in about 160 characters instead of hundreds as JSON or a magnet link.
 //
 // Nothing here is a trust root. A packed link names bytes and peers; the snapshot
@@ -28,21 +28,16 @@ import (
 	"net"
 	"strings"
 
-	"crypto/ed25519"
-
 	"github.com/pijalu/gittorent/internal/identity"
 	"github.com/pijalu/gittorent/internal/magnet"
 	"github.com/pijalu/gittorent/internal/torrentx"
 )
 
 const (
-	// Prefix introduces a got2 packed publication. LegacyPrefix remains readable
-	// so old pinned links retain their original encoding.
-	Prefix       = "gotp2:"
-	LegacyPrefix = "gotp1:"
-	// Format is the wire format this build writes for got2 identities.
-	Format       = 2
-	LegacyFormat = 1
+	// Prefix introduces a packed publication.
+	Prefix = "gotp1:"
+	// Format is the initial packed wire format.
+	Format = 1
 	// MaxBytes bounds a link read from an untrusted source. A full peer list of 64
 	// DNS names is under 1 KiB, so anything larger is not one of ours.
 	MaxBytes = 2048
@@ -52,7 +47,7 @@ const (
 
 // HasPrefix reports whether text starts with a supported packed-link prefix.
 func HasPrefix(s string) bool {
-	return strings.HasPrefix(s, Prefix) || strings.HasPrefix(s, LegacyPrefix)
+	return strings.HasPrefix(s, Prefix)
 }
 
 // Peer kinds in the wire format. A DNS name is carried verbatim because that is
@@ -70,8 +65,8 @@ var ErrBadLink = errors.New("invalid packed link")
 // Link is one publication, reduced to what a consumer cannot derive: identity,
 // the sequence it pins, the snapshot it must fetch, and where to ask for it.
 type Link struct {
-	// RepositoryID is the complete got1 or got2 identity. For got2 this includes
-	// the ML-DSA-87 key commitment, not merely the BEP-44 discovery key.
+	// RepositoryID includes the ML-DSA-87 key commitment, not merely the BEP-44
+	// discovery key.
 	RepositoryID string
 	// Sequence is the snapshot sequence this link pins.
 	Sequence int64
@@ -94,11 +89,7 @@ func (l Link) String() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	prefix := Prefix
-	if body[0] == LegacyFormat {
-		prefix = LegacyPrefix
-	}
-	return prefix + base64.RawURLEncoding.EncodeToString(body), nil
+	return Prefix + base64.RawURLEncoding.EncodeToString(body), nil
 }
 
 // Magnet renders the equivalent magnet link. The packed form is a shorter
@@ -122,21 +113,14 @@ func Parse(uri string) (Link, error) {
 		return Link{}, fmt.Errorf("%w: link is %d bytes, limit is %d", ErrBadLink, len(uri), MaxBytes)
 	}
 	trimmed := strings.TrimSpace(uri)
-	prefix := Prefix
-	if strings.HasPrefix(trimmed, LegacyPrefix) {
-		prefix = LegacyPrefix
-	} else if !strings.HasPrefix(trimmed, Prefix) {
-		return Link{}, fmt.Errorf("%w: %q does not start with %q or %q", ErrBadLink, trimmed, Prefix, LegacyPrefix)
+	if !strings.HasPrefix(trimmed, Prefix) {
+		return Link{}, fmt.Errorf("%w: %q does not start with %q", ErrBadLink, trimmed, Prefix)
 	}
-	body, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(trimmed, prefix))
+	body, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(trimmed, Prefix))
 	if err != nil {
 		return Link{}, fmt.Errorf("%w: %v", ErrBadLink, err)
 	}
-	wantVersion := byte(Format)
-	if prefix == LegacyPrefix {
-		wantVersion = LegacyFormat
-	}
-	link, err := unmarshal(body, wantVersion)
+	link, err := unmarshal(body, Format)
 	if err != nil {
 		return Link{}, err
 	}
@@ -186,11 +170,7 @@ func (l Link) marshal() ([]byte, error) {
 		return nil, fmt.Errorf("%w: snapshot info-hash %q: %v", ErrBadLink, l.SnapshotInfoHash, err)
 	}
 	out := make([]byte, 0, len(payload)+len(hash)+8+len(l.Peers)*8)
-	version := byte(Format)
-	if len(payload) == ed25519.PublicKeySize {
-		version = LegacyFormat
-	}
-	out = append(out, version)
+	out = append(out, Format)
 	out = append(out, payload...)
 	out = binary.AppendUvarint(out, uint64(l.Sequence))
 	out = append(out, hash...)
@@ -265,11 +245,7 @@ func unmarshalHead(rest *[]byte, wantVersion byte) (Link, error) {
 	if version[0] != wantVersion {
 		return Link{}, fmt.Errorf("%w: format %d does not match link prefix (want %d)", ErrBadLink, version[0], wantVersion)
 	}
-	identitySize := identity.V2IDPayloadSize
-	if version[0] == LegacyFormat {
-		identitySize = ed25519.PublicKeySize
-	}
-	payload, err := takeBytes(rest, identitySize)
+	payload, err := takeBytes(rest, identity.IDPayloadSize)
 	if err != nil {
 		return Link{}, err
 	}

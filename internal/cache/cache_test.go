@@ -29,7 +29,10 @@ type fixture struct {
 func newFixture(t *testing.T, count int) fixture {
 	t.Helper()
 	root := t.TempDir()
-	id := identity.RepoIDFromPublic(make([]byte, 32))
+	id, err := identity.RepoIDFromPayload(make([]byte, identity.IDPayloadSize))
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := fetch.RepoDir(root, id)
 	if err := os.MkdirAll(filepath.Join(dir, "snapshots"), 0o700); err != nil {
 		t.Fatalf("mkdir snapshots: %v", err)
@@ -267,7 +270,10 @@ func TestPruneKeepsTheRollbackGuard(t *testing.T) {
 // behalf of one repository: a pack another repository's snapshot references stays.
 func TestPruneKeepsReferencedPacksAcrossRepositories(t *testing.T) {
 	f := newFixture(t, 2)
-	other := identity.RepoIDFromPublic([]byte(strings.Repeat("z", 32)))
+	other, err := identity.RepoIDFromPayload([]byte(strings.Repeat("z", identity.IDPayloadSize)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	otherDir := fetch.RepoDir(f.root, other)
 	if err := os.MkdirAll(filepath.Join(otherDir, "snapshots"), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)

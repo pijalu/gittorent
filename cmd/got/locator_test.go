@@ -41,6 +41,15 @@ func testPackedLink(t *testing.T) string {
 	return uri
 }
 
+func testRepositoryID(t *testing.T) string {
+	t.Helper()
+	id, err := identity.RepoIDFromPayload(make([]byte, identity.IDPayloadSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 // TestPositionalLocatorLiftsEveryForm proves a locator pasted as the first
 // argument reaches the same slot its flag would: a user copies a link out of a chat
 // message and runs `got clone <paste> DIR`, so the paste must not be read as a
@@ -48,7 +57,7 @@ func testPackedLink(t *testing.T) string {
 func TestPositionalLocatorLiftsEveryForm(t *testing.T) {
 	link := testPackedLink(t)
 	magnetURI := "magnet:?xt=urn:btih:c8fd1a5885a5f250f616b6d4ee04b6fca72064b6&x.pe=127.0.0.1:6881"
-	repoID := identity.RepoIDFromPublic(make([]byte, 32))
+	repoID := testRepositoryID(t)
 	torrentPath := "/tmp/publication.torrent"
 
 	type slots struct {
@@ -112,7 +121,7 @@ func TestLocationForPackedCanonicalises(t *testing.T) {
 // instead of being fetched as if it were a path.
 func TestLocationForRejectsBadPackedLinks(t *testing.T) {
 	link := testPackedLink(t)
-	for _, bad := range []string{"gotp1:", "gotp2:", "gotp1:!!!!", "gotp2:!!!!", link[:len(link)-4], "gotp3:" + strings.TrimPrefix(link, packed.Prefix)} {
+	for _, bad := range []string{"gotp1:", "gotp1:!!!!", link[:len(link)-4], "gotp3:" + strings.TrimPrefix(link, packed.Prefix)} {
 		if _, err := (locators{packed: bad}).location(); err == nil {
 			t.Fatalf("location accepted %q", bad)
 		} else if !strings.Contains(err.Error(), "packed link") {
@@ -172,7 +181,7 @@ func writeTestTorrent(t *testing.T) string {
 	if err := info.BuildFromFilePath(payload); err != nil {
 		t.Fatalf("build torrent info: %v", err)
 	}
-	info.Name = identity.RepoIDFromPublic(make([]byte, 32)) + ".7.snapshot.json"
+	info.Name = testRepositoryID(t) + ".7.snapshot.json"
 	infoBytes, err := bencode.Marshal(info)
 	if err != nil {
 		t.Fatalf("encode info: %v", err)
@@ -260,7 +269,7 @@ func TestResolverForLocationRefusesAGot1StringThatIsNeither(t *testing.T) {
 	for _, bad := range []string{"got1oops.json", "got1"} {
 		if _, err := resolverForLocation(bad, &dhtFlags{}, 0); err == nil {
 			t.Fatalf("resolverForLocation(%q) was accepted", bad)
-		} else if !strings.Contains(err.Error(), "52 base32") {
+		} else if !strings.Contains(err.Error(), "128 base32") {
 			t.Fatalf("error %q does not state the expected shape", err)
 		}
 	}
@@ -272,7 +281,7 @@ func TestResolverForLocationRefusesAGot1StringThatIsNeither(t *testing.T) {
 // at all so it is left alone.
 func TestFollowOriginMarksPinsOnly(t *testing.T) {
 	link := testPackedLink(t)
-	repoID := identity.RepoIDFromPublic(make([]byte, 32))
+	repoID := testRepositoryID(t)
 	magnetURI := "magnet:?xt=urn:btih:c8fd1a5885a5f250f616b6d4ee04b6fca72064b6&dn=" +
 		repoID + ".7.snapshot.json&xl=801&x.pe=127.0.0.1:6881"
 	torrentPath := writeTestTorrent(t)

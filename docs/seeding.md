@@ -92,7 +92,7 @@ example, usually cannot dial the publisher's own external address:
 
 ```sh
 # If the discovered address is unreachable from this network, supply one that works:
-got pull --id <got2-repository-id> --peer 192.168.0.137:58594
+got pull --id <got1-repository-id> --peer 192.168.0.137:58594
 ```
 
 Peer hints are validated but no longer refused for being non-loopback: an address another machine
@@ -110,25 +110,23 @@ integrity.
 ## 3. One-time: create the repository identity
 
 ```console
-$ got init --repo /tmp/got-pq-quickstart.CP0X4y/demo --user "You <you@example.com>"
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
-key /private/tmp/got-pq-quickstart.CP0X4y/demo/.git/got/keys/repository.mldsa87.pem
+$ got init --repo /tmp/got-v1-docs.Q2zIWL/demo --user "You <you@example.com>"
+repository got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
+key /private/tmp/got-v1-docs.Q2zIWL/demo/.git/got/keys/repository.mldsa87.pem
 ```
 
-The got2 repository ID is `got2` + lowercase base32 (no padding) of the 32-byte Ed25519 BEP-44
+The got1 repository ID is `got1` + lowercase base32 (no padding) of the 32-byte Ed25519 BEP-44
 discovery public key followed by SHA-384 of the ML-DSA-87 authentication public key. It is 132
-characters long. Every v2 snapshot carries the ML-DSA-87 public key and the consumer binds it to
-that commitment. The Ed25519 key signs discovery records only; it cannot authenticate content.
+characters long. Every format-1 snapshot carries the ML-DSA-87 public key and the consumer binds it
+to that commitment. The Ed25519 key signs discovery records only; it cannot authenticate content.
 
 The PKCS#8 key pair is `.git/got/keys/repository.mldsa87.pem` (mode `0600`). **If you lose it, the
 project is a different repository** and existing consumers will refuse new snapshots. Back it up
 like any other signing key; never commit it.
 
-An existing got1 repository is never rotated by ordinary `got init`. Run `got init --post-quantum`
-to retain its discovery key, add an ML-DSA-87 key and continue the publication sequence under a
-new got2 ID. The legacy `repository.ed25519` file stays in place for recovery; share the new ID.
-While migrating consumers, legacy v1 fetching requires explicit `GOT_ALLOW_LEGACY_ED25519=1`.
-New publications always use snapshot v2/ML-DSA-87 and never consult that override.
+Format 1 is the initial and only repository-authentication protocol. There is no migration
+command, Ed25519 snapshot verification or legacy environment override. A deliberate new key pair
+creates a new repository ID that must be shared.
 
 `got init` is idempotent-safe. Publishing without a key fails instead of minting one silently:
 
@@ -136,22 +134,21 @@ New publications always use snapshot v2/ML-DSA-87 and never consult that overrid
 got publish --repo <repository-without-got-init> --pointer /tmp/nokey.json
 ```
 
-The error names both `keys/repository.mldsa87.pem` and the legacy recovery path; no key is created
-as a side effect of publishing.
+The error names `keys/repository.mldsa87.pem`; no key is created as a side effect of publishing.
 
 ---
 
 ## 4. First publication
 
 ```console
-$ got publish --repo /tmp/got-pq-quickstart.CP0X4y/demo --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json --listen 127.0.0.1:0 --no-tracker --no-announce
-share gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+$ got publish --repo /tmp/got-v1-docs.Q2zIWL/demo --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
+share gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
+repository got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
 sequence 1
 chunks 1 (new 1, already staged 0)
-infohash a6037a324c9d0220312369ee6e0f0810f0963eec
-pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-seeders [127.0.0.1:59632]
+infohash 1d55d48094067ccbd78ec695a6c17765ec3393bc
+pointer /tmp/got-v1-docs.Q2zIWL/pointer.json
+seeders [127.0.0.1:53095]
 serving; press ctrl-c to stop
 to let someone else clone this repository, send them the line above starting with "share"
 ```
@@ -195,7 +192,7 @@ got - Git Over Torrent
 
 Usage:
   got init    [--repo PATH] [--branch NAME] [--bare] create a repository here if needed
-              [--user "Name <email>"] [--post-quantum]  and its ML-DSA-87 signing key
+              [--user "Name <email>"]                  and its ML-DSA-87 signing key
   got publish [--repo PATH] [--pointer PATH]      publish a snapshot and seed it
               [--listen ADDR] [--torrent PATH] [--bootstrap NODES] [--no-announce] [--offline]
   got serve   [--repo PATH] [--pointer PATH]      re-seed every recorded publication
@@ -205,18 +202,18 @@ Usage:
                                                   the cache holds (you become a peer)
   got resolve --pointer PATH [--id REPOSITORY]    verify and print the current snapshot
   got resolve --magnet URI [--id REPOSITORY]      same, resolving a magnet link
-  got resolve --packed gotp2:…                    same, from a short shareable link
+  got resolve --packed gotp1:…                    same, from a short shareable link
   got resolve --torrent FILE.torrent              same, from a .torrent file
-  got resolve --id got2…                          same, resolving a repository name only
+  got resolve --id got1…                          same, resolving a repository name only
   got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
   got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
   got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
-  got clone   gotp2:… DIRECTORY                   same, from a short link (paste-friendly)
+  got clone   gotp1:… DIRECTORY                   same, from a short link (paste-friendly)
   got clone   --torrent FILE.torrent DIRECTORY    same, from a .torrent file
-  got clone   --id got2… [--] DIRECTORY           same, from the name alone (DHT)
-  got clone   got2… DIRECTORY                     same, with the name as the first argument
+  got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
+  got clone   got1… DIRECTORY                     same, with the name as the first argument
   got pull    [--repo PATH]                       update a clone to the newest snapshot
-  got pull    [--pointer PATH | --magnet URI | --packed gotp2:… | --torrent FILE | --id got2…]
+  got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
   got pull    --follow                            follow the newest publication of the origin
   got push    [ARGS…]                             git push through the got remote helper
@@ -230,6 +227,10 @@ Usage:
 Daemon policy flags (--daemon, --no-daemon, --daemon-endpoint,
 --daemon-state-dir) apply to init, clone, pull, publish, serve, and seed:
 --no-daemon runs the command directly, without starting or contacting a daemon.
+
+Tracker flags (--tracker, --tracker-list, --no-tracker) apply to resolve, clone,
+pull, publish, serve, seed, and daemon start. The default is a daily-refreshed
+public trackers_best list with cached and embedded fallbacks.
 
 Local Git commands (in-process through go-git, no git binary needed):
   got add      [--repo PATH] [--] PATH...         stage changes (all of them by default)
@@ -262,7 +263,7 @@ A normal Git workflow needs nothing but this binary:
   got add . && got commit -m "first commit"
   got branch topic && got checkout topic && got log --oneline && got diff
   got tag -m "release" v1 && got publish --pointer /tmp/pointer.json --torrent /tmp/repo.torrent
-  got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp2… link
+  got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
   got clone --torrent /tmp/repo.torrent ./other-copy  # or the .torrent file itself
   got pull                                            # in the clone; --merge if it diverged
   got rebase                                          # replay your commits onto the snapshot
@@ -301,27 +302,10 @@ now on; the existing history keeps its authors:
 got init --user "Ada Lovelace <ada@example.com>"
 ```
 
-```
-repository got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
-key /private/tmp/got-docs/notes/.git/got/keys/repository.mldsa87.pem
-```
-
 And publish exactly as in [§4](#4-first-publication):
 
 ```sh
 got publish --pointer /tmp/got-docs/notes.pointer --listen 127.0.0.1:0 --no-tracker --no-announce
-```
-
-```
-share gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAaIPxgJenNa-MnXE8wpXjRbQ_MtRAQR_AAAB8es
-repository got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
-sequence 1
-chunks 1 (new 1, already staged 0)
-infohash a20fc6025e9cd6be3275c4f30a578d16d0fccb51
-magnet magnet:?xt=urn:btih:a20fc6025e9cd6be3275c4f30a578d16d0fccb51&dn=got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.1.snapshot.json&xl=10436&x.pe=127.0.0.1:61931
-pointer /tmp/got-docs/notes.pointer
-seeders [127.0.0.1:61931]
-serving; press ctrl-c to stop
 ```
 
 A git-made history is published like any other: one chunk, sequence 1, and consumers can clone
@@ -340,15 +324,6 @@ $ got add DESIGN.md
 $ got commit -m "Sign the snapshots too"
 a03ed435e364c6951cdd047cd3e59a712a26f8d0
 $ got publish --pointer /tmp/got-docs/notes.pointer --listen 127.0.0.1:0 --no-tracker --no-announce
-share gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8fg
-repository got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
-sequence 2
-chunks 1 (new 1, already staged 0)
-infohash 7e799e7b66426fc162900d3b8f6487613afc77a2
-magnet magnet:?xt=urn:btih:7e799e7b66426fc162900d3b8f6487613afc77a2&dn=got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.2.snapshot.json&xl=10498&x.pe=127.0.0.1:61944
-pointer /tmp/got-docs/notes.pointer
-seeders [127.0.0.1:61944]
-serving; press ctrl-c to stop
 ```
 
 Sequence 2, one new chunk: the chunk holding the new commit is the unit a consumer downloads, and
@@ -358,23 +333,8 @@ the previous chunk kept its content address ([§6](#6-publishing-an-update)).
 
 ## 5. What `got` wrote into your `.git`
 
-Nothing outside `.git/got/` is touched — the live `.git` directory is never published. After
-one publication of a one-chunk repository, `find .git/got -maxdepth 2 -print | sort` printed:
-
-```
-.git/got
-.git/got/data
-.git/got/data/chunk-e0ab9e3619b873d25298972126acd9ff68346e23a6a4817e258d3b53dbc58f2e.pack
-.git/got/data/chunk-e0ab9e3619b873d25298972126acd9ff68346e23a6a4817e258d3b53dbc58f2e.pack.torrent
-.git/got/data/got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.1.snapshot.json
-.git/got/data/got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.1.snapshot.json.torrent
-.git/got/keys
-.git/got/keys/repository.mldsa87.pem
-.git/got/scratch
-.git/got/snapshots
-.git/got/snapshots/1.json
-.git/got/state.json
-```
+Nothing outside `.git/got/` is touched — the live `.git` directory is never published. The
+publisher layout is:
 
 - `keys/` — the PKCS#8 ML-DSA-87 authentication and Ed25519 discovery key pair (mode 0600).
   Back it up; never commit it.
@@ -406,20 +366,15 @@ Commit as usual — with git, or with `got add`/`got commit` alone
 ([§4a](#4a-serving-a-repository-that-already-exists) shows a full update made without git) — then
 publish again with the same pointer path:
 
-```sh
-cd /tmp/got-pq-quickstart.CP0X4y/demo
-got publish --repo . --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json --listen 127.0.0.1:0 --no-tracker --no-announce
-```
-
-```
-share gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAvMmldPeIVrBBgdZTk0JcgnL8nWUAQR_AAAB6VI
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+```console
+$ got publish --repo /tmp/got-v1-docs.Q2zIWL/demo --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
+share gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAqc_PcvEzZQM663KWVh2lqVs3LadAQR_AAABz30
+repository got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
 sequence 2
 chunks 1 (new 1, already staged 0)
-infohash f32695d3de215ac10607594e4d097209cbf27594
-magnet magnet:?xt=urn:btih:f32695d3de215ac10607594e4d097209cbf27594&dn=got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7.2.snapshot.json&xl=10498&x.pe=127.0.0.1:59730
-pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-seeders [127.0.0.1:59730]
+infohash a73f3dcbc4cd940cebadca59587696a56cdcb69d
+pointer /tmp/got-v1-docs.Q2zIWL/pointer.json
+seeders [127.0.0.1:53117]
 serving; press ctrl-c to stop
 ```
 
@@ -493,14 +448,14 @@ files — and it needs no git either. This transcript uses the quickstart reposi
 clone sequence 1, then pull after the publisher's second commit.
 
 ```console
-$ got clone gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA /tmp/got-pq-quickstart.CP0X4y/literal-copy
-Cloning into '/tmp/got-pq-quickstart.CP0X4y/literal-copy'...
-remote origin got::follow:gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
-$ got pull --repo /tmp/got-pq-quickstart.CP0X4y/literal-copy --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-from f658bc0
-to 589b54b
+$ got clone gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c /tmp/got-v1-docs.Q2zIWL/literal-copy
+Cloning into '/tmp/got-v1-docs.Q2zIWL/literal-copy'...
+remote origin got::follow:gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
+$ got pull --repo /tmp/got-v1-docs.Q2zIWL/literal-copy --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --offline
+from e46e429
+to c963321
 ref refs/heads/main
-fast-forward f658bc0..589b54b
+fast-forward e46e429..c963321
 ```
 
 `--peer` names the address on the publisher's `seeders` line; [§2](#the-limit-that-matters-before-you-plan-a-deployment)
@@ -626,24 +581,11 @@ cd /tmp/got-docs
 got serve --repo notes --pointer /tmp/got-docs/notes.pointer --listen 127.0.0.1:0 --no-tracker --no-announce
 ```
 
-```
-share gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB8yc
-repository got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
-sequence 2
-chunks 1 (new 0, already staged 1)
-infohash 7e799e7b66426fc162900d3b8f6487613afc77a2
-magnet magnet:?xt=urn:btih:7e799e7b66426fc162900d3b8f6487613afc77a2&dn=got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.2.snapshot.json&xl=10498&x.pe=127.0.0.1:62247
-pointer /tmp/got-docs/notes.pointer
-seeders [127.0.0.1:62247]
-publications [1 2]
-serving; press ctrl-c to stop
-```
-
 The `publications [1 2]` line names both sequences now being served, oldest first.
 
 Sequence and the info-hash are unchanged, and `new 0` says nothing had to be re-derived: the
-same immutable chunks are re-advertised. What changes is the address (`62247` instead of
-`61944`) and therefore the `x.pe` hint in the magnet: the locator is immutable, the way to reach
+same immutable chunks are re-advertised. What changes is the listen address and therefore the
+`x.pe` hint in the magnet: the locator is immutable, the way to reach
 it is not. Re-seeding the archive also revives the magnet links of **older** sequences —
 the torrents are held and announced again — so a link handed out before the latest update
 works again without asking the publisher for a fresh one. For a seed that stays reachable without
@@ -742,29 +684,16 @@ seeds. `GOT_DAEMON_STATE_DIR` isolates a state root for a second profile or a te
 `GOT_NO_DAEMON=1` (or `--no-daemon`) runs a single command without it. There is no database
 anywhere in this picture.
 
-The transcripts below continue [§4a](#4a-serving-a-repository-that-already-exists), using
-`/tmp/got-docs/notes` and an isolated daemon state root; substitute your own paths. The registered
+The commands below use an isolated daemon state root; substitute your own paths. The registered
 source is the git dir, where the publisher records and signing key live:
 
-```console
-$ export GOT_DAEMON_STATE_DIR=/tmp/got-docs/daemon-state GOT_DHT=off
-$ got daemon start --no-tracker
-daemon started: pid 71481, version v0.1.2-150-g432616e-dirty, protocol 1, state /tmp/got-docs/daemon-state
-$ got daemon repo add /tmp/got-docs/notes/.git
-registered got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno (publisher, enabled): /private/tmp/got-docs/notes/.git
-$ got daemon status
-daemon running: pid 71481, version v0.1.2-150-g432616e-dirty, protocol 1, uptime 9s
-trackers: disabled
-swarm: listening on 127.0.0.1:62523
-$ got daemon repo list
-got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno	publisher	/private/tmp/got-docs/notes/.git
-$ got daemon repo show got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
-repository got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
-  uri:      got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
-  kind:     publisher
-  source:   /private/tmp/got-docs/notes/.git
-  enabled:  true
-  degraded: false
+```sh
+export GOT_DAEMON_STATE_DIR=/tmp/got-daemon-state GOT_DHT=off
+got daemon start --no-tracker
+got daemon repo add /path/to/repository/.git
+got daemon status
+got daemon repo list
+got daemon repo show <repository-id>
 ```
 
 One daemon seeds everything it is told about: publisher repositories seed straight from their
@@ -938,25 +867,25 @@ point, policy, crash recovery, and the acceptance evidence — is
 
 ## 8. Sharing what you published
 
-Share the **`share` line** `got publish` / `got serve` prints. The got2 form is about 160
+Share the **`share` line** `got publish` / `got serve` prints. The gotp1 form is about 160
 characters (153 in this run), so it survives a chat message or email unedited:
 
 ```
-gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
+gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
 ```
 
-It carries four facts and nothing else: the 80-byte got2 identity payload, the exact sequence it
-pins, the info-hash of the signed snapshot torrent, and the peer addresses to ask. Legacy gotp1
-links retain their 32-byte got1 payload and original format; prefix/version mismatches are rejected.
+It carries four facts and nothing else: the 80-byte got1 identity payload, the exact sequence it
+pins, the info-hash of the signed snapshot torrent, and the peer addresses to ask. Other prefixes,
+payload lengths and wire-format versions are rejected.
 The artifact list is not in the link because the signed snapshot carries it.
 
 Whoever receives it clones with the line as the only input — no pointer file, no edit, no
 knowledge of your machine:
 
 ```console
-$ got clone gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA /tmp/got-pq-quickstart.CP0X4y/literal-copy
-Cloning into '/tmp/got-pq-quickstart.CP0X4y/literal-copy'...
-remote origin got::follow:gotp2:Asam-zt8BTasmmwEVwHGSGoOnlHy2sgQURsgrdxbUQGiWON7wu167M_Y4s5PYdLiFL3oZR20paIAPEOKJsdTsKGKzcwCwF44tG9L4mVwc04fAaYDejJMnQIgMSNp7m4PCBDwlj7sAQR_AAAB6PA
+$ got clone gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c /tmp/got-v1-docs.Q2zIWL/literal-copy
+Cloning into '/tmp/got-v1-docs.Q2zIWL/literal-copy'...
+remote origin got::follow:gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAR1V1ICUBnzL147GlabBd2XsM5O8AQR_AAABz2c
 ```
 
 The origin of that clone is the packed link with a `follow:` marker in front of it, and that marker
@@ -990,14 +919,14 @@ The longer forms still work, and `got publish` prints them for callers that need
 - **magnet link** — the same snapshot, addressed by its info-hash:
 
   ```
-  magnet:?xt=urn:btih:a6037a324c9d0220312369ee6e0f0810f0963eec&dn=got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7.1.snapshot.json&xl=10436&x.pe=127.0.0.1:59632
+  magnet:?xt=urn:btih:1d55d48094067ccbd78ec695a6c17765ec3393bc&dn=got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx.1.snapshot.json&xl=10436&x.pe=127.0.0.1:53095
   ```
 
   `xt=urn:btih:…` names the snapshot document's own torrent; `dn` and `xl` are the snapshot file's
   name and length (cross-checks only); `x.pe` is the publisher's address. The address is
   optional: strip everything after the info-hash and the bare `magnet:?xt=urn:btih:<hash>`
   still works wherever discovery is on (`GOT_DHT=on`) — the consumer then finds the swarm the
-  same way a `got2…` name does, and announces what it verified like any other member. With
+  same way a `got1…` name does, and announces what it verified like any other member. With
   discovery off the bare form is refused up front with the remedy, so the safest thing to send
   is the line exactly as printed.
 - **pointer file** — a local path, which is what you want for CI, a shared disk or the same
@@ -1008,36 +937,36 @@ The longer forms still work, and `got publish` prints them for callers that need
   bytes and carries the publisher's addresses under `nodes` (BEP 5), so a receiver needs no
   discovery. The info-hash inside is the one the magnet link carries, so the two describe the same
   bytes.
-- **repository name** (`got2…`) — resolved through the DHT, always to the newest publication.
+- **repository name** (`got1…`) — resolved through the DHT, always to the newest publication.
 
 A torrent file is handed over the same way a link is. Publish or re-seed with `--torrent`, send
 the file, and the receiver clones from it — no editing, and the origin it records is the link, not
 the path:
 
 ```console
-$ got serve --repo /tmp/got-docs/notes --pointer /tmp/got-docs/notes.pointer --torrent /tmp/got-docs/repo.torrent --listen 127.0.0.1:0 --no-tracker --no-announce
-share gotp2:AsDGvvIoZa09UzYas2OHIROjfLkqJm4tesb6Qw89bQz7HdEOsMzTiOcs5RdyUNSSfoG6-9bJE7NzcZjiDB20pfIC5ZJTtiSwnX8OpvvMT8muAn55nntmQm_BYpANO49kh2E6_HeiAQR_AAAB9HM
-repository got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno
+$ got serve --repo /tmp/got-v1-docs.Q2zIWL/demo --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --torrent /tmp/got-v1-docs.Q2zIWL/repo.torrent --listen 127.0.0.1:0 --offline --no-tracker
+share gotp1:AeqHMaPUCGI1CIrIsrSwAVGOJJ8zp-dl4sfx4_fjkSmVyZ1k0G-VxlZmE1MM7djk_BnbuAG9Y65bnxWXJaDtJCQ_6Y4Rf6mZJCUBlH8LJwJXAqc_PcvEzZQM663KWVh2lqVs3LadAQR_AAAB0CY
+repository got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
 sequence 2
 chunks 1 (new 0, already staged 1)
-infohash 7e799e7b66426fc162900d3b8f6487613afc77a2
-magnet magnet:?xt=urn:btih:7e799e7b66426fc162900d3b8f6487613afc77a2&dn=got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.2.snapshot.json&xl=10498&x.pe=127.0.0.1:62579
-pointer /tmp/got-docs/notes.pointer
-seeders [127.0.0.1:62579]
+infohash a73f3dcbc4cd940cebadca59587696a56cdcb69d
+magnet magnet:?xt=urn:btih:a73f3dcbc4cd940cebadca59587696a56cdcb69d&dn=got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx.2.snapshot.json&xl=10498&x.pe=127.0.0.1:53286
+pointer /tmp/got-v1-docs.Q2zIWL/pointer.json
+seeders [127.0.0.1:53286]
 publications [1 2]
-torrent /tmp/got-docs/repo.torrent
+torrent /tmp/got-v1-docs.Q2zIWL/repo.torrent
 serving; press ctrl-c to stop
 ```
 
 ```console
-$ got clone --torrent /tmp/got-docs/repo.torrent /tmp/got-docs/torrent-copy
-Cloning into '/tmp/got-docs/torrent-copy'...
-remote origin got::follow:magnet:?xt=urn:btih:7e799e7b66426fc162900d3b8f6487613afc77a2&dn=got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.2.snapshot.json&xl=10498&x.pe=127.0.0.1:62579
+$ got clone --torrent /tmp/got-v1-docs.Q2zIWL/repo.torrent /tmp/got-v1-docs.Q2zIWL/torrent-copy --offline
+Cloning into '/tmp/got-v1-docs.Q2zIWL/torrent-copy'...
+remote origin got::follow:magnet:?xt=urn:btih:a73f3dcbc4cd940cebadca59587696a56cdcb69d&dn=got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx.2.snapshot.json&xl=10498&x.pe=127.0.0.1:53286
 ```
 
 ```console
-$ git -C /tmp/got-docs/torrent-copy config --get remote.origin.url
-got::follow:magnet:?xt=urn:btih:7e799e7b66426fc162900d3b8f6487613afc77a2&dn=got2yddl54rimwwt2uzwdkzwhbzbcorxzojkezxc26wg7jbq6plnbt5r3uiowdgnhchhftsro4sq2sjh5an27plmse5tonyzryqmdw2kl4qc4wjfhnrewcox6dvg7pge7sno.2.snapshot.json&xl=10498&x.pe=127.0.0.1:62579
+$ git -C /tmp/got-v1-docs.Q2zIWL/torrent-copy config --get remote.origin.url
+got::follow:magnet:?xt=urn:btih:a73f3dcbc4cd940cebadca59587696a56cdcb69d&dn=got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx.2.snapshot.json&xl=10498&x.pe=127.0.0.1:53286
 ```
 
 The file works as the first argument too (`got clone repo.torrent copy`), and `got pull --torrent`
@@ -1063,7 +992,7 @@ the link. Rejected forms exit non-zero with the reason, e.g.:
 $ got resolve --magnet 'magnet:?xt=urn:btih:4b3601f4dce614bdccd692da9605d6495d2a4d85&ws=http://webseed.example/file'
 got: invalid magnet link: parameter "ws" is not supported in magnet v1
 
-$ got clone 'gotp2:!!!!' copy
+$ got clone 'gotp1:!!!!' copy
 got: invalid packed link: illegal base64 data at input byte 0
 ```
 
@@ -1079,11 +1008,11 @@ got: invalid magnet link: x.pe "0.0.0.0:6882": peer address "0.0.0.0:6882" is no
 
 | you want | send |
 | --- | --- |
-| the shortest thing that works in a chat message | the `share gotp2:…` line |
+| the shortest thing that works in a chat message | the `share gotp1:…` line |
 | a link a BitTorrent-minded reader will recognise | the `magnet:` line |
 | a file, for a script or a machine you control | the pointer file |
 | a file that any BitTorrent-minded tool recognises | the `.torrent` file `--torrent` writes |
-| "just the name" that always follows your latest publication | the `repository got2…` line, resolved through the DHT |
+| "just the name" that always follows your latest publication | the `repository got1…` line, resolved through the DHT |
 
 Every one of those is a pin, and every pin follows: a clone records the locator it was given with a
 `follow:` marker in front of it, including a pointer file, whose own document names the repository.
@@ -1203,14 +1132,14 @@ Resolve the pointer to see exactly what a consumer would trust. This is the sequ
 from [§6](#6-publishing-an-update):
 
 ```console
-$ got resolve --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json
-repository got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
+$ got resolve --pointer /tmp/got-v1-docs.Q2zIWL/pointer.json --offline
+repository got15kdtdi6ubbrdkcekzczljmabkghcjhztu7twlywh6hr7py4rfgk4thle2bxzlrswmyjvgdhn3dspygo3xaa32y5oloprlfzfudwsijb75ghbc75jtesckamup4fsoasx
 sequence 2
-digest 92a9dff5421e22bb949dfa7dc37cfde498083f903c3bae543f4ab615f78df0be
-head refs/heads/main 589b54bbecef57b9407baa1a9800f8e903768102
+digest d375627138dc569033c827f763effc398f576efc4a75ac3bdb41a5958a400dbf
+head refs/heads/main c9633217fae9d1d899067458f0fcaf0784fd63e4
 cached false
-ref refs/heads/main 589b54bbecef57b9407baa1a9800f8e903768102
-artifact 35c4c9b96cf8cd93c3165fe73b4967312e1d2d05 8d80bf4a4262ab385a90054f63cc4c13f78e7ee8481192050e47f176aa2fc530 508 bytes
+ref refs/heads/main c9633217fae9d1d899067458f0fcaf0784fd63e4
+artifact 731641a4b737dad82579e8cfb53540dd87fac383 8d41ab0734e2e54b75773395b40381f1b45c469a43ed026f51b6535bfae605a3 431 bytes
 ```
 
 [§6b](#6b-updating-a-clone-fast-forwards-merges-rebases) shows the corresponding clone and pull.
@@ -1221,25 +1150,9 @@ in `<GOPATH>/bin`).
 
 The consumer keeps one cache directory per repository ID (`$GOT_CACHE`, else
 `$XDG_CACHE_HOME/got`, else `~/.cache/got`), plus a chunk store shared by every repository in
-that cache root. After the two-publication run above, `find . -maxdepth 2 -print | sort` in
-`/tmp/got-pq-quickstart.CP0X4y/consumer-cache-2` printed:
-
-```
-.
-./cache.lock
-./chunks
-./chunks/chunk-8d80bf4a4262ab385a90054f63cc4c13f78e7ee8481192050e47f176aa2fc530.pack
-./chunks/chunk-8d80bf4a4262ab385a90054f63cc4c13f78e7ee8481192050e47f176aa2fc530.pack.torrent
-./chunks/chunk-aefb3f884e28bea5ba557cb91f3523065a57f8a0dd580e3b90b27c01975cd2f1.pack
-./chunks/chunk-aefb3f884e28bea5ba557cb91f3523065a57f8a0dd580e3b90b27c01975cd2f1.pack.torrent
-./magnets
-./magnets/a6037a324c9d0220312369ee6e0f0810f0963eec
-./repos
-./repos/got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7
-./trackers
-./trackers/best.json
-./trackers/best.txt
-```
+that cache root. Its main areas are `chunks/` for content-addressed packs, `repos/<repository-id>/`
+for verified mirrors and state, `magnets/` for snapshot transfer data, and `trackers/` for the
+tracker-list cache.
 
 `chunks/` sits next to `repos/` on purpose: a chunk's name is its SHA-256, and its bytes are
 checked against the *signed* digest before `index-pack` sees them, so one store safely serves
@@ -1254,9 +1167,9 @@ re-verifies and re-downloads from peers.
 With a pointer or magnet, `--id <repository>` additionally pins the expected identity; a snapshot
 for a different repository is refused:
 
-```console
-$ got resolve --pointer /tmp/got-pq-quickstart.CP0X4y/pointer.json --id got1wrong --offline
-got: snapshot is for a different repository: pointer names got2y2tpwo34au3kzgtmarlqdrsinihj4ups3lebaui3ecw5yw2ragrfry33ylwxv3gp3drm4t3b2lrbjppimuo3jjncaa6ehcrgy5j3bimkzxgafqc6hc2g6s7cmvyhgtq7, requested got1wrong
+```sh
+got resolve --pointer <pointer.json> --id <expected-repository-id> --offline
+# A different snapshot identity is refused; no content is applied.
 ```
 
 ---
@@ -1290,10 +1203,10 @@ LFS payload expectations, and metainfo above the size cap.
 
 What a consumer verifies before a single object reaches Git, in this order:
 
-1. ML-DSA-87 signature over canonical snapshot v2 bytes under `got/snapshot/v2\x00` (the signed
-   struct has an empty `signature` field). The signed `publicKey` must match the got2 ID's SHA-384
-   commitment. Legacy Ed25519/v1 input requires `GOT_ALLOW_LEGACY_ED25519=1` and is never a fallback.
-2. Repository ID and snapshot format.
+1. Repository ID, snapshot format 1 and the signed `publicKey`'s SHA-384 commitment must match.
+2. ML-DSA-87 signature over canonical snapshot v1 bytes under `got/snapshot/v1\x00` (the signed
+   struct has an empty `signature` field) verifies with that committed key. Ed25519 repository
+   signatures and all other formats are rejected.
 3. Sequence monotonicity — a lower sequence, or an equal sequence with a different digest, is
    fatal (rollback protection).
 4. Per chunk: info-hash plus signed sha256 and size.
@@ -1303,8 +1216,9 @@ What a consumer verifies before a single object reaches Git, in this order:
 
 Consequences for you as a publisher:
 
-- **The ML-DSA-87 commitment is the project identity.** Explicit got1 migration creates a new got2
-  repository ID; it is not an in-place update and consumers must learn it.
+- **The ML-DSA-87 commitment is the project identity.** There is no migration or legacy
+  authentication mode. A deliberate new key pair creates a new repository ID that consumers must
+  learn.
 - **Torrents leak peer IPs and have no access control.** Every peer you gain can see the other
   peers' addresses, and a tracker your publication names sees the address of everyone who
   announces to it. Publish public repositories only; there is no private mode.
@@ -1321,8 +1235,6 @@ Consequences for you as a publisher:
 | Symptom | Cause / fix |
 | --- | --- |
 | `repository is not initialised for publishing: no signing key at ...` | Run `got init --repo <repo>` once; the key pair lives in `<git-dir>/got/keys/repository.mldsa87.pem`. |
-| `post-quantum repository migration required` | The publisher still has a got1 key. Run `got init --post-quantum`; ordinary init and publish never rotate it silently. Share the new got2 ID. |
-| `legacy Ed25519 snapshot authentication is disabled` | Set `GOT_ALLOW_LEGACY_ED25519=1` only while fetching a legacy got1 publication for migration. This does not enable new Ed25519 publication and must not be used to bypass a failed v2 verification. |
 | `unsupported git object format: "sha256"` | SHA-256 repositories are out of scope; convert to SHA-1 or publish elsewhere. |
 | `peer address "0.0.0.0:6882" is not dialable: 0.0.0.0 names no single host` | A `--peer`/`GOT_PEERS` hint named a wildcard or multicast address. Pass the address another machine would use: `192.168.1.20:6882` or `publisher.example.net:6882`. |
 | `peer address "nas": address nas: missing port in address` / `peer address "nas:0" has no dialable port` | Hints need a real port: the seeding side printed `seeders [192.168.1.20:52413]`, use that whole value. |

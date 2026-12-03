@@ -33,15 +33,9 @@ func newKey(t *testing.T) *identity.Key {
 
 func newSnapshot(t *testing.T, key *identity.Key) *Snapshot {
 	t.Helper()
-	format := Format
-	var publicKey string
-	if key.PostQuantum() {
-		publicKey = base64.StdEncoding.EncodeToString(key.MLDSAPublicKey().Bytes())
-	} else {
-		format = LegacyFormat
-	}
+	publicKey := base64.StdEncoding.EncodeToString(key.MLDSAPublicKey().Bytes())
 	return &Snapshot{
-		Format:       format,
+		Format:       Format,
 		Repository:   key.ID(),
 		Sequence:     1,
 		ObjectFormat: ObjectFormatSHA1,
@@ -245,44 +239,17 @@ func TestSignerCannotForgeAnotherRepository(t *testing.T) {
 	}
 }
 
-func TestLegacySnapshotRequiresExplicitOptIn(t *testing.T) {
-	key, err := identity.GenerateLegacy()
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := newSnapshot(t, key)
-	if s.Format != LegacyFormat || s.PublicKey != "" {
-		t.Fatalf("legacy fixture format=%d publicKey=%q", s.Format, s.PublicKey)
-	}
-	canonical, err := s.CanonicalBytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.HasPrefix(canonical, []byte(legacySigningDomain)) || bytes.Contains(canonical, []byte("publicKey")) {
-		t.Fatalf("legacy canonical encoding changed: %q", canonical)
-	}
-	if err := s.Sign(key); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(EnvAllowLegacy, "")
-	if err := s.ValidateForRepository(); !errors.Is(err, ErrLegacyAuthentication) {
-		t.Fatalf("legacy default error = %v, want ErrLegacyAuthentication", err)
-	}
-	t.Setenv(EnvAllowLegacy, "1")
-	if err := s.ValidateForRepository(); err != nil {
-		t.Fatalf("legacy opt-in verification: %v", err)
-	}
-}
-
 func TestValidateRejects(t *testing.T) {
 	tests := []struct {
 		name   string
 		mutate func(*Snapshot)
 	}{
 		{"format zero", func(s *Snapshot) { s.Format = 0 }},
+		{"format two", func(s *Snapshot) { s.Format = 2 }},
 		{"format future", func(s *Snapshot) { s.Format = 99 }},
 		{"object format sha256", func(s *Snapshot) { s.ObjectFormat = "sha256" }},
 		{"empty repository", func(s *Snapshot) { s.Repository = "" }},
+		{"missing ML-DSA public key", func(s *Snapshot) { s.PublicKey = "" }},
 		{"sequence zero", func(s *Snapshot) { s.Sequence = 0 }},
 		{"negative sequence", func(s *Snapshot) { s.Sequence = -3 }},
 		{"empty refs", func(s *Snapshot) { s.Refs = map[string]string{} }},

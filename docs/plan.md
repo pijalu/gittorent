@@ -16,7 +16,7 @@
 |---|---|
 | Canonical Git owns Git semantics; `got` shells out to `git` | `internal/gitx` wraps `os/exec` with argument arrays, no shell, documented minimum version. Amended by §3.4: go-git owns *local* repository operations (`internal/gitlocal`); canonical git keeps pack/index/fsck/upload-pack, i.e. everything whose bytes are published or verified. |
 | Bundles are the primary artifact (bare export has empty-`refs/` edge cases) | MVP publishes single-file Git bundles only. Bare export/dumb-HTTP gateway deferred (§8 "Later"). |
-| Stable repository identity = Ed25519 public key; snapshots are immutable and signed | Superseded for new publications by the post-quantum migration: `internal/identity` keeps an Ed25519 key only for BEP-44 discovery and commits an ML-DSA-87 authentication key into each got2 ID; `internal/snapshot` signs v2 records with ML-DSA-87. Legacy got1/v1 decoding remains only for explicit migration compatibility. |
+| Stable repository identity = Ed25519 public key; snapshots are immutable and signed | Superseded before public deployment: `internal/identity` keeps an Ed25519 key only for BEP-44 discovery and commits an ML-DSA-87 authentication key into each got1 ID; `internal/snapshot` signs format-1 records with ML-DSA-87. There is no Ed25519 repository-authentication compatibility mode. |
 | Torrent info-hashes are immutable; mutable pointer is BEP-44/46 | `internal/pointer` exposes a `Resolver` interface. Shipped: `file` and `dht` (`internal/dhtx`, M7: signed BEP-44 mutable item → snapshot info-hash → `get_peers`). Not shipped: `http`, which would be a server in the discovery path and is no longer planned. Every resolver sits behind the same interface so the deterministic suites stay loopback-only. |
 | Never torrent the live `.git` directory | Export stage builds bundles from an explicit ref allowlist into a staging dir; safety test proves secrets/hooks/reflogs/unreachable objects/unreachable refs are absent. |
 | Remote helper bridges to local `git upload-pack` on a verified mirror | `cmd/git-remote-got` implements `capabilities`/`option`/`connect git-upload-pack`; `git push` fails with an explicit read-only error. |
@@ -27,14 +27,14 @@
 1. **Snapshot schema is illustrative, not normative.** Spec §5.2 says "must also define canonical encoding, signature bytes, previous snapshot references, extension versioning" without specifying them.
    → Plan fixes them (see §3.2). Signature covers a domain-separated canonical byte string; `signature` is excluded from its own input.
 2. **Repository ID encoding unspecified** (`<base32-repository-public-key>` is prose only).
-   → Current identity: `got2` + lowercase base32 (RFC 4648, no padding) of `discovery-public-key || SHA-384(ML-DSA-87-public-key)`, where the discovery key is the raw 32-byte Ed25519 BEP-44 key. The 80-byte payload produces a 132-character ID. The ML-DSA-87 public key is carried in every v2 snapshot and its digest must match the ID commitment. Legacy `got1` + base32(raw 32-byte Ed25519 key) remains a 56-character, explicitly gated compatibility identity; it is not generated for new repositories.
+   → Current identity: `got1` + lowercase base32 (RFC 4648, no padding) of `discovery-public-key || SHA-384(ML-DSA-87-public-key)`, where the discovery key is the raw 32-byte Ed25519 BEP-44 key. The 80-byte payload produces a 132-character ID. The ML-DSA-87 public key is carried in every format-1 snapshot and its digest must match the ID commitment. No other identity payload is accepted.
 3. **No acceptance test defines "delta correctness" for the MVP** while §8 allows full bundles only.
-   → Decided: deltas do not earn their complexity, and the declared-but-unimplemented surface is removed from snapshot v1 — the `role: "delta"` value and the artifact `prerequisites` list it required. Chunks already are the delta mechanism: chunks are content-addressed, so an update transfers only the chunks whose object lists changed, and a fork seeds every chunk it shares with its upstream. A delta artifact could never satisfy the invariants that make that work: it is not a self-contained, independently indexable pack, and its prerequisite chain belongs to the upstream's engine-specific base bytes, so it gives a fork nothing to seed (§3.2 rejected alternatives). A snapshot naming a delta role — or carrying the removed `prerequisites` key — is refused loudly as `unsupported snapshot` / unknown field. Any future delta format requires a new snapshot generation beyond v2 with its own verification order, never as an undeclared role in v1 or v2.
+   → Decided: deltas do not earn their complexity, and the declared-but-unimplemented surface is removed from snapshot v1 — the `role: "delta"` value and the artifact `prerequisites` list it required. Chunks already are the delta mechanism: chunks are content-addressed, so an update transfers only the chunks whose object lists changed, and a fork seeds every chunk it shares with its upstream. A delta artifact could never satisfy the invariants that make that work: it is not a self-contained, independently indexable pack, and its prerequisite chain belongs to the upstream's engine-specific base bytes, so it gives a fork nothing to seed (§3.2 rejected alternatives). A snapshot naming a delta role — or carrying the removed `prerequisites` key — is refused loudly as `unsupported snapshot` / unknown field. Any future delta format requires a new snapshot generation with its own verification order, never as an undeclared role in format 1.
 4. **`anacrolix/torrent` `v1.63.0` transitive pin.** `research/poc` needed `GOWORK=off` and a `replace` to research sources. Production must use the released tag with the pseudo-versioned `anacrolix/dht/v2` it declares — verified: `go get github.com/anacrolix/torrent@v1.63.0` resolves and builds on go1.27.4.
 5. **PoC helper detour.** `research/poc` re-serves a bare export over `upload-pack` and reads descriptors from an unsigned local JSON file. Production differs: verified persistent bare **mirror** in cache, signed snapshot, strict verification order. PoC stays as research provenance only.
 6. **Symlink handling.** `metainfo.Info.BuildFromFilePath` follows symlinks. Plan hashes a single regular file after `os.Lstat`, and the export stage rejects any non-regular file in the bundle list.
 7. **Helper stdin discipline.** After `connect git-upload-pack` the helper must hand the *unread remainder* of stdin to the child (buffered bytes first, then the raw fd). Implemented explicitly and covered by an e2e clone test that installs the real helper on `PATH`.
-8. **Publisher key location.** Private keys must not be exported. The got2 Ed25519 discovery + ML-DSA-87 authentication key pair is stored as PEM/PKCS#8 at `<git-dir>/got/keys/repository.mldsa87.pem` with `0600`, alongside publisher state — inside the live `.git` but never part of an artifact. Explicit got1 migration retains `<git-dir>/got/keys/repository.ed25519` for recovery; new snapshots expose only the ML-DSA-87 public key.
+8. **Publisher key location.** Private keys must not be exported. The got1 Ed25519 discovery + ML-DSA-87 authentication key pair is stored as PEM/PKCS#8 at `<git-dir>/got/keys/repository.mldsa87.pem` with `0600`, alongside publisher state — inside the live `.git` but never part of an artifact. Snapshots expose only the ML-DSA-87 public key.
 
 8. **A pointer file is a side channel, and the spec has no share path that does not need one.** §8 assumes a mutable pointer (file, then BEP-44/46) that someone transmits before the first fetch.
    → §3.2c adds magnet v1: the snapshot is published as its own single-file torrent, so its info-hash *is* the locator. The pointer stays supported unchanged; the magnet path removes the out-of-band step without changing the trust anchor (signature + signed digests).
@@ -62,9 +62,9 @@ internal/gitx/           git exec wrappers: rev-parse, refs, pack-objects, index
 internal/gitlocal/       go-git backend: init/open, HEAD, status, log; the local-only
                          half of Git (§3.4), never pack/index/fsck/upload-pack
 internal/identity/       ML-DSA-87 authentication + Ed25519 BEP-44 discovery keys,
-                         got1/got2 ID encode/decode and explicit migration
-internal/snapshot/       schema v2 + gated legacy v1, canonical marshal,
-                         ML-DSA-87 sign/verify, ref/artifact validation
+                         got1 ID encode/decode
+internal/snapshot/       schema v1, canonical marshal, ML-DSA-87 sign/verify,
+                          ref/artifact validation
 internal/chunk/          content-addressed chunk plan, pack building, publish-side verify
 internal/artifact/       staging dir, artifact hashing, torrent metainfo creation
 internal/torrentx/       anacrolix client config (seed/download), info-hash, peer add
@@ -84,19 +84,19 @@ The M20+ daemon plan adds a versioned `proto/gotd/v1` control API, a small clien
 
 ### 3.1 Trust verification order (fetch, authoritative)
 
-1. Snapshot v2 signature against the ML-DSA-87 public key in the signed `publicKey` field, using the v2 domain; SHA-384 of that key must match the got2 repository commitment. Legacy v1/Ed25519 authentication is refused unless `GOT_ALLOW_LEGACY_ED25519=1` is explicitly set for migration.
-2. `repository` field matches the requested ID; `format` known. The Ed25519 discovery key embedded in got2 authorizes BEP-44 routing only and is never a snapshot trust anchor.
+1. Require snapshot format 1 and the requested got1 `repository`; decode the signed ML-DSA-87 `publicKey` and require its SHA-384 digest to match the got1 commitment. The Ed25519 discovery key embedded in got1 authorizes BEP-44 routing only and is never a snapshot trust anchor.
+2. Verify the ML-DSA-87 signature over the canonical snapshot v1 bytes using the v1 domain and committed public key. Ed25519 repository authentication and every other snapshot format are refused.
 3. Sequence monotonicity vs cached highest valid sequence; equal sequence ⇒ digest must match, else fatal.
 4. Per artifact (one chunk): info-hash matches snapshot, `sha256` + `size` match the downloaded bytes.
 5. Every chunk is `git index-pack`ed into the staging mirror (a thin pack is refused: chunks never reference objects outside themselves), then `git fsck --strict`; applied refs must equal the signed `refs` map exactly.
 6. Only then serve `upload-pack` to Git.
 
-### 3.2 Snapshot v2 (normative for this repo)
+### 3.2 Snapshot v1 (normative for this repo)
 
 ```json
 {
-  "format": 2,
-  "repository": "got2<base32>",
+  "format": 1,
+  "repository": "got1<base32>",
   "sequence": 1,
   "objectFormat": "sha1",
   "head": {"ref": "refs/heads/main", "oid": "<40 hex>"},
@@ -116,20 +116,20 @@ The M20+ daemon plan adds a versioned `proto/gotd/v1` control API, a small clien
 }
 ```
 
-- Canonical input = deterministic `encoding/json` output for the struct with `signature` set to `""`, prefixed with `got/snapshot/v2\x00`. Map keys are sorted, HTML escaping is disabled, the encoder's trailing newline is removed, and no other trailing whitespace is added.
+- Canonical input = deterministic `encoding/json` output for the struct with `signature` set to `""`, prefixed with `got/snapshot/v1\x00`. Map keys are sorted, HTML escaping is disabled, the encoder's trailing newline is removed, and no other trailing whitespace is added.
 - Signature is deterministic ML-DSA-87 over that byte string with the repository authentication private key. `publicKey` is part of the signed input and must decode as ML-DSA-87; its SHA-384 digest must equal the commitment in `repository`. A substituted key therefore fails before it can become a movable trust root.
 - `publishedAt` is informational; freshness is `sequence` only.
 - `previous` = lowercase hex SHA-256 of the previous snapshot's canonical bytes (chain for audit), `null` for the first.
 - Unknown `format` or non-empty unknown top-level keys ⇒ reject (extension data must live under `extensions`).
 
-**Legacy compatibility and migration.** Snapshot v1 retains its original schema (no `publicKey`), canonical bytes, `got/snapshot/v1\x00` domain and Ed25519 signature so archived got1 publications remain decodable. Network acceptance of v1 requires `GOT_ALLOW_LEGACY_ED25519=1`; this is a temporary migration override, never a fallback after v2 verification failure. New publications are always v2/ML-DSA-87. Fresh `got init` creates got2. Ordinary `got init` on an existing got1 repository does not rotate it; `got init --post-quantum` explicitly retains its Ed25519 discovery key, adds a fresh ML-DSA-87 key, writes the got2 key pair without deleting the legacy recovery file, and continues the publication sequence under the new got2 ID. The new ID must be shared with consumers.
+Format 1 is the initial and only repository-authentication protocol. There is no migration command, legacy environment override or Ed25519 verification fallback. Future incompatible formats require a new signing domain and client update.
 
 ### 3.2a Pointer v1 (normative for this repo)
 
 ```json
 {
   "format": 1,
-  "repository": "<got1 or got2 repository ID>",
+  "repository": "<got1 repository ID>",
   "sequence": 3,
   "snapshot": "snapshots/3.json",
   "snapshotSha256": "<64 hex, canonical digest>",
@@ -177,7 +177,7 @@ magnet:?xt=urn:btih:<40 hex snapshot info-hash>&dn=<repoID>.<seq>.snapshot.json&
 1. Parse the magnet strictly (§3.2c rules). The link carries an info-hash and optional peer hints, no content.
 2. BEP-9 metadata exchange against the peers the locator names — the `x.pe` hints, or the peers DHT/tracker discovery answers for that exact info-hash when the link names none (§9.3): obtain the snapshot torrent's info dict and validate it with the same bound/single-file/piece-length checks used for artifacts, plus the `<repoID>.<seq>.snapshot.json` name pattern.
 3. Download the snapshot file; its integrity against `xt` is guaranteed by the torrent piece hashes, so bytes and locator are bound.
-4. Decode strictly, then §3.1 steps 1–2: verify snapshot v2 over canonical bytes with its ML-DSA-87 key, bind that key to the got2 commitment, then check `format` and `repository`. Legacy v1 uses its unchanged Ed25519 path only under the explicit migration opt-in.
+4. Decode strictly, then §3.1 steps 1–2: require format 1 and the requested got1 repository, bind the ML-DSA-87 public key to the got1 commitment, then verify its signature over the canonical bytes. No Ed25519 repository-authentication path exists.
 5. Cross-check the torrent name and length against the *verified* `repository` and `sequence` (a renamed snapshot torrent fails here even if it parses), plus `dn`/`xl` when present.
 6. For each signed artifact: BEP-9 metadata exchange for its info-hash from the same peers — or from the discovery answer for that hash when the link named none — `checkArtifactMetainfo` (info-hash and length against the signed descriptor), download, `sha256`/`size` verification, then §3.1 steps 3–6 unchanged.
 
@@ -200,7 +200,7 @@ A publication is now a **set of content-addressed chunk torrents**:
 - **One documented exception.** The final chunk of a publication is closed because the walk ended. A fork appending commits to that tip regroups it, so exactly that chunk (per enclosing branch tip) is re-cut on a fork. Every other chunk is reused byte-for-byte.
 - **Object coverage is complete and Git-owned.** Annotated tag objects and any object the per-commit diffs did not claim (a merge's side-branch trees already attributed elsewhere stay where they are) fall into a final remainder chunk, so `git rev-list --objects` over the published refs is fully covered.
 - **Name = content address.** `chunk-<sha256 of the pack bytes>.pack`. Because a v1 info dict covers name, length and piece hashes, two repositories that produce the same chunk bytes publish the *same torrent*, with the same info-hash. That — not merely byte equality — is what lets one holder seed another repository's clone. Byte-identity across engines was investigated and is not pursued: the same object set packed by canonical git and by the built-in engine differs from the twelfth byte onward because the encoders order entries differently (git sorts ascending by type then size, go-git's encoder sorts blobs first), and making the bytes match would mean re-implementing pack-objects' delta-selection heuristics version by version — brittle research with no user-visible payoff, since every pack either engine produces verifies through the other (the cross-engine test in `internal/gitlocal/crossengine_test.go`) and a publication always signs the digests its own engine produced. The practical consequence stays: a fork seeds its upstream's chunks only when it publishes with the same engine.
-- **Snapshot artifact list.** One artifact per chunk: `{"kind": "git-pack", "role": "base", "infoHash", "sha256", "size", "creationToken"}`, in plan order. `role` is always `"base"` — snapshots v1 and v2 carry full chunks only, and a `"delta"` role is refused (§1.2 decision 3). `MaxArtifacts` (snapshot and pointer) is 4096, so a repository of thousands of chunks is still publishable while the snapshot stays inside its 1 MiB cap.
+- **Snapshot artifact list.** One artifact per chunk: `{"kind": "git-pack", "role": "base", "infoHash", "sha256", "size", "creationToken"}`, in plan order. `role` is always `"base"` — snapshot format 1 carries full chunks only, and a `"delta"` role is refused (§1.2 decision 3). `MaxArtifacts` (snapshot and pointer) is 4096, so a repository of thousands of chunks is still publishable while the snapshot stays inside its 1 MiB cap.
 - **Publish order.** Plan → build → `git index-pack` every chunk into a throwaway mirror and `git fsck --strict` + ref equality (publisher-side twin of §3.1 steps 5–6) → stage into the content-addressed data directory → sign → seed chunks and the snapshot together → write state → write pointer last. Nothing signed may name bytes that are not already staged and verified.
 - **Reuse.** Staging is idempotent per content address: a chunk already present with a matching size and `.torrent` is reused, never rewritten, and the same info-hash is derived again. A re-publication of unchanged refs therefore stages and seeds the same torrents as before.
 - **Client side.** Chunks download into `<cache>/chunks/` — one store shared by every repository in that cache root, because the signed `sha256` and content-addressed name make a cached chunk either the right bytes or a rejectable corruption. Cloning a fork after its upstream therefore transfers only the chunks that are actually new.
@@ -221,8 +221,7 @@ Rejected alternatives:
 <cache>/chunks/chunk-<sha256>.pack           # content-addressed chunk store, shared by
                                              # every repository in this cache root
 <cache>/magnets/<snapshotInfoHash>/          # snapshot torrent data dir (magnet path)
-<git-dir>/got/keys/repository.mldsa87.pem     # 0600 got2 key pair, never exported
-<git-dir>/got/keys/repository.ed25519        # retained only after explicit got1 migration
+<git-dir>/got/keys/repository.mldsa87.pem     # 0600 got1 key pair, never exported
 <git-dir>/got/state.json                     # publisher sequence, chunk list, ref snapshot
 <git-dir>/got/data/chunk-<sha256>.pack        # seeding data dir: every chunk plus
 <git-dir>/got/data/<repoID>.<seq>.snapshot.json  # this publication's snapshot document
@@ -363,8 +362,8 @@ Each milestone is done only when its tests run green against real binaries (`git
 | M4 | publish | `got serve/publish`: plan→chunk→verify→metainfo→sign→seed→pointer file | two consecutive publishes: distinct info-hashes, sequence increments, monotonic refs |
 | M5 | helper + clone | `git-remote-got`, `got clone`, fetch service | e2e: `git clone got::<id>`, `ls-remote`, `fetch`, `pull --ff-only` against real `git`; `fsck --strict` |
 | M6 | updates + hardening | snapshot updates, replay conflict rejection, read-only push error, interrupted-publication safety | e2e update test; rollback/conflict tests; hostile-input tests (traversal, corrupt pack, oversized metainfo) |
-| M7 | DHT pointer | Done: `internal/dhtx` publishes a discovery-key-signed BEP-44 item (salt `got/v1`) and resolves `got2…` (plus gated legacy `got1…`) through `anacrolix/dht`, with `get_peers` discovery, republication loops and offline cache fallback | done — `internal/dhtx` loopback tests (put/get, forged + unsigned rejection, rollback, equivocation, cache fallback) and `TestE2EDHTNameOnlyClone` |
-| M8 | Deltas — dropped | the delta role and the prerequisite list are removed from snapshot v1; chunk reuse is the incremental mechanism (§1.2 decision 3) | decision recorded and pinned by `TestDeltaArtifactsAreRejected`; the spec's delta acceptance test is superseded; a future delta format requires a new snapshot generation beyond v2 |
+| M7 | DHT pointer | Done: `internal/dhtx` publishes a discovery-key-signed BEP-44 item (salt `got/v1`) and resolves `got1…` through `anacrolix/dht`, with `get_peers` discovery, republication loops and offline cache fallback | done — `internal/dhtx` loopback tests (put/get, forged + unsigned rejection, rollback, equivocation, cache fallback) and `TestE2EDHTNameOnlyClone` |
+| M8 | Deltas — dropped | the delta role and the prerequisite list are removed from snapshot v1; chunk reuse is the incremental mechanism (§1.2 decision 3) | decision recorded and pinned by `TestDeltaArtifactsAreRejected`; the spec's delta acceptance test is superseded; a future delta format requires a new snapshot generation |
 | M9 | Docs/release | README, security notes, unsupported-feature errors, `got install` | manual smoke + `make check` |
 | M10 | Magnet v1 | snapshot-as-torrent publication, `magnet:` encode/parse, BEP-9 resolve | unit: round-trip + hostile URIs; e2e: `got publish` → magnet → clone over loopback with `git fsck --strict`, forged snapshot behind a magnet rejected, offline re-resolve marked cached |
 | M11 | Chunked artifacts (G6) | content-addressed chunk torrents replacing the full bundle: attribution-based plan, pinned pack bytes, chunk store, multi-artifact snapshot/pointer, `index-pack` fetch path | unit: plan determinism, fork keeps upstream chunks, published chunks reconstruct the signed refs; e2e: fork republishes only its own chunks (same info-hashes for shared ones) and a clone completes from an upstream-only seeder plus a new-chunks-only seeder |
@@ -445,14 +444,14 @@ The product requirement this section specifies: `got` must support fully decentr
 
 `got` must be usable with **no server anywhere in the path**: no component that is authoritative, none that must be operated by someone other than the participants, and none whose refusal changes *what* a client accepts — at most *whether* it can fetch. The M20+ default daemon does not remove this requirement: `--no-daemon` retains the complete direct in-process path, and neither the local control process nor an optional remote daemon becomes a swarm dependency or authority.
 
-This is already true of verification and must stay true (see §3.1): the trust anchor is the got2 ML-DSA-87 key commitment plus content addresses, never a service. The share path needs no server either: a magnet that names only an info-hash resolves through DHT discovery (§3.2c), and the repository name resolves through the signed item (§9.3), so peer addresses and pointer files are conveniences that save a lookup, not requirements. What §9.3–§9.4 still guard is the boundary discovery must respect — it decides only *what to request*, never *what to accept* — and what §9.10 leaves open is reachability at scale (NAT, uTP, PEX, non-loopback dialing), not a missing discovery mechanism.
+This is already true of verification and must stay true (see §3.1): the trust anchor is the got1 ML-DSA-87 key commitment plus content addresses, never a service. The share path needs no server either: a magnet that names only an info-hash resolves through DHT discovery (§3.2c), and the repository name resolves through the signed item (§9.3), so peer addresses and pointer files are conveniences that save a lookup, not requirements. What §9.3–§9.4 still guard is the boundary discovery must respect — it decides only *what to request*, never *what to accept* — and what §9.10 leaves open is reachability at scale (NAT, uTP, PEX, non-loopback dialing), not a missing discovery mechanism.
 
 ### 9.2 Identity: self-certifying, separated key roles
 
-- `<repoID> = "got2" + base32(ed25519-discovery-public-key || SHA-384(mldsa87-public-key))` (§1.2 item 2) `[shipped]`. The snapshot supplies the ML-DSA-87 public key and the client binds it to this commitment before authenticating content. Legacy got1 embeds an Ed25519 authentication key directly and is accepted only under the migration opt-in.
+- `<repoID> = "got1" + base32(ed25519-discovery-public-key || SHA-384(mldsa87-public-key))` (§1.2 item 2) `[shipped]`. The snapshot supplies the ML-DSA-87 public key and the client binds it to this commitment before authenticating content. Only this 80-byte identity payload is accepted.
 - **Two keys, separated jobs** `[shipped]`: ML-DSA-87 signs snapshots (§3.2); Ed25519 signs only the BEP-44 mutable item that maps the ID to the newest snapshot (§9.3). No certificate, DNS name or registry entry is an authority, and a discovery signature can never replace content authentication.
 - **Rendezvous target** `[shipped]`: `sha1(discovery-pubkey ‖ "got/v1")` (20 bytes). A fixed salt makes the mapping a pure function of the ID and keeps rotatable state out of it.
-- **Key loss and rotation:** identity cannot be recovered (nothing can reissue it) and cannot be silently taken over. Explicit got1→got2 migration retains discovery routing but creates a new repository ID that must be shared; it never silently rewrites an existing identity.
+- **Key loss and rotation:** identity cannot be recovered (nothing can reissue it) and cannot be silently taken over. There is no automatic migration or rotation; a deliberate new key pair creates a new repository ID that must be shared.
 
 ### 9.3 Discovery
 
@@ -479,7 +478,7 @@ Three questions, three answers, no server:
 
 ### 9.4 Trust: hints are not anchors
 
-The anchor set contains exactly two things — **the got2 ML-DSA-87 key commitment** and **content addresses** (info-hash plus signed `sha256`/`size`). Everything else in the path is untrusted input:
+The anchor set contains exactly two things — **the got1 ML-DSA-87 key commitment** and **content addresses** (info-hash plus signed `sha256`/`size`). Everything else in the path is untrusted input:
 
 | Input | Untrusted for | Authenticated by |
 |---|---|---|
@@ -598,7 +597,7 @@ Two rules bind every row: **fail closed** (cache, client state and mirror unchan
 8. **Bounded failure**: `got::<repoID>` on a cold cache with no network fails inside the timeout with a remedy.
 9. **No server**: the suite runs with trackers, webseeds and HTTP feeds unreachable, and fails if the discovery path ever dials one (asserted on config, not on comments). The tracker gates ([`plan/tracker.md`](plan/tracker.md)) dial only the in-process test tracker they spin up themselves.
 
-10. **Multi-seeder swarm (G10)**: a client with only `got2…` clones a publication whose chunks no single seeder holds — one seeder has the chunks a fork reused, another only the chunks the fork added — and both contribute, asserted on each seeder's per-torrent upload counters rather than on success alone.
+10. **Multi-seeder swarm (G10)**: a client with only `got1…` clones a publication whose chunks no single seeder holds — one seeder has the chunks a fork reused, another only the chunks the fork added — and both contribute, asserted on each seeder's per-torrent upload counters rather than on success alone.
 11. **Every holder announces (G10)**: `got publish`, `got serve` and `got seed` announce every torrent they hold, re-announce on the 30-minute cadence, deregister on shutdown, and log-and-continue when no DHT node answers.
 
 Until 1–11 are green, README, site and `docs/seeding.md` must describe `got` as *local distribution with the full verification chain*, not as a serverless network. Status today: 1, 2, 3 and 4 are green in `internal/dhtx`, 1, 7, 8, 10 and 11 in the `e2e` suite, all on loopback. 5 is green (`TestFetchSurvivesAPeerDyingMidTransfer` kills a seeder off the byte counter, mid-transfer, and the survivor carries the rest), 6 stays open (dropping a corrupt peer after three distinct failures), and 9 is asserted on configuration rather than on a live probe. None of that blocks the G10 claim, and none of it is claimed as done.

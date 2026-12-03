@@ -4,7 +4,6 @@
 package packed_test
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -14,7 +13,7 @@ import (
 	"github.com/pijalu/gittorent/internal/packed"
 )
 
-// newKey mints a throwaway got2 repository identity.
+// newKey mints a throwaway got1 repository identity.
 func newKey(t *testing.T) *identity.Key {
 	t.Helper()
 	key, err := identity.Generate()
@@ -70,25 +69,6 @@ func TestPackRoundTrips(t *testing.T) {
 	}
 	if again != uri {
 		t.Fatalf("round trip changed the link:\n%s\n%s", uri, again)
-	}
-}
-
-func TestLegacyPackRoundTripsWithoutChangingPrefix(t *testing.T) {
-	link := sampleLink(t)
-	link.RepositoryID = identity.RepoIDFromPublic(make(ed25519.PublicKey, ed25519.PublicKeySize))
-	uri, err := link.String()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(uri, packed.LegacyPrefix) || strings.HasPrefix(uri, packed.Prefix) {
-		t.Fatalf("legacy URI %q did not retain gotp1", uri)
-	}
-	parsed, err := packed.Parse(uri)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if parsed.RepositoryID != link.RepositoryID {
-		t.Fatalf("legacy repository = %q, want %q", parsed.RepositoryID, link.RepositoryID)
 	}
 }
 
@@ -189,10 +169,11 @@ func TestParseRejectsBadLinks(t *testing.T) {
 	}{
 		{name: "empty", uri: "", want: "does not start with"},
 		{name: "wrong prefix", uri: "gotp3:" + body, want: "does not start with"},
-		{name: "prefix format mismatch", uri: packed.LegacyPrefix + body, want: "format"},
+		{name: "former gotp2 prefix", uri: "gotp2:" + body, want: "does not start with"},
 		{name: "magnet", uri: "magnet:?xt=urn:btih:" + link.SnapshotInfoHash, want: "does not start with"},
 		{name: "not base64", uri: packed.Prefix + "!!!!", want: "invalid packed link"},
 		{name: "truncated", uri: encode(raw[:len(raw)-3]), want: "truncated"},
+		{name: "former discovery-only wire payload", uri: encode(append([]byte{packed.Format}, make([]byte, 32)...)), want: "truncated"},
 		{name: "trailing bytes", uri: encode(append(append([]byte(nil), raw...), 0)), want: "trailing bytes"},
 		{name: "wrong format", uri: encode(append([]byte{FormatPlusOne}, raw[1:]...)), want: "format"},
 		{name: "sequence zero", uri: encode(setSequence(raw, 0)), want: "must be positive"},
@@ -214,10 +195,10 @@ func TestParseRejectsBadLinks(t *testing.T) {
 const FormatPlusOne = packed.Format + 1
 
 // setSequence rewrites the varint sequence that follows the version byte and the
-// 80-byte got2 identity payload.
+// 80-byte got1 identity payload.
 func setSequence(raw []byte, value byte) []byte {
 	out := append([]byte(nil), raw...)
-	out[1+identity.V2IDPayloadSize] = value
+	out[1+identity.IDPayloadSize] = value
 	return out
 }
 
@@ -233,6 +214,6 @@ func setPort(raw []byte, value uint16) []byte {
 // version, the key, the sequence, the info-hash and the peer count.
 func setPeerKind(raw []byte, kind byte) []byte {
 	out := append([]byte(nil), raw...)
-	out[1+identity.V2IDPayloadSize+1+20+1] = kind
+	out[1+identity.IDPayloadSize+1+20+1] = kind
 	return out
 }
