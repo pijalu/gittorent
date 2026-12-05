@@ -179,6 +179,8 @@ func TestProjectQuickstartsUseCurrentDirectoryDefaults(t *testing.T) {
 
 func assertCurrentDirectoryQuickstart(t *testing.T, name, text string) {
 	t.Helper()
+	// Git for Windows commonly checks Markdown out with CRLF line endings.
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	blocks := regexp.MustCompile("(?ms)^```sh\\n(.*?)^```").FindAllStringSubmatch(text, -1)
 	if len(blocks) == 0 {
 		t.Errorf("%s has no executable shell procedures", name)
@@ -190,6 +192,10 @@ func assertCurrentDirectoryQuickstart(t *testing.T, name, text string) {
 			}
 		}
 	}
+}
+
+func TestCurrentDirectoryQuickstartAcceptsCRLF(t *testing.T) {
+	assertCurrentDirectoryQuickstart(t, "CRLF checkout", "```sh\r\ngot init\r\ngot add .\r\n```\r\n")
 }
 
 func TestQuickstartIsAConciseTaskIndex(t *testing.T) {
