@@ -7,6 +7,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'assets/**'
       - 'README.md'
       - 'AGENTS.md'
       - 'LICENSE'
@@ -60,11 +61,14 @@ jobs:
           test -s dist/site/index.html
           test -s dist/site/documents.html
           test -s dist/site/assets/site.css
+          test -s dist/site/assets/terminal.js
+          test -s dist/site/assets/raven.svg
           test -s dist/site/docs/seeding.html
           test -s dist/site/skills/got/SKILL.html
           test -s dist/site/LICENSE.html
           echo "generated site entry points present:"
           ls -l dist/site/index.html dist/site/documents.html dist/site/assets/site.css \
+            dist/site/assets/terminal.js dist/site/assets/raven.svg \
             dist/site/docs/seeding.html dist/site/skills/got/SKILL.html dist/site/LICENSE.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
