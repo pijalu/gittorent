@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +55,7 @@ func TestLoadFileAndURL(t *testing.T) {
 	if err := os.WriteFile(path, []byte(testHTTPTracker+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, location := range []string{path, "file://" + path} {
+	for _, location := range []string{path, testFileURL(path)} {
 		tiers, err := Load(context.Background(), location, nil)
 		if err != nil || len(tiers) != 1 || tiers[0][0] != testHTTPTracker {
 			t.Fatalf("Load(%q) = %v, %v", location, tiers, err)
@@ -74,6 +75,14 @@ func TestLoadFileAndURL(t *testing.T) {
 	if _, err := Load(context.Background(), filepath.Join(path, "missing"), nil); err == nil {
 		t.Fatal("Load accepted a missing explicit file")
 	}
+}
+
+func testFileURL(path string) string {
+	path = filepath.ToSlash(path)
+	if filepath.VolumeName(path) != "" && !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
 func TestLoadRejectsBadResponses(t *testing.T) {

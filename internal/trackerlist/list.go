@@ -112,7 +112,7 @@ func Load(ctx context.Context, location string, client *http.Client) ([][]string
 		if parsed.Host != "" && parsed.Host != "localhost" {
 			return nil, fmt.Errorf("tracker list file URL %q names a remote host", parsed.Redacted())
 		}
-		data, err = readFile(parsed.Path)
+		data, err = readFile(filePathFromURL(parsed.Path))
 	default:
 		if strings.Contains(location, "://") {
 			return nil, fmt.Errorf("tracker list URL %q uses unsupported scheme %q; use a file, http:// or https://", parsed.Redacted(), parsed.Scheme)
