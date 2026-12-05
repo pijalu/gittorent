@@ -111,4 +111,11 @@ jobs:
           go vet ./...
           go vet -tags e2e ./...
       - name: Unit tests
+        # Long test names plus full repository IDs exceed Git for Windows'
+        # legacy path limit. Environment config also reaches tests that
+        # deliberately disable global and system Git configuration.
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.longpaths
+          GIT_CONFIG_VALUE_0: 'true'
         run: go test ./... -count=1
