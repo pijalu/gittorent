@@ -80,6 +80,19 @@ func TestTerminalRegenerationDetectsStaleAndMisattachedOutput(t *testing.T) {
 	if err := RegenerateTerminalDocuments(root, true); err != nil {
 		t.Fatalf("fresh recording rejected: %v", err)
 	}
+	// Git for Windows may check text sources out with CRLF. Freshness compares
+	// the same text without misclassifying those checkout line endings as drift.
+	for _, name := range []string{"README.md", "docs/quickstart-transcript.md"} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, path, strings.ReplaceAll(string(data), "\n", "\r\n"))
+	}
+	if err := RegenerateTerminalDocuments(root, true); err != nil {
+		t.Fatalf("CRLF checkout rejected: %v", err)
+	}
 	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
 	if err != nil {
 		t.Fatal(err)

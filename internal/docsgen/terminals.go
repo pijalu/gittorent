@@ -122,8 +122,11 @@ func regenerateTerminalSource(root, name string, recording TerminalRecording, ch
 	if err != nil {
 		return false, err
 	}
-	rendered, err := regenerateTerminalDocument(name, string(data), recording)
-	if err != nil || rendered == string(data) {
+	// Text checkouts may use CRLF on Windows. Compare the same document text
+	// without treating checkout line endings as generated terminal drift.
+	source := strings.ReplaceAll(string(data), "\r\n", "\n")
+	rendered, err := regenerateTerminalDocument(name, source, recording)
+	if err != nil || rendered == source {
 		return false, err
 	}
 	if check {
