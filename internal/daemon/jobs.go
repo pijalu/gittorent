@@ -372,23 +372,22 @@ func (m *jobManager) Serve(ctx context.Context) {
 	}
 }
 
-// dispatchAll drains the queue into free worker slots. It reports whether
-// the dispatcher must stop because the context ended mid-acquire: then the
-// popped job is cancelled and everything still queued is shut down (§9).
+// dispatchAll drains the queue into free worker slots. A job stays pending
+// until its slot is available, so queue saturation includes work waiting in
+// this dispatcher rather than admitting one job beyond MaxQueued. It reports
+// whether the dispatcher must stop because the context ended mid-acquire.
 func (m *jobManager) dispatchAll(ctx context.Context) bool {
 	for {
-		job := m.popNext()
-		if job == nil {
-			return false
-		}
 		select {
 		case m.worker <- struct{}{}:
 		case <-ctx.Done():
-			job.cancel()
-			job.setTerminal(gotdv1.JobState_JOB_STATE_CANCELLED,
-				gotdv1.ErrorCode_ERROR_CODE_CANCELLED, "daemon stopping")
 			m.shutdown()
 			return true
+		}
+		job := m.popNext()
+		if job == nil {
+			<-m.worker
+			return false
 		}
 		if job.isTerminal() {
 			<-m.worker

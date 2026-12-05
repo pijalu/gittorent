@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -113,9 +114,13 @@ func TestJobManagerQueueSaturation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("blocker submit: %v", err)
 	}
-	// Wait until the blocker is actually running (out of the queue).
+	// Wait until the blocker actually holds the only worker slot. An empty
+	// pending list alone can also mean the dispatcher has not run yet.
 	deadline := time.Now().Add(5 * time.Second)
-	for m.queuedCount() != 0 && time.Now().Before(deadline) {
+	for !blocker.isRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("blocker never acquired the worker slot")
+		}
 		time.Sleep(2 * time.Millisecond)
 	}
 
@@ -124,6 +129,9 @@ func TestJobManagerQueueSaturation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("queued submit: %v", err)
 	}
+	// Let the dispatcher wait for the occupied worker. The waiting job must
+	// still count against MaxQueued; this ordering previously failed on Windows.
+	runtime.Gosched()
 	// The queue is full: backpressure is an explicit error (§9).
 	_, err = m.Submit("pull", "c", func(ctx context.Context, emit jobEmit) error { return nil })
 	if status.Code(err) != codes.ResourceExhausted {
