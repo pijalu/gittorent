@@ -82,14 +82,7 @@ func TestTerminalRegenerationDetectsStaleAndMisattachedOutput(t *testing.T) {
 	}
 	// Git for Windows may check text sources out with CRLF. Freshness compares
 	// the same text without misclassifying those checkout line endings as drift.
-	for _, name := range []string{"README.md", "docs/quickstart-transcript.md"} {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeTestFile(t, path, strings.ReplaceAll(string(data), "\n", "\r\n"))
-	}
+	writeCRLFCheckout(t, root, "README.md", "docs/quickstart-transcript.md")
 	if err := RegenerateTerminalDocuments(root, true); err != nil {
 		t.Fatalf("CRLF checkout rejected: %v", err)
 	}
@@ -111,6 +104,18 @@ func TestTerminalRegenerationDetectsStaleAndMisattachedOutput(t *testing.T) {
 	}
 	if err := RegenerateTerminalDocuments(root, true); err == nil {
 		t.Fatal("command change with stale excerpts was accepted")
+	}
+}
+
+func writeCRLFCheckout(t *testing.T, root string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, path, strings.ReplaceAll(string(data), "\n", "\r\n"))
 	}
 }
 
