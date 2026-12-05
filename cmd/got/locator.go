@@ -155,11 +155,25 @@ func bareMagnet(uri string) string {
 // target directory `got clone` creates.
 func cloneLocation(loc locators, rest []string) (location, target string, err error) {
 	loc, rest = loc.lifted(rest)
-	if len(rest) == 0 || rest[0] == "" {
-		return "", "", errors.New("clone requires a target directory")
+	if len(rest) > 1 {
+		return "", "", errors.New("clone accepts at most one target directory")
+	}
+	if len(rest) == 1 {
+		if rest[0] == "" {
+			return "", "", errors.New("clone target directory cannot be empty")
+		}
+		location, err = loc.location()
+		return location, rest[0], err
 	}
 	location, err = loc.location()
-	return location, rest[0], err
+	if err != nil {
+		return "", "", err
+	}
+	target = source.RepositoryOf(location)
+	if !source.IsRepoID(target) {
+		return "", "", errors.New("cannot infer a safe clone target directory; pass one explicitly")
+	}
+	return location, target, nil
 }
 
 // resolverFor builds the resolver the locator flags name, so `got resolve` accepts

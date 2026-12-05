@@ -20,7 +20,8 @@ import (
 
 // TestCloneWithoutGitOnPath is the CLI acceptance test for the clone half of M18:
 // a published snapshot is fetched and checked out with no `git` anywhere on PATH.
-// Canonical git then reads the working copy through an absolute path, so the test
+// The destination is inferred from the repository ID, just like a Git clone derives
+// one from its source. Canonical git then reads the working copy through an absolute path, so the test
 // also proves the git-free clone produced an ordinary repository.
 func TestCloneWithoutGitOnPath(t *testing.T) {
 	gitBin := requireGitBinary(t)
@@ -31,7 +32,8 @@ func TestCloneWithoutGitOnPath(t *testing.T) {
 	seeded := publishSource(t, sourceDir, pointerPath)
 	t.Cleanup(seeded.Seeder.Close)
 
-	target := filepath.Join(root, "copy")
+	t.Chdir(root)
+	target := filepath.Join(root, seeded.Repository)
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("GOT_CACHE", filepath.Join(root, "cache"))
 	// The clone is direct: letting the default daemon policy auto-start the
@@ -47,7 +49,7 @@ func TestCloneWithoutGitOnPath(t *testing.T) {
 	if out := captureRun(t, "resolve", "--pointer", pointerPath); !strings.Contains(out, "ref refs/heads/main "+head) {
 		t.Fatalf("got resolve without git = %q, want refs/heads/main at %s", out, head)
 	}
-	requireRun(t, "clone", "--pointer", pointerPath, target)
+	requireRun(t, "clone", "--pointer", pointerPath)
 	requireCloneContents(t, target, head)
 	requireCanonicalGitReads(t, gitBin, target)
 }

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +18,7 @@ import (
 	"github.com/pijalu/got/internal/artifact"
 	"github.com/pijalu/got/internal/identity"
 	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/pointer"
 	"github.com/pijalu/got/internal/source"
 	"github.com/pijalu/got/internal/torrentfile"
 )
@@ -273,6 +275,83 @@ func TestResolverForLocationRefusesAGot1StringThatIsNeither(t *testing.T) {
 			t.Fatalf("error %q does not state the expected shape", err)
 		}
 	}
+}
+
+func TestCloneLocationInfersRepositoryDestination(t *testing.T) {
+	repoID := testRepositoryID(t)
+	link := testPackedLink(t)
+	parsed, err := packed.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	magnetURI := "magnet:?xt=urn:btih:c8fd1a5885a5f250f616b6d4ee04b6fca72064b6&dn=" +
+		repoID + ".7.snapshot.json&xl=801&x.pe=127.0.0.1:6881"
+	torrentPath := writeTestTorrent(t)
+	torrent, err := torrentfile.Read(torrentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	torrentID := strings.TrimSuffix(torrent.Info.Name, ".7.snapshot.json")
+	pointerPath := writeClonePointer(t, repoID)
+
+	tests := []struct {
+		name string
+		loc  locators
+		rest []string
+		want string
+	}{
+		{name: "repository id", loc: locators{repoID: repoID}, want: repoID},
+		{name: "packed positional", rest: []string{link}, want: parsed.Repository()},
+		{name: "magnet flag", loc: locators{magnet: magnetURI}, want: repoID},
+		{name: "pointer flag", loc: locators{pointer: pointerPath}, want: repoID},
+		{name: "pointer positional", rest: []string{pointerPath}, want: repoID},
+		{name: "torrent flag", loc: locators{torrent: torrentPath}, want: torrentID},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			location, target, err := cloneLocation(tc.loc, tc.rest)
+			if err != nil {
+				t.Fatalf("cloneLocation: %v", err)
+			}
+			if location == "" || target != tc.want {
+				t.Fatalf("location/target = %q, %q; want destination %q", location, target, tc.want)
+			}
+		})
+	}
+}
+
+func TestCloneLocationValidatesDestinationArguments(t *testing.T) {
+	link := testPackedLink(t)
+	location, target, err := cloneLocation(locators{}, []string{link, "chosen"})
+	if err != nil || location != link || target != "chosen" {
+		t.Fatalf("explicit destination changed: location %q, target %q, err %v", location, target, err)
+	}
+	for _, args := range [][]string{{link, ""}, {link, "one", "two"}} {
+		if _, _, err := cloneLocation(locators{}, args); err == nil {
+			t.Fatalf("cloneLocation accepted invalid destinations %q", args)
+		}
+	}
+	badPointer := writeClonePointer(t, "../../escape")
+	if _, _, err := cloneLocation(locators{pointer: badPointer}, nil); err == nil {
+		t.Fatal("pointer repository escaped into a destination path")
+	}
+}
+
+func writeClonePointer(t *testing.T, repository string) string {
+	t.Helper()
+	document := pointer.Pointer{
+		Format: pointer.Format, Repository: repository, Sequence: 1, Snapshot: "snapshot.json",
+		Artifacts: []pointer.ArtifactLink{{InfoHash: "c8fd1a5885a5f250f616b6d4ee04b6fca72064b6", Torrent: "snapshot.torrent"}},
+	}
+	data, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "pointer.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // TestFollowOriginMarksPinsOnly proves the origin a clone records follows the newest

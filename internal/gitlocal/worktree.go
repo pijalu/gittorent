@@ -6,7 +6,6 @@ package gitlocal
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,8 +28,8 @@ type CommitOptions struct {
 	AllowEmpty bool
 	// Amend replaces the commit HEAD points at instead of adding one.
 	Amend bool
-	// Author overrides the configured identity. When nil the repository config,
-	// then the GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL environment is used.
+	// Author overrides the configured identity. When nil the author environment,
+	// then repository-local and global Git config are used.
 	Author *Signature
 	// When overrides the commit timestamp. Zero means now.
 	When time.Time
@@ -116,12 +115,15 @@ func commitVerb(amend bool) string {
 }
 
 // signature resolves the identity a commit or tag is attributed to: the explicit
-// override, then the repository config, then the environment. It refuses loudly
-// rather than inventing an author, exactly as canonical git does.
+// override, then the author environment, repository-local config, and global Git
+// config. It refuses loudly rather than inventing an author.
 func (r *Repo) signature(author *Signature, when time.Time) (*object.Signature, error) {
-	name, email := r.identityOverride(author)
+	name, email, err := r.identityOverride(author)
+	if err != nil {
+		return nil, err
+	}
 	if name == "" || email == "" {
-		return nil, fmt.Errorf("no commit identity for %s: set user.name and user.email (got init writes them) or GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL", r.path)
+		return nil, fmt.Errorf("no commit identity for %s: set user.name and user.email in local or global Git config, or use GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL", r.path)
 	}
 	if when.IsZero() {
 		when = time.Now()
@@ -129,15 +131,4 @@ func (r *Repo) signature(author *Signature, when time.Time) (*object.Signature, 
 	// Git stores whole seconds, so truncate here instead of round-tripping a
 	// timestamp canonical git will not reproduce.
 	return &object.Signature{Name: name, Email: email, When: when.Truncate(time.Second)}, nil
-}
-
-// identityOverride returns the first complete name/email pair it can find.
-func (r *Repo) identityOverride(author *Signature) (string, string) {
-	if author != nil && author.Name != "" && author.Email != "" {
-		return author.Name, author.Email
-	}
-	if cfg, err := r.repo.Config(); err == nil && cfg.User.Name != "" && cfg.User.Email != "" {
-		return cfg.User.Name, cfg.User.Email
-	}
-	return os.Getenv("GIT_AUTHOR_NAME"), os.Getenv("GIT_AUTHOR_EMAIL")
 }

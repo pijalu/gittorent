@@ -32,8 +32,7 @@ func newGoGitRepo(t *testing.T) *Repo {
 // the environment variables a developer may have exported are cleared.
 func newBareIdentityRepo(t *testing.T) *Repo {
 	t.Helper()
-	t.Setenv("GIT_AUTHOR_NAME", "")
-	t.Setenv("GIT_AUTHOR_EMAIL", "")
+	isolateIdentityEnvironment(t)
 	repo, err := Init(filepath.Join(t.TempDir(), "repo"), InitOptions{DefaultBranch: "main"})
 	if err != nil {
 		t.Fatalf("init: %v", err)

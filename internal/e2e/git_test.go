@@ -106,11 +106,19 @@ func TestE2ECLIPublishAndClone(t *testing.T) {
 		t.Fatalf("publish: %v\n%s", err, publishCmd.output())
 	}
 
-	cloneDir := filepath.Join(h.root, "cli-clone")
-	clone := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"), "clone", "--pointer", h.pointer, cloneDir)
+	clone := startProcess(t, h.gitEnv(), filepath.Join(binaries, "got"), "clone", "--pointer", h.pointer)
+	cloneDir := filepath.Join(clone.cmd.Dir, h.pubKey)
 	if err := clone.wait(); err != nil {
-		t.Fatalf("got clone: %v\n%s", err, clone.output())
+		t.Fatalf("got clone with an inferred destination: %v\n%s", err, clone.output())
 	}
+	wantHead := gittest.Head(t, h.repoDir)
+	if got := strings.TrimSpace(h.mustGit(cloneDir, "rev-parse", "HEAD")); got != wantHead {
+		t.Fatalf("clone HEAD = %s, want %s", got, wantHead)
+	}
+	if origin := strings.TrimSpace(h.mustGit(cloneDir, "config", "--get", "remote.origin.url")); !strings.Contains(origin, h.pointer) {
+		t.Fatalf("clone origin = %q, want pointer %s", origin, h.pointer)
+	}
+	h.mustGit(cloneDir, "fsck", "--strict", "--no-dangling", "--no-progress")
 	if _, err := os.Stat(filepath.Join(cloneDir, "README.md")); err != nil {
 		t.Fatalf("got clone did not check out README.md: %v", err)
 	}
