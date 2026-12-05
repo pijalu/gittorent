@@ -15,42 +15,45 @@ import (
 // from highest to lowest precedence. Name and email are resolved independently:
 // an environment-only name does not hide a configured email, for example.
 func (r *Repo) identityOverride(author *Signature) (string, string, error) {
-	name, email := "", ""
-	if author != nil {
-		name, email = author.Name, author.Email
+	identity := environmentIdentity(author)
+	if identity.complete() {
+		return identity.Name, identity.Email, nil
 	}
-	if name == "" {
-		name = os.Getenv("GIT_AUTHOR_NAME")
+	cfg, err := r.repo.Config()
+	if err != nil {
+		return "", "", fmt.Errorf("read repository identity in %s: %w", r.path, err)
 	}
-	if email == "" {
-		email = os.Getenv("GIT_AUTHOR_EMAIL")
+	identity = identity.withFallback(Signature{Name: cfg.User.Name, Email: cfg.User.Email})
+	if identity.complete() {
+		return identity.Name, identity.Email, nil
 	}
-	if name == "" || email == "" {
-		cfg, err := r.repo.Config()
-		if err != nil {
-			return "", "", fmt.Errorf("read repository identity in %s: %w", r.path, err)
-		}
-		if name == "" {
-			name = cfg.User.Name
-		}
-		if email == "" {
-			email = cfg.User.Email
-		}
+	global, err := globalIdentity()
+	if err != nil {
+		return "", "", err
 	}
-	if name == "" || email == "" {
-		global, err := globalIdentity()
-		if err != nil {
-			return "", "", err
-		}
-		if name == "" {
-			name = global.Name
-		}
-		if email == "" {
-			email = global.Email
-		}
-	}
-	return name, email, nil
+	identity = identity.withFallback(global)
+	return identity.Name, identity.Email, nil
 }
+
+func environmentIdentity(author *Signature) Signature {
+	environment := Signature{Name: os.Getenv("GIT_AUTHOR_NAME"), Email: os.Getenv("GIT_AUTHOR_EMAIL")}
+	if author == nil {
+		return environment
+	}
+	return author.withFallback(environment)
+}
+
+func (s Signature) withFallback(fallback Signature) Signature {
+	if s.Name == "" {
+		s.Name = fallback.Name
+	}
+	if s.Email == "" {
+		s.Email = fallback.Email
+	}
+	return s
+}
+
+func (s Signature) complete() bool { return s.Name != "" && s.Email != "" }
 
 // globalIdentity reads Git's two global config locations in their documented
 // order: XDG first, then ~/.gitconfig, whose values win per key. Setting

@@ -47,48 +47,53 @@ func TestCommitReadsGlobalGitConfig(t *testing.T) {
 	gittest.Git(t, repo.Path(), "fsck", "--strict", "--no-dangling")
 }
 
+type identityPrecedenceCase struct {
+	name                  string
+	homeName, homeEmail   string
+	xdgName, xdgEmail     string
+	localName, localEmail string
+	envName, envEmail     string
+	want                  string
+}
+
 func TestIdentityPrecedenceMatchesCanonicalGit(t *testing.T) {
-	tests := []struct {
-		name                  string
-		homeName, homeEmail   string
-		xdgName, xdgEmail     string
-		localName, localEmail string
-		envName, envEmail     string
-		want                  string
-	}{
+	tests := []identityPrecedenceCase{
 		{name: "XDG only", xdgName: "XDG Name", xdgEmail: "xdg@example.com", want: "XDG Name <xdg@example.com>"},
 		{name: "home overrides XDG per key", homeName: "Home Name", xdgName: "XDG Name", xdgEmail: "xdg@example.com", want: "Home Name <xdg@example.com>"},
 		{name: "local overrides global per key", homeName: "Home Name", homeEmail: "home@example.com", localName: "Local Name", want: "Local Name <home@example.com>"},
 		{name: "author environment overrides local per key", homeName: "Home Name", homeEmail: "home@example.com", localName: "Local Name", localEmail: "local@example.com", envName: "Env Name", want: "Env Name <local@example.com>"},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			repo := newGlobalIdentityRepo(t)
-			home := os.Getenv("HOME")
-			writeIdentityConfig(t, filepath.Join(home, ".gitconfig"), tc.homeName, tc.homeEmail)
-			xdg := filepath.Join(home, "xdg")
-			t.Setenv("XDG_CONFIG_HOME", xdg)
-			writeIdentityConfig(t, filepath.Join(xdg, "git", "config"), tc.xdgName, tc.xdgEmail)
-			setPartialLocalIdentity(t, repo, tc.localName, tc.localEmail)
-			if tc.envName != "" {
-				t.Setenv("GIT_AUTHOR_NAME", tc.envName)
-			}
-			if tc.envEmail != "" {
-				t.Setenv("GIT_AUTHOR_EMAIL", tc.envEmail)
-			}
+		t.Run(tc.name, func(t *testing.T) { testIdentityPrecedence(t, tc) })
+	}
+}
 
-			sig, err := repo.signature(nil, time.Unix(0, 0))
-			if err != nil {
-				t.Fatalf("resolve identity: %v", err)
-			}
-			got := sig.Name + " <" + sig.Email + ">"
-			if got != tc.want {
-				t.Fatalf("identity = %q, want %q", got, tc.want)
-			}
-			if canonical := canonicalAuthorIdentity(t, repo.Path()); !strings.HasPrefix(canonical, tc.want+" ") {
-				t.Fatalf("canonical Git identity = %q, want prefix %q", canonical, tc.want)
-			}
-		})
+func testIdentityPrecedence(t *testing.T, tc identityPrecedenceCase) {
+	t.Helper()
+	repo := newGlobalIdentityRepo(t)
+	home := os.Getenv("HOME")
+	writeIdentityConfig(t, filepath.Join(home, ".gitconfig"), tc.homeName, tc.homeEmail)
+	xdg := filepath.Join(home, "xdg")
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	writeIdentityConfig(t, filepath.Join(xdg, "git", "config"), tc.xdgName, tc.xdgEmail)
+	setPartialLocalIdentity(t, repo, tc.localName, tc.localEmail)
+	if tc.envName != "" {
+		t.Setenv("GIT_AUTHOR_NAME", tc.envName)
+	}
+	if tc.envEmail != "" {
+		t.Setenv("GIT_AUTHOR_EMAIL", tc.envEmail)
+	}
+
+	sig, err := repo.signature(nil, time.Unix(0, 0))
+	if err != nil {
+		t.Fatalf("resolve identity: %v", err)
+	}
+	got := sig.Name + " <" + sig.Email + ">"
+	if got != tc.want {
+		t.Fatalf("identity = %q, want %q", got, tc.want)
+	}
+	if canonical := canonicalAuthorIdentity(t, repo.Path()); !strings.HasPrefix(canonical, tc.want+" ") {
+		t.Fatalf("canonical Git identity = %q, want prefix %q", canonical, tc.want)
 	}
 }
 
@@ -115,32 +120,40 @@ func TestGitConfigGlobalReplacesOtherGlobalFiles(t *testing.T) {
 	}
 }
 
-func TestMergeAndRebaseReadGlobalGitConfig(t *testing.T) {
-	for _, operation := range []string{"merge", "rebase"} {
-		t.Run(operation, func(t *testing.T) {
-			repo := newGlobalIdentityRepo(t)
-			writeIdentityConfig(t, filepath.Join(os.Getenv("HOME"), ".gitconfig"), "Global User", "global@example.com")
-			switch operation {
-			case "merge":
-				divergeFork(t, repo)
-				if _, err := repo.Merge("feature"); err != nil {
-					t.Fatalf("merge with global identity: %v", err)
-				}
-			case "rebase":
-				divergeForkNamed(t, repo)
-				if _, err := repo.Rebase("refs/remotes/origin/main"); err != nil {
-					t.Fatalf("rebase with global identity: %v", err)
-				}
-			}
-			for _, format := range []string{"%an <%ae>", "%cn <%ce>"} {
-				identity := strings.TrimSpace(gittest.Git(t, repo.Path(), "log", "-1", "--pretty="+format))
-				if identity != "Global User <global@example.com>" {
-					t.Fatalf("%s identity (%s) = %q, want global Git identity", operation, format, identity)
-				}
-			}
-			gittest.Git(t, repo.Path(), "fsck", "--strict", "--no-dangling")
-		})
+func TestMergeReadsGlobalGitConfig(t *testing.T) {
+	repo := newGlobalOperationRepo(t)
+	divergeFork(t, repo)
+	if _, err := repo.Merge("feature"); err != nil {
+		t.Fatalf("merge with global identity: %v", err)
 	}
+	requireGlobalIdentityAtHead(t, repo, "merge")
+}
+
+func TestRebaseReadsGlobalGitConfig(t *testing.T) {
+	repo := newGlobalOperationRepo(t)
+	divergeForkNamed(t, repo)
+	if _, err := repo.Rebase("refs/remotes/origin/main"); err != nil {
+		t.Fatalf("rebase with global identity: %v", err)
+	}
+	requireGlobalIdentityAtHead(t, repo, "rebase")
+}
+
+func newGlobalOperationRepo(t *testing.T) *Repo {
+	t.Helper()
+	repo := newGlobalIdentityRepo(t)
+	writeIdentityConfig(t, filepath.Join(os.Getenv("HOME"), ".gitconfig"), "Global User", "global@example.com")
+	return repo
+}
+
+func requireGlobalIdentityAtHead(t *testing.T, repo *Repo, operation string) {
+	t.Helper()
+	for _, format := range []string{"%an <%ae>", "%cn <%ce>"} {
+		identity := strings.TrimSpace(gittest.Git(t, repo.Path(), "log", "-1", "--pretty="+format))
+		if identity != "Global User <global@example.com>" {
+			t.Fatalf("%s identity (%s) = %q, want global Git identity", operation, format, identity)
+		}
+	}
+	gittest.Git(t, repo.Path(), "fsck", "--strict", "--no-dangling")
 }
 
 func isolateIdentityEnvironment(t *testing.T) {
