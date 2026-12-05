@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"github.com/pijalu/got/internal/logx"
 )
 
 // runPush hands `git push` the got remote helper: a push to a got:: remote
@@ -26,6 +28,7 @@ func runPush(args []string) error {
 	cmd.Stdin = os.Stdin
 	cmd.Env = append(os.Environ(),
 		"PATH="+helperDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		logx.Environment(),
 	)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git push: %w", err)

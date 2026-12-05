@@ -649,6 +649,7 @@ func printCommandHelp(w io.Writer, command string) error {
 			fmt.Fprintf(w, "  %s\n", strings.ReplaceAll(flag, "\n", "\n  "))
 		}
 	}
+	fmt.Fprint(w, "\nDiagnostics (place before COMMAND):\n  -v / --verbose  info; repeat for -vv debug or -vvv trace\n")
 	return nil
 }
 

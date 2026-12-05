@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/logx"
 )
 
 // ErrProtocolMismatch reports a live daemon answering in another protocol
@@ -51,10 +52,13 @@ func DialLocal(ctx context.Context, stateDir string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	logx.Infof("connecting to local daemon; state=%s", stateDir)
+	logx.Debugf("local daemon endpoint=%s", target)
 	conn, err := grpc.NewClient(target, append(opts, dialOptions()...)...)
 	if err != nil {
 		return nil, fmt.Errorf("dial daemon at %s: %w", target, err)
 	}
+	logx.Tracef("local daemon RPC client ready; endpoint=%s", target)
 	return &Client{conn: conn, raw: gotdv1.NewDaemonClient(conn)}, nil
 }
 
@@ -78,6 +82,8 @@ func DialRemote(ctx context.Context, target RemoteTarget) (*Client, error) {
 	if target.Addr == "" {
 		return nil, ErrRemoteAddrRequired
 	}
+	logx.Infof("connecting to remote daemon; address=%s", target.Addr)
+	logx.Debugf("remote daemon transport=TLS pinned-ca=%t basic-auth=%t", target.CACert != "", target.User != "" || target.Password != "")
 	tlsCfg := remoteTLSConfig()
 	tlsCfg.VerifyConnection = verifyRemoteConnection
 	if target.CACert != "" {
@@ -101,6 +107,7 @@ func DialRemote(ctx context.Context, target RemoteTarget) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial remote daemon at %s: %w", target.Addr, err)
 	}
+	logx.Tracef("remote daemon RPC client ready; address=%s", target.Addr)
 	return &Client{conn: conn, raw: gotdv1.NewDaemonClient(conn)}, nil
 }
 
@@ -283,6 +290,7 @@ func tryHealth(stateDir string) (*gotdv1.HealthReply, error) {
 	if !h.Ready {
 		return nil, fmt.Errorf("daemon at %s is starting up or degraded", stateDir)
 	}
+	logx.Debugf("local daemon ready; pid=%d version=%s protocol=%d", h.Pid, h.Version, h.Protocol)
 	if h.Protocol != ProtocolVersion {
 		// A different protocol generation is exactly the case §10 names: not
 		// reused, and the error is the upgrade/restart instruction itself.

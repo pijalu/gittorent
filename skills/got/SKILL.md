@@ -149,6 +149,20 @@ output; the [troubleshooting guide](../../docs/troubleshooting.md) collects ordi
 invent output when reporting a run.
 
 
+## Diagnostic verbosity
+
+Default output is errors/warnings plus normal command results. Select cumulative diagnostics with
+`got -v COMMAND` (info), `got -vv COMMAND` (debug), or `got -vvv COMMAND` (trace). `--verbose` repeats
+like `-v`; mixed repetitions add up. Prefer global flags before the command, especially for push:
+`got -vv push origin main`; after `push`, `-v` belongs to canonical Git.
+
+Info covers daemon connections/starts and fetch activity. Debug adds endpoints, daemon PIDs/readiness,
+startup-log path, and verified snapshot metadata. Trace adds fine-grained source/RPC detail and library
+debug output. Detached daemon children and `git-remote-got` inherit the selected level (`GOT_VERBOSE`
+carries 0–3 to helpers). `GOT_DEBUG=1` remains the compatibility library-debug switch without explicit
+flags. Diagnostics use stderr. Never log or expose `GOT_DAEMON_PASSWORD`, Basic credentials,
+authorization headers, CA/private-key contents, or repository private keys.
+
 ## Locators and trust
 
 Give exactly one locator to `got clone`, `got pull`, or `got resolve`:
@@ -315,7 +329,8 @@ configuration through the environment because canonical Git cannot pass CLI flag
 | `GOT_REMOTE_USER` | Remote Basic-auth user; none. |
 | `GOT_DAEMON_PASSWORD` | Remote Basic-auth password; otherwise an echo-free terminal prompt when applicable. |
 | `GOT_FETCH_TIMEOUT` | Go duration such as `90s`, `10m`, or `1h30m` (plain seconds accepted); bounds helper fetch and a pull without `--timeout`. Helper default is 10 minutes. |
-| `GOT_DEBUG` | `1` restores torrent-library logging, otherwise quiet; unset. |
+| `GOT_VERBOSE` | Helper/process verbosity 0–3; normally inherited from `-v` flags rather than set manually. |
+| `GOT_DEBUG` | `1` restores torrent-library debug logging without explicit verbosity; unset. |
 
 ## Reading output and proving a result
 

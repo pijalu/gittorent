@@ -9,6 +9,10 @@ when it holds the repository's key ([Push](#push)); without one it is refused wi
 This page is about that integration. For publishing, sharing and the protocol itself, read
 [`seeding.md`](seeding.md) and [`concepts.md`](concepts.md).
 
+> **Terminal provenance:** `console` blocks are historical protocol-v1 interoperability captures,
+> not output asserted against the current build. The [real terminal recording](quickstart-transcript.md)
+> contains current named executions; command-only blocks remain syntax to adapt.
+
 ## Install the two binaries
 
 ```console
@@ -229,7 +233,8 @@ down.
 | `GOT_DHT_BOOTSTRAP` | comma-separated DHT nodes to start from | the public routers |
 | `GOT_DHT_LISTEN` | UDP address the DHT node binds (empty ⇒ every interface) | all interfaces |
 | `GOT_PEERS` | comma-separated peer addresses to dial, merged with whatever discovery answers | none |
-| `GOT_DEBUG` | `1` restores the torrent libraries' own logging, which is silent by default | unset |
+| `GOT_VERBOSE` | Numeric 0–3 helper verbosity (error/warn, info, debug, trace); `got` sets this automatically from `-v` flags | 0 |
+| `GOT_DEBUG` | `1` restores torrent libraries' debug logging when no explicit verbosity is selected | unset |
 | `GOT_FETCH_TIMEOUT` | bound on one fetch run (`90s`, `10m`, `1h30m`); raises the helper's 10-minute default and `got pull --timeout` when no flag is given | 10m for `git fetch` via the helper |
 | `GOT_MAX_UPLOAD` | cap on what this node sends, e.g. `500k`, `2M` (plain bytes/s also accepted) | unlimited |
 | `GOT_MAX_DOWNLOAD` | cap on what this node receives | unlimited |

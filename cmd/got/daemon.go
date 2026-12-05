@@ -15,11 +15,13 @@ import (
 	"github.com/pijalu/got/internal/daemon"
 	"github.com/pijalu/got/internal/fetch"
 	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/logx"
 	"github.com/pijalu/got/internal/version"
 )
 
 // runDaemon dispatches `got daemon ...`.
 func runDaemon(args []string) error {
+	args = consumeLeadingVerbosity(args)
 	if len(args) == 0 {
 		_ = printCommandHelp(os.Stderr, "daemon")
 		return errors.New("no daemon command given")
@@ -233,6 +235,7 @@ func runDaemonStart(args []string) (err error) {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	logx.Infof("daemon start requested; foreground=%t", *foreground)
 	settings, err := daemon.Resolve(daemon.Options{})
 	if err != nil {
 		return err
@@ -295,7 +298,7 @@ func runDaemonForeground(settings daemon.Settings, wantsRemote bool, cfg daemon.
 	if noTrackers {
 		opts = append(opts, daemon.WithNoTrackers())
 	}
-	fmt.Fprintf(os.Stderr, "got: daemon %s serving %s (Ctrl+C drains and stops)\n", version.String(), settings.StateDir)
+	logx.Infof("daemon serving; version=%s state=%s (Ctrl+C drains and stops)", version.String(), settings.StateDir)
 	return daemon.Serve(context.Background(), settings.StateDir, opts...)
 }
 

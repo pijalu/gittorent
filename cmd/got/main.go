@@ -24,6 +24,7 @@ import (
 	"github.com/pijalu/got/internal/fetch"
 	"github.com/pijalu/got/internal/gitengine"
 	"github.com/pijalu/got/internal/gitlocal"
+	"github.com/pijalu/got/internal/logx"
 	"github.com/pijalu/got/internal/publish"
 	"github.com/pijalu/got/internal/source"
 	"github.com/pijalu/got/internal/swarm"
@@ -75,6 +76,12 @@ Tracker flags (--tracker, --tracker-list, --no-tracker) apply to resolve, clone,
 pull, publish, serve, seed, and daemon start. The default is a daily-refreshed
 public trackers_best list with cached and embedded fallbacks.
 
+Diagnostics:
+  got -v    COMMAND [ARGS…]                         info: connections, transfers, daemon starts
+  got -vv   COMMAND [ARGS…]                         debug: endpoints and lifecycle detail
+  got -vvv  COMMAND [ARGS…]                         trace: fine-grained client/protocol detail
+  got --verbose --verbose COMMAND [ARGS…]            long flags are cumulative too
+
 Local Git commands (in-process through go-git, no git binary needed):
 ` + localUsage + `
 Help:
@@ -94,6 +101,8 @@ A normal Git workflow needs nothing but this binary and your existing Git identi
 
 Use --user only for an explicit repository-local identity override. Pointer, torrent,
 repository, discovery, and listener overrides are documented in the command help.
+Diagnostics default to errors/warnings. Repeat -v or --verbose for info, debug, then trace.
+For got push, put diagnostics flags before push; flags after it belong to canonical Git.
 `
 
 func main() {
@@ -104,6 +113,8 @@ func main() {
 }
 
 func run(args []string) error {
+	logx.ResetVerbosity()
+	args = consumeLeadingVerbosity(args)
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usage)
 		return errors.New("no command given")
@@ -124,6 +135,7 @@ func run(args []string) error {
 func newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	registerVerbosityFlags(fs)
 	return fs
 }
 
@@ -498,6 +510,8 @@ func runClone(args []string) error {
 	if err != nil {
 		return err
 	}
+	logx.Infof("clone requested; destination=%s", target)
+	logx.Debugf("clone cache=%s", cacheRoot)
 	if _, err := exec.LookPath("git"); err != nil {
 		// No canonical git: fetch the verified mirror and build the working copy
 		// from it with the local backend, so cloning a snapshot is a base feature.
@@ -515,6 +529,7 @@ func runClone(args []string) error {
 		"PATH="+helperDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GOT_CACHE="+cacheRoot,
 		"GIT_TERMINAL_PROMPT=0",
+		logx.Environment(),
 	)
 	// The helper is a child process, so discovery settings travel in its
 	// environment: whatever the user passed on the command line wins over
@@ -637,6 +652,12 @@ func flagsBeforeArgs(fs *flag.FlagSet, args []string) []string {
 	positional := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		if arg == "--" {
+			// Keep a separator in the reordered argv too. Otherwise a literal
+			// -vvv would be parsed again after moving ahead of positionals.
+			positional = append(positional, args[i+1:]...)
+			return append(append(flags, "--"), positional...)
+		}
 		if !isFlagToken(arg) {
 			positional = append(positional, arg)
 			continue

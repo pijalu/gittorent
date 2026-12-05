@@ -51,6 +51,23 @@ A `follow:` origin is for reading. An authorized second publisher checkout needs
 own `got::/absolute/path/pointer.json` push remote. Deletes and non-fast-forward updates are denied by
 default.
 
+## Need connection or daemon-start detail
+
+Run the same command with `-v` for activity, `-vv` for endpoints and daemon lifecycle detail, or `-vvv`
+for trace output:
+
+```sh
+got -vv daemon start
+got -vv daemon status
+got -vvv clone 'gotp1:…'
+```
+
+Use the complete current share token in the last command. A debug start prints the detached child's PID
+and startup-log path; the child inherits the selected level. Git remote helpers inherit it too. Normal
+stdout stays machine/consumer readable; diagnostics use stderr. Passwords, Basic credentials,
+authorization headers, and private keys must never be logged. `GOT_DEBUG=1` is still accepted for
+library debug output when no explicit verbosity is selected.
+
 ## The daemon or cache looks idle
 
 Run:

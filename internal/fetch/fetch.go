@@ -22,6 +22,7 @@ import (
 	"github.com/pijalu/got/internal/artifact"
 	"github.com/pijalu/got/internal/fsx"
 	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/logx"
 	"github.com/pijalu/got/internal/mirror"
 	"github.com/pijalu/got/internal/pointer"
 	"github.com/pijalu/got/internal/snapshot"
@@ -168,6 +169,8 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeoutOr(opts.Timeout))
 	defer cancel()
+	logx.Infof("fetch started; cache=%s peer-hints=%d", opts.CacheDir, len(opts.Peers))
+	logx.Tracef("resolving snapshot source=%T", opts.Source)
 	resolved, cacheUnlock, err := resolveLocked(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -189,6 +192,7 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	if err := checkLocatorDigest(resolved, digest); err != nil {
 		return nil, err
 	}
+	logx.Debugf("snapshot verified; repository=%s sequence=%d artifacts=%d cached=%t", snap.Repository, snap.Sequence, len(snap.Artifacts), resolved.Cached)
 	dir := RepoDir(opts.CacheDir, snap.Repository)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create cache directory %s: %w", dir, err)
@@ -210,6 +214,7 @@ func Fetch(ctx context.Context, opts Options) (*Result, error) {
 	result.Serving = serving
 	result.releaseCache = cacheUnlock
 	cacheHeld = true
+	logx.Infof("fetch complete; repository=%s sequence=%d up-to-date=%t", result.Repository, result.Sequence, result.UpToDate)
 	return result, nil
 }
 

@@ -42,8 +42,11 @@ func Enabled() bool {
 // Error when quiet, Debug when the user asked for detail. Exported so the policy has one
 // value that can be asserted without inspecting an opaque logger value.
 func Level() log.Level {
-	if Enabled() {
+	if Verbosity() >= 2 || (Verbosity() == 0 && Enabled()) {
 		return log.Debug
+	}
+	if Verbosity() == 1 {
+		return log.Info
 	}
 	return log.Error
 }
@@ -54,9 +57,6 @@ func Level() log.Level {
 // it, only errors pass: a message the library classifies as an error means a transfer or
 // a lookup failed, and that is worth showing next to got's own diagnostic.
 func Logger() log.Logger {
-	if Enabled() {
-		return log.Default
-	}
 	return log.Default.WithFilterLevel(Level())
 }
 
@@ -64,8 +64,17 @@ func Logger() log.Logger {
 // slog.Logger: library records go to stderr only at the level Level allows.
 func Slogger() *slog.Logger {
 	level := slog.LevelError
-	if Enabled() {
+	switch Verbosity() {
+	case 1:
+		level = slog.LevelInfo
+	case 2:
 		level = slog.LevelDebug
+	case 3:
+		level = slog.LevelDebug - 4
+	default:
+		if Enabled() {
+			level = slog.LevelDebug
+		}
 	}
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 }

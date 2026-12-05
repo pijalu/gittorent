@@ -55,6 +55,25 @@ for authoritative flags.
 | `got version` | Print the build version. |
 | `got help [COMMAND]` | List commands or show one command's complete help. |
 
+## Diagnostic verbosity
+
+Diagnostics go to stderr and default to errors and warnings. Repetition increases detail without changing the command's normal stdout:
+
+| Invocation | Level | Additional detail |
+| --- | --- | --- |
+| `got -v COMMAND` | info | Daemon connection/start activity and fetch start/completion. |
+| `got -vv COMMAND` | debug | Local endpoints, daemon readiness/PIDs, startup-log path, and verified snapshot metadata. |
+| `got -vvv COMMAND` | trace | Fine-grained source and RPC-client activity, plus library debug detail. |
+
+`--verbose` is equivalent to `-v`; repeat either form, or combine them, to increase the level. Global
+forms before the command work everywhere, including `got -vv push origin main`. Commands with their own
+flag parser also accept trailing forms such as `got daemon status -v`. For `got push`, put got's flags
+before `push`: arguments after it belong to canonical Git.
+
+Detached daemon children and Git remote helpers inherit the selected level. `GOT_DEBUG=1` remains a
+compatibility switch for library debug logging when no verbosity flag is selected. Logs never
+intentionally include passwords, authorization headers, private keys, or Basic credentials.
+
 ## Focused guides
 
 - [Create a new repository](quickstart/new-repository.md)

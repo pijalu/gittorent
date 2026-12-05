@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/pijalu/got/internal/logx"
 )
 
 // defaultStartTimeout bounds one detached start, including state recovery of
@@ -42,11 +44,13 @@ type StartResult struct {
 // idle timeout: once ready it stays up until an explicit stop, a
 // service-manager termination, or a crash.
 func StartDetached(stateDir string, timeout time.Duration, extraArgs ...string) (StartResult, error) {
+	logx.Debugf("daemon start probe; state=%s", stateDir)
 	if timeout <= 0 {
 		timeout = defaultStartTimeout
 	}
 	health, healthErr := tryHealth(stateDir)
 	if healthErr == nil {
+		logx.Infof("reusing running daemon; pid=%d state=%s", health.Pid, stateDir)
 		if err := checkLiveConfig(stateDir); err != nil {
 			return StartResult{}, err
 		}
@@ -115,7 +119,8 @@ func checkLiveConfig(stateDir string) error {
 // sanitized environment deliberately drops the GOT_REMOTE_* variables, so
 // the command line is the only channel that reaches the new process.
 var spawnCommand = func(exe string, stateDir string, logFile *os.File, extraArgs []string) (*exec.Cmd, error) {
-	argv := append([]string{"daemon", "start", "--foreground"}, extraArgs...)
+	argv := append([]string{"daemon", "start", "--foreground"}, logx.FlagArgs()...)
+	argv = append(argv, extraArgs...)
 	cmd := exec.Command(exe, argv...)
 	cmd.Env = append(sanitizeEnv(), envDaemonState+"="+stateDir)
 	cmd.Stdin = nil
@@ -129,6 +134,7 @@ var spawnCommand = func(exe string, stateDir string, logFile *os.File, extraArgs
 // then releases the starter lock (its release belongs to the caller). On
 // failure it reports the child PID and a bounded excerpt of the startup log.
 func spawnAndAwait(stateDir string, deadline time.Time, extraArgs []string) (StartResult, error) {
+	logx.Infof("starting detached daemon; state=%s", stateDir)
 	exe, err := os.Executable()
 	if err != nil {
 		return StartResult{}, err
@@ -149,6 +155,7 @@ func spawnAndAwait(stateDir string, deadline time.Time, extraArgs []string) (Sta
 		return StartResult{}, err
 	}
 	child := cmd.Process
+	logx.Debugf("daemon child started; pid=%d startup-log=%s", child.Pid, l.StartupLog)
 
 	remaining := time.Until(deadline)
 	if h, err := waitForReady(stateDir, remaining); err == nil {
