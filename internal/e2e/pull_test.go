@@ -85,8 +85,16 @@ func gotOnlyEnv(cache string) []string {
 // runGot runs the got binary with env and returns its combined output.
 func runGot(t *testing.T, env []string, args ...string) (string, error) {
 	t.Helper()
+	return runGotDir(t, env, "", args...)
+}
+
+func runGotDir(t *testing.T, env []string, dir string, args ...string) (string, error) {
+	t.Helper()
 	cmd := exec.Command(filepath.Join(binaries, "got"), args...)
-	cmd.Dir = t.TempDir()
+	cmd.Dir = dir
+	if cmd.Dir == "" {
+		cmd.Dir = t.TempDir()
+	}
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	return string(out), err

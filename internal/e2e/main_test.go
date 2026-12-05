@@ -219,8 +219,16 @@ type process struct {
 // startProcess runs a command in the background and captures combined output.
 func startProcess(t *testing.T, env []string, name string, args ...string) *process {
 	t.Helper()
+	return startProcessDir(t, env, "", name, args...)
+}
+
+func startProcessDir(t *testing.T, env []string, dir, name string, args ...string) *process {
+	t.Helper()
 	cmd := exec.Command(name, args...)
-	cmd.Dir = t.TempDir()
+	cmd.Dir = dir
+	if cmd.Dir == "" {
+		cmd.Dir = t.TempDir()
+	}
 	cmd.Env = env
 	buf := &lockedBuffer{}
 	cmd.Stdout = buf
