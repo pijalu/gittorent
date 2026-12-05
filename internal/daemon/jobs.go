@@ -256,13 +256,6 @@ func newJobManager(limits jobLimits) *jobManager {
 	}
 }
 
-// queuedCount reports the current queue depth (for tests and status).
-func (m *jobManager) queuedCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.pending)
-}
-
 // Counts reports the live scheduler gauges for status output: jobs holding
 // worker slots and jobs still waiting in the queue.
 func (m *jobManager) Counts() (active, queued int) {
