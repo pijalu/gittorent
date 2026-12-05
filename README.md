@@ -1,3 +1,5 @@
+<p><img src="assets/raven.svg" width="96" height="84" alt="got raven messenger logo"></p>
+
 # `got` — Git Over Torrent
 
 **Your repository, without a server.** `got` publishes a Git repository once and lets everyone
@@ -39,6 +41,21 @@ got commit -m "first commit"
 got publish
 ```
 
+<!-- GOT_TERMINAL:publisher-publish -->
+<div class="terminal" data-terminal-id="publisher-publish" data-expected-status="0"><div class="terminal-meta"><span><strong>Publish and share sequence 1 (loopback recording)</strong> · <code>publisher-publish</code> · publisher</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for publisher-publish">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal publisher-publish"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got publish --listen 127.0.0.1:0 --offline --no-tracker</span></span>
+<span class="terminal-line terminal-output">share gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM</span>
+<span class="terminal-line terminal-output">repository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7</span>
+<span class="terminal-line terminal-output">sequence 1</span>
+<span class="terminal-line terminal-output">chunks 1 (new 1, already staged 0)</span>
+<span class="terminal-line terminal-output">infohash c6e0d087f1f56fee11cb18a7cb95622d0d628dce</span>
+<span class="terminal-line terminal-output">magnet magnet:?xt=urn:btih:c6e0d087f1f56fee11cb18a7cb95622d0d628dce&amp;dn=got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7.1.snapshot.json&amp;xl=10436&amp;x.pe=127.0.0.1:59651</span>
+<span class="terminal-line terminal-output">pointer /work/publisher/.git/got/pointer.json</span>
+<span class="terminal-line terminal-output">seeders [127.0.0.1:59651]</span>
+<span class="terminal-line terminal-output">serving; press ctrl-c to stop</span>
+<span class="terminal-line terminal-output">to let someone else clone this repository, send them the line above starting with &#34;share&#34;</span>
+</code></pre><p class="terminal-status">Expected and actual exit status: 0; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
+
 Commits use `user.name` and `user.email` from environment, repository-local, or global Git config.
 `got init --user` and `got commit --author` are optional overrides, not setup requirements.
 
@@ -74,6 +91,13 @@ got remote
 got pull
 ```
 
+<!-- GOT_TERMINAL:consumer-clone -->
+<div class="terminal" data-terminal-id="consumer-clone" data-expected-status="0"><div class="terminal-meta"><span><strong>Clone the exact shared token with an inferred destination</strong> · <code>consumer-clone</code> · consumer root</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for consumer-clone">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal consumer-clone"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got clone --offline --no-tracker gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM</span></span>
+<span class="terminal-line terminal-output">Cloning into &#39;got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7&#39;...</span>
+<span class="terminal-line terminal-output">remote origin got::follow:gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM</span>
+</code></pre><p class="terminal-status">Expected and actual exit status: 0; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
+
 The first checkout is the pinned signed publication. Its `follow:` origin lets later pulls discover
 newer sequences and fall back to the pin. A consumer receives no publisher private key and cannot
 push over that identity.
@@ -95,6 +119,24 @@ Run `got serve` in the publisher checkout to re-seed recorded publications witho
 sequence. `got daemon stop` deliberately stops daemon seeding. Explicit repository, pointer,
 listener, discovery, tracker, and daemon overrides belong to the
 [publishing guide](docs/seeding.md) and [command reference](docs/reference.md), not the ordinary path.
+
+## Diagnostics and verbosity
+
+Successful commands stay quiet apart from their normal results. Add `-v` before any command for
+connection, transfer, and daemon-start activity; `-vv` adds endpoints, readiness, PIDs, and snapshot
+metadata; `-vvv` adds trace detail. `--verbose` is repeatable and equivalent to `-v`:
+
+```sh
+got -v daemon start
+got -vv daemon status
+got -vvv clone 'gotp1:…'
+```
+
+Detached daemons and Git helpers inherit the selected level. Diagnostics go to stderr and must not
+contain passwords, authorization headers, Basic credentials, or private keys. `GOT_DEBUG=1` remains
+available for library debug logging when no explicit level is selected. See the
+[diagnostic reference](docs/reference.md#diagnostic-verbosity) and
+[troubleshooting guide](docs/troubleshooting.md).
 
 ## Five things worth knowing
 
@@ -134,10 +176,11 @@ Both binaries are needed: `got clone` drives `git-remote-got`, which must sit ne
 `PATH`. From a checkout use `make build` (`./bin/`) or `make install`. Prebuilt archives for
 macOS, Linux and Windows on amd64/arm64 with `SHA256SUMS` are attached to every release.
 
-```console
-$ got version
-got v0.1.2
-```
+<!-- GOT_TERMINAL:publisher-version -->
+<div class="terminal" data-terminal-id="publisher-version" data-expected-status="0"><div class="terminal-meta"><span><strong>Print the got version</strong> · <code>publisher-version</code> · publisher</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for publisher-version">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal publisher-version"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got version</span></span>
+<span class="terminal-line terminal-output">got v0.1.2-168-gbdbc868-dirty</span>
+</code></pre><p class="terminal-status">Expected and actual exit status: 0; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
 
 ## Everyday commands
 

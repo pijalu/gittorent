@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -25,6 +26,8 @@ type pageData struct {
 	HomeURL       string
 	IndexURL      string
 	StyleURL      string
+	ScriptURL     string
+	IconURL       string
 	Navigation    []navigationSection
 	Topic         *navigationSection
 	Breadcrumbs   []breadcrumb
@@ -40,10 +43,12 @@ var pageTemplate = template.Must(template.New("document").Parse(`<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} — got documentation</title>
 <meta name="color-scheme" content="dark light">
+<link rel="icon" type="image/svg+xml" href="{{.IconURL}}">
 <link rel="stylesheet" href="{{.StyleURL}}">
+<script defer src="{{.ScriptURL}}"></script>
 </head>
 <body>
-<header class="site"><div class="wrap"><a class="brand" href="{{.HomeURL}}">got<span>_</span></a>
+<header class="site"><div class="wrap"><a class="brand" href="{{.HomeURL}}"><img class="brand-mark" src="{{.IconURL}}" alt="" width="32" height="28">got<span>_</span></a>
 <nav class="site" aria-label="Documentation"><a href="{{.HomeURL}}">Home</a><a href="{{.QuickstartURL}}">Quick start</a><a href="{{.ReferenceURL}}">Reference</a><a href="{{.IndexURL}}">Source catalogue</a></nav></div></header>
 <div class="document-layout">
 <nav class="document-index" aria-label="Documentation topics">
@@ -92,7 +97,16 @@ func markdownHTML(source string) (string, error) {
 	if err := markdown.Convert([]byte(source), &output); err != nil {
 		return "", err
 	}
-	return output.String(), nil
+	return renderLegacyConsoleBlocks(output.String()), nil
+}
+
+var legacyConsoleBlock = regexp.MustCompile(`(?s)<pre><code class="language-console">(.*?)</code></pre>`)
+
+func renderLegacyConsoleBlocks(rendered string) string {
+	return legacyConsoleBlock.ReplaceAllStringFunc(rendered, func(block string) string {
+		match := legacyConsoleBlock.FindStringSubmatch(block)
+		return renderLegacyConsole(html.UnescapeString(match[1]))
+	})
 }
 
 func renderPage(current document, bySource map[string]document, navigation []navigationSection, content template.HTML) ([]byte, error) {
@@ -102,6 +116,8 @@ func renderPage(current document, bySource map[string]document, navigation []nav
 		HomeURL:       relativePath(current.Output, "index.html"),
 		IndexURL:      relativePath(current.Output, "documents.html"),
 		StyleURL:      relativePath(current.Output, "assets/site.css"),
+		ScriptURL:     relativePath(current.Output, "assets/terminal.js"),
+		IconURL:       relativePath(current.Output, "assets/raven.svg"),
 		QuickstartURL: relativePath(current.Output, bySource["docs/quickstart.md"].Output),
 		ReferenceURL:  relativePath(current.Output, bySource["docs/reference.md"].Output),
 		Navigation:    navigationFor(current, navigation), Topic: topicNavigation(current, topic),

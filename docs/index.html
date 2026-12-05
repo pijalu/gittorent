@@ -6,11 +6,19 @@
 <title>got — Git Over Torrent</title>
 <meta name="description" content="Publish public Git repositories as signed snapshots and distribute them through a peer-to-peer swarm.">
 <meta name="color-scheme" content="dark light">
+<meta property="og:title" content="got — Git Over Torrent">
+<meta property="og:description" content="Signed public Git snapshots, distributed peer to peer.">
+<meta property="og:image" content="https://pijalu.github.io/got/assets/raven.svg">
+<meta property="og:image:type" content="image/svg+xml">
+<meta property="og:image:alt" content="got raven messenger logo">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="assets/raven.svg">
 <link rel="stylesheet" href="assets/site.css">
+<script defer src="assets/terminal.js"></script>
 </head>
 <body>
 <header class="site"><div class="wrap">
-<a class="brand" href="index.html">got<span>_</span></a>
+<a class="brand" href="index.html"><img class="brand-mark" src="assets/raven.svg" alt="" width="32" height="28">got<span>_</span></a>
 <nav class="site" aria-label="Documentation">
 <a href="quickstart.md">Quick start</a>
 <a href="reference.md">Reference</a>
@@ -19,6 +27,7 @@
 </div></header>
 <main>
 <section class="hero"><div class="wrap">
+  <img class="hero-raven" src="assets/raven.svg" alt="Stylized raven, got's messenger mark" width="128" height="112">
 <p class="pill">Public · signed · peer-to-peer</p>
 <h1>Your repository, without a server.</h1>
 <p class="lead">got publishes a Git repository once and lets everyone clone it from each other over
@@ -42,12 +51,20 @@ arrives—not the peer that sent it.</p>
 <h2>Work in the current directory</h2>
 <p>No routine <code>--repo</code> or <code>--user</code> flags. got uses the checkout around you and
 your existing local or global Git identity.</p>
-<pre><code>mkdir demo &amp;&amp; cd demo
-got init
-printf '# My public project\n' &gt; README.md
-got add README.md
-got commit -m "first commit"
-got publish</code></pre>
+<!-- GOT_TERMINAL:publisher-publish -->
+<div class="terminal" data-terminal-id="publisher-publish" data-expected-status="0"><div class="terminal-meta"><span><strong>Publish and share sequence 1 (loopback recording)</strong> · <code>publisher-publish</code> · publisher</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for publisher-publish">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal publisher-publish"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got publish --listen 127.0.0.1:0 --offline --no-tracker</span></span>
+<span class="terminal-line terminal-output">share gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM</span>
+<span class="terminal-line terminal-output">repository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7</span>
+<span class="terminal-line terminal-output">sequence 1</span>
+<span class="terminal-line terminal-output">chunks 1 (new 1, already staged 0)</span>
+<span class="terminal-line terminal-output">infohash c6e0d087f1f56fee11cb18a7cb95622d0d628dce</span>
+<span class="terminal-line terminal-output">magnet magnet:?xt=urn:btih:c6e0d087f1f56fee11cb18a7cb95622d0d628dce&amp;dn=got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7.1.snapshot.json&amp;xl=10436&amp;x.pe=127.0.0.1:59651</span>
+<span class="terminal-line terminal-output">pointer /work/publisher/.git/got/pointer.json</span>
+<span class="terminal-line terminal-output">seeders [127.0.0.1:59651]</span>
+<span class="terminal-line terminal-output">serving; press ctrl-c to stop</span>
+<span class="terminal-line terminal-output">to let someone else clone this repository, send them the line above starting with &#34;share&#34;</span>
+</code></pre><p class="terminal-status">Expected and actual exit status: 0; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
 <p>Send the complete <code>share gotp1:</code> line to a consumer. Keep publish running for the first
 clone; Ctrl-C hands seeding to the daemon. <a href="quickstart/new-repository.md">Open the focused
 guide</a> for identity, sharing, and updates.</p>

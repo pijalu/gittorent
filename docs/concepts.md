@@ -7,6 +7,10 @@ actually rests on. It stays at the level a user or an integrator needs; the norm
 publisher's step-by-step guide is [`seeding.md`](seeding.md), and using a publication from plain
 Git rather than the `got` CLI is [`git.md`](git.md).
 
+> **Terminal provenance:** `console` blocks are historical protocol-v1 captures retained to explain
+> locator and cache behavior. They are not represented as current-build output. See the
+> [real terminal recording](quickstart-transcript.md) for current named executions.
+
 ## The two sides
 
 ```

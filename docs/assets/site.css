@@ -67,12 +67,17 @@ header.site .wrap {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   font-family: var(--mono);
   font-weight: 700;
   font-size: 1.1rem;
   color: var(--fg);
   white-space: nowrap;
 }
+
+.brand-mark { width: 2rem; height: 1.75rem; object-fit: contain; }
 
 .brand span { color: var(--accent); }
 
@@ -97,6 +102,7 @@ p.lead { font-size: 1.12rem; color: var(--fg); }
 .small { font-size: 0.88rem; }
 
 .hero { padding-block: 3.5rem 2.5rem; }
+.hero-raven { float: right; width: clamp(5rem, 12vw, 8rem); height: auto; margin: 0 0 1rem 1.5rem; }
 .hero p.lead { max-width: 46rem; }
 
 .pillrow { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 1.25rem 0 0; padding: 0; list-style: none; }
@@ -152,6 +158,22 @@ pre .w { color: var(--warn); }
    lines (a magnet link is ~150 characters) wrap here instead of hiding behind a
    scrollbar nobody notices. */
 pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Recorded and historical terminals share one scoped, always-dark component. */
+.terminal { --terminal-bg: #282a36; --terminal-fg: #f8f8f2; --terminal-command: #50fa7b; margin: 0 0 1.25rem; border: 1px solid #44475a; border-radius: var(--radius); overflow: hidden; background: var(--terminal-bg); }
+.terminal-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.55rem 0.8rem; background: #21222c; color: var(--terminal-fg); font-size: 0.78rem; }
+.terminal-meta code { color: var(--terminal-command); }
+.terminal-copy { border: 1px solid #6272a4; border-radius: 5px; padding: 0.25rem 0.55rem; background: #282a36; color: #f8f8f2; font: inherit; cursor: pointer; }
+.terminal-copy:hover, .terminal-copy:focus-visible { border-color: var(--terminal-command); }
+.terminal-screen { margin: 0; border: 0; border-radius: 0; padding: 0.9rem 1rem; background: var(--terminal-bg); color: var(--terminal-fg); white-space: pre; overflow-x: auto; overflow-wrap: normal; line-height: 1.55; }
+.terminal-screen:focus-visible { outline: 3px solid var(--terminal-command); outline-offset: -3px; }
+.terminal-screen code { color: inherit; font-size: inherit; }
+.terminal-command, .terminal-command-text, .terminal-prompt { color: var(--terminal-command); }
+.terminal-output { color: var(--terminal-fg); }
+.terminal-continuation { padding-left: 1.5rem; }
+.terminal-status { margin: 0; padding: 0.35rem 0.8rem; background: #21222c; color: #c6c8d1; font-size: 0.75rem; }
+.terminal.expected-failure { border-color: #ff5555; }
+.terminal.historical .terminal-meta { color: #c6c8d1; }
 
 .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
 

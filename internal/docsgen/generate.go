@@ -26,6 +26,9 @@ func Generate(sourceRoot, outputRoot string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if err := checkTerminalFreshness(root); err != nil {
+		return Report{}, err
+	}
 	documents, bySource, err := loadDocuments(root)
 	if err != nil {
 		return Report{}, err
@@ -58,6 +61,17 @@ func Generate(sourceRoot, outputRoot string) (Report, error) {
 	}
 	validation.Documents = len(documents)
 	return validation, nil
+}
+
+func checkTerminalFreshness(root string) error {
+	_, err := os.Stat(filepath.Join(root, "docs", "terminal-recording.json"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return RegenerateTerminalDocuments(root, true)
 }
 
 func siteRoots(sourceRoot, outputRoot string) (string, string, error) {
@@ -134,7 +148,7 @@ func writePage(out, name string, data []byte) error {
 
 func copyStatic(root, out string) error {
 	for _, directory := range []struct{ source, target string }{
-		{"docs/assets", "assets"}, {"third_party", "third_party"},
+		{"docs/assets", "assets"}, {"assets", "assets"}, {"third_party", "third_party"},
 	} {
 		if err := copyTree(root, out, directory.source, directory.target); err != nil {
 			return err

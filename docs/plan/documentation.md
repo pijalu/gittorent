@@ -7,8 +7,8 @@ document as local HTML, and make every current terminal example traceable to a r
 Retain the complete protocol, operations, security, and agent references without putting their
 advanced flags in the beginner path.
 
-This is the implementation plan for all five items in `bugs.md`. This planning change does not
-implement the behavior or documentation changes.
+This plan covers all seven items in `bugs.md`. Items 1–5 retain their original implementation plan;
+item 6 adds topic-led information architecture and item 7 adds an original raven identity.
 
 | `bugs.md` item | Tracking issue | Result |
 | --- | --- | --- |
@@ -17,6 +17,8 @@ implement the behavior or documentation changes.
 | 3. Git-like quickstart, identity, and clone | [#46](https://github.com/pijalu/got/issues/46) | Global Git identity works and clone infers a safe destination |
 | 4. Commands visibly separated from output | [#47](https://github.com/pijalu/got/issues/47) | Named real executions generate consistently styled terminal examples |
 | 5. Existing repositories and Git interoperability | [#48](https://github.com/pijalu/got/issues/48) | An existing Git checkout can adopt `got` and keep using Git |
+| 6. Topic-led website organization | [#49](https://github.com/pijalu/got/issues/49) | Readers navigate by goals and audiences, not source filenames |
+| 7. Raven icon | [#50](https://github.com/pijalu/got/issues/50) | The maintainer-supplied local raven SVG anchors the got documentation brand |
 
 ## Current evidence and constraints
 
@@ -220,10 +222,13 @@ Keep the focused tests as permanent regression coverage after their respective f
 4. Extend `internal/e2e/documentation_test.go` to replay the harness and validate every named current
   example's command, expected status, and output correspondence. A nonzero expected example, such
   as diverged pull or read-only push, must be labeled and asserted as an expected failure.
-5. Add one terminal renderer for Markdown and landing-page HTML: command lines use a visible prompt
-  and command style; output lines have no prompt and a separate output style. Preserve long locators
-  without inserting copyable whitespace. Apply the same component and CSS to every current
-  quickstart/landing terminal example.
+5. Add one terminal renderer for Markdown and landing-page HTML: command lines use the decorative
+   `jon@thewall:~$` prompt as a Game of Thrones/messenger-raven Easter egg and a distinct command
+   style; output lines have no prompt and a separate output style. Prompts and cursors are never part
+   of the recorded output or copied command. Use semantic command/output spans, a keyboard-scrollable
+   `<pre><code>` container, the reviewed `#282a36` / `#f8f8f2` / `#50fa7b` palette, and scoped CSS
+   without universal `!important` resets. Preserve long locators without inserting copyable whitespace.
+   Apply the same component and CSS to every current quickstart/landing terminal example.
 6. Inventory remaining console blocks on published pages. Current task examples must use named
   recordings. Command-only syntax blocks contain no fabricated output. Historical incident output
   must retain its issue/provenance label rather than masquerading as output from the current build.
@@ -278,12 +283,91 @@ Keep the focused tests as permanent regression coverage after their respective f
 - Assert that a consumer without the signing key cannot push, while the documented key-holding
   publisher path succeeds where push is shown.
 
+## 6. Organize the website around topics and audiences — #49
+
+### Information architecture
+
+1. Replace the repeated file-index navigation with stable topic navigation: **Get started**,
+   **Publish & seed**, **Consume**, **Use with Git**, **Operate**, **Concepts & security**, and
+   **Reference**. The landing page links to these tasks directly.
+2. Follow the categorized-index pattern used by <https://git-scm.com/docs>: short headings,
+   focused link lists, and dedicated destination pages. Use task categories for **Quick start** and
+   command categories such as **Setup and creation**, **Local changes**, **Sharing and updating**,
+   **Daemon and cache operations**, and **Inspection and diagnostics** for **Reference**. Do not
+   reproduce Git's command set; group the commands `got` actually provides.
+3. Make `docs/quickstart.md` a short task index rather than a long procedure. Split its workflows
+   into canonical `docs/quickstart/new-repository.md`, `existing-git.md`, `consumer.md`, and
+   `push.md` pages. Each index item has a one-line outcome and links to exactly one focused page;
+   prerequisites and troubleshooting shared by several tasks live in dedicated linked sections.
+4. Define an explicit topic manifest in `internal/docsgen`. Each topic has a reader-facing title,
+   audience, summary, and curated links to relevant generated source pages/sections. Reuse canonical
+   rendered content; do not fork guides into generated copies that can drift.
+5. Generate a topic landing page for each audience/goal and a concise topic overview page linking
+   the complete journeys. Detailed source pages show breadcrumb/topic navigation and relevant next
+   steps instead of every filename in the repository.
+6. Classify `README` and the user guides as user documentation; deep-dive plans/research as design
+   provenance; `AGENTS.md` and `skills/got/SKILL.md` as contributor/agent reference. Agent material
+   remains rendered and reachable through **Reference → Agents & automation**, never as a primary
+   user journey or an unexplained peer of getting-started guides.
+7. Keep `documents.html` as a secondary **Source catalogue** for completeness/provenance. It is not
+   the main navigation, home-page organizing principle, or primary meaning of "documentation".
+8. Keep terminal rendering from #47 and complete source inventory from #44. Topic organization must
+   not reintroduce GitHub `/blob/` redirects, omit Markdown sources, or duplicate command output.
+
+### Verification
+
+- Test the manifest for unique topics, known local destinations, valid fragments, and complete
+  source reachability. Fail when a source has no classified route.
+- Assert the quickstart index contains only concise task entries, all four focused destinations are
+  separate HTML pages, and the former long procedure is absent from the index.
+- Assert the reference index groups every dispatched CLI command exactly once by task, following the
+  readable categorized-index model of <https://git-scm.com/docs> without inventing unsupported Git
+  commands.
+- Parse generated HTML and assert common topic navigation, task-led landing links, breadcrumbs, and
+  the absence of the full file list from ordinary page sidebars.
+- Assert `AGENTS.html` appears only in contributor/agent reference routes, while the source catalogue
+  still contains every source required by #44.
+- Crawl every generated page and verify topic navigation on narrow screens as well as desktop CSS.
+- Confirm a new reader can reach installation, first publication, first clone, existing-Git usage,
+  and troubleshooting in at most two links from the landing page without recognizing a filename.
+
+## 7. Add the raven documentation identity — #50
+
+### Implementation
+
+1. Preserve the maintainer-supplied raven artwork in `assets/raven.svg` as the source of truth and
+   copy it to `docs/assets/raven.svg`. Its layered-wing silhouette supplies the messenger identity.
+   Record that provenance in the SVG; adapting accessibility and color schemes does not independently
+   prove originality. Keep the deployed asset free of embedded raster, scripts, fonts, and external
+   references.
+2. Use explicit high-contrast light/dark fills so the icon remains legible at favicon size and in
+   both color schemes. Include an SVG title/description where the image is meaningful; use empty
+   alternative text when the adjacent `got` wordmark already names it.
+3. Reference the local asset from `docs/index.html` and the generated page template: favicon,
+   header/brand, and landing-page hero. Add Open Graph/Twitter metadata with the absolute deployed
+   Pages image URL while keeping ordinary page references local.
+4. Add the raven beside the project title in `README.md` with a repository-relative image path that
+   the generator rewrites to the local asset. Keep the existing wordmark and task links primary.
+5. Extend asset copying and validation in `internal/docsgen`; do not add an image service or external
+   host dependency.
+
+### Verification
+
+- Parse the SVG as XML and check dimensions/view box, title/description, local-only references, and
+  absence of scripts/external URLs.
+- Assert every generated HTML page has a valid local favicon and branded navigation; assert the
+  landing page/README image resolves to the copied raven asset.
+- Check generated metadata and all image links during the normal full-site crawl.
+- Inspect the rendered SVG at 16/32 pixels and desktop header/hero sizes in both color schemes.
+
 ## Delivery and gates
 
-Implement as five focused, issue-linked commits in dependency order: **#46 behavior first**, then
-**#44 inventory**, **#48 existing-Git workflow**, **#45 default-first surfaces**, and **#47 generated
-terminal presentation** against the final procedures. Small test/documentation corrections within
-an issue belong with that issue; do not bundle protocol or dependency changes.
+Implement as focused, issue-linked commits in dependency order: **#46 behavior first**, then
+**#44 inventory**, **#48 existing-Git workflow**, **#45 default-first surfaces**, **#47 generated
+terminal presentation**, **#49 topic-led navigation**, and **#50 raven identity** against the final
+procedures. Small
+test/documentation corrections within an issue belong with that issue; do not bundle protocol or
+dependency changes.
 
 For each implementation commit:
 
@@ -298,6 +382,7 @@ For each implementation commit:
 5. Commit with the issue reference, push, and verify CI plus Pages. Close the issue with the commit
    hash and exact commands/results.
 
-The complete set is done only when all five issues have executable acceptance coverage, the ordinary
+The complete set is done only when all seven issues have executable acceptance coverage, the ordinary
 publisher/consumer and existing-Git procedures run without routine `--repo`/`--user`, every project
-Markdown source is present as linked local HTML, and CI/Pages confirm the final pushed commit.
+Markdown source is present as linked local HTML, readers navigate by topic rather than filename,
+and CI/Pages confirm the final pushed commit.

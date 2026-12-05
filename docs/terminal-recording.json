@@ -1,0 +1,693 @@
+{
+  "schema": 1,
+  "name": "current-directory-loopback-v1",
+  "description": "Real executions with isolated global identity, caches, and daemon state. Loopback listener and discovery flags are test-only; the temporary root is normalized to /work.",
+  "normalizations": [
+    "The recorder replaces only the temporary filesystem root with /work in displayed commands and output.",
+    "Comparison fingerprints normalize repository IDs, packed links, magnets, object hashes, ports, PIDs, versions, uptime, and transfer counters; rendered excerpts retain the captured values.",
+    "The consumer clone consumes the exact share token captured from publisher-publish; no locator is handwritten."
+  ],
+  "events": [
+    {
+      "id": "publisher-version",
+      "title": "Print the got version",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "version"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "got v0.1.2-168-gbdbc868-dirty\n",
+      "stderr": "",
+      "output": "got v0.1.2-168-gbdbc868-dirty\n",
+      "fingerprint": "b1c9d5150d6c015431589cc3b8d8ab3760a9d7634d610af98b71ef2f4ac46f25"
+    },
+    {
+      "id": "publisher-init",
+      "title": "Initialise a new repository",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "init"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "repository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\nkey /work/publisher/.git/got/keys/repository.mldsa87.pem\n",
+      "stderr": "",
+      "output": "repository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\nkey /work/publisher/.git/got/keys/repository.mldsa87.pem\n",
+      "fingerprint": "a73775a93b9f510e173437e78d922ded5a90ea7f205bba3d51b61a1f9253b3c1"
+    },
+    {
+      "id": "publisher-add",
+      "title": "Stage the first file",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "add",
+        "README.md"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "d4803ba8b7b947c4d95d07a7875fa8ec8654b3ab95bc702af54b1159f4625051"
+    },
+    {
+      "id": "publisher-commit",
+      "title": "Commit with global Git identity",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "commit",
+        "-m",
+        "first commit"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "452b6bb06b070a70fc41d26a7d238cce624831b9\n",
+      "stderr": "",
+      "output": "452b6bb06b070a70fc41d26a7d238cce624831b9\n",
+      "fingerprint": "77bf44a36e6d8780d3f1a790ba9abede13adaa83b728ffd80d62c7d323c03016"
+    },
+    {
+      "id": "publisher-status-nested",
+      "title": "Discover the repository from a nested directory",
+      "directory": "publisher/docs/guide",
+      "argv": [
+        "got",
+        "status"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "nothing to commit, working tree clean\n",
+      "stderr": "",
+      "output": "nothing to commit, working tree clean\n",
+      "fingerprint": "3d03b8d4bf33cf65c25e72e3ed182807a3ae61806e9ae393392d2a80c64d8038"
+    },
+    {
+      "id": "publisher-publish",
+      "title": "Publish and share sequence 1 (loopback recording)",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "publish",
+        "--listen",
+        "127.0.0.1:0",
+        "--offline",
+        "--no-tracker"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "share gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM\nrepository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\nsequence 1\nchunks 1 (new 1, already staged 0)\ninfohash c6e0d087f1f56fee11cb18a7cb95622d0d628dce\nmagnet magnet:?xt=urn:btih:c6e0d087f1f56fee11cb18a7cb95622d0d628dce\u0026dn=got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7.1.snapshot.json\u0026xl=10436\u0026x.pe=127.0.0.1:59651\npointer /work/publisher/.git/got/pointer.json\nseeders [127.0.0.1:59651]\nserving; press ctrl-c to stop\nto let someone else clone this repository, send them the line above starting with \"share\"\n",
+      "stderr": "",
+      "output": "share gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM\nrepository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\nsequence 1\nchunks 1 (new 1, already staged 0)\ninfohash c6e0d087f1f56fee11cb18a7cb95622d0d628dce\nmagnet magnet:?xt=urn:btih:c6e0d087f1f56fee11cb18a7cb95622d0d628dce\u0026dn=got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7.1.snapshot.json\u0026xl=10436\u0026x.pe=127.0.0.1:59651\npointer /work/publisher/.git/got/pointer.json\nseeders [127.0.0.1:59651]\nserving; press ctrl-c to stop\nto let someone else clone this repository, send them the line above starting with \"share\"\n",
+      "fingerprint": "fbab6d936e71c16e45320790eb29020ae954501f2fce3325d4b7148986a1a6b9"
+    },
+    {
+      "id": "consumer-clone",
+      "title": "Clone the exact shared token with an inferred destination",
+      "directory": "consumer root",
+      "argv": [
+        "got",
+        "clone",
+        "--offline",
+        "--no-tracker",
+        "gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "remote origin got::follow:gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM\n",
+      "stderr": "Cloning into 'got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7'...\n",
+      "output": "Cloning into 'got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7'...\nremote origin got::follow:gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM\n",
+      "fingerprint": "a9b186f7f731fcebdcb9b8a25b23eb51a53c844d160a4834f597729677b59c0f"
+    },
+    {
+      "id": "consumer-remote",
+      "title": "Inspect the follow origin",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "remote"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "origin\tgot::follow:gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM\n",
+      "stderr": "",
+      "output": "origin\tgot::follow:gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM\n",
+      "fingerprint": "661da02104944621d5de753e6bd7f4f989bfc2d1ffc83e9a98c1a641921bdf8e"
+    },
+    {
+      "id": "consumer-pull",
+      "title": "Pull in the inferred current checkout",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "pull"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "Already up to date.\n",
+      "stderr": "",
+      "output": "Already up to date.\n",
+      "fingerprint": "e901d4e9288adebccb83fa256857f3ef3b5851e9990af2bf8c037c4a4cf450cc"
+    },
+    {
+      "id": "publisher-daemon-status",
+      "title": "Inspect daemon seeding after foreground handoff",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "daemon",
+        "status"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "daemon running: pid 64076, version v0.1.2-168-gbdbc868-dirty, protocol 1, uptime 0s\ntrackers: disabled\nswarm: listening on 127.0.0.1:59650\n",
+      "stderr": "",
+      "output": "daemon running: pid 64076, version v0.1.2-168-gbdbc868-dirty, protocol 1, uptime 0s\ntrackers: disabled\nswarm: listening on 127.0.0.1:59650\n",
+      "fingerprint": "2b27212241667aebaccd529b5f7de55aee3fa5cb571a78571ad2a0b34f9f260d"
+    },
+    {
+      "id": "consumer-daemon-statistics",
+      "title": "Inspect verified consumer transfer totals",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "daemon",
+        "statistics"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 1, peers 0, announces 1, tracker_announcing 0\n",
+      "stderr": "",
+      "output": "verified downloaded 0 B, uploaded 0 B; repositories 1, torrents 1, peers 0, announces 1, tracker_announcing 0\n",
+      "fingerprint": "8303f36d1a7fb75371bddd8012dde2a301fc004ba0eb653c820127f6bb4ccab7"
+    },
+    {
+      "id": "consumer-cache-info",
+      "title": "Inspect the verified cache",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "cache",
+        "info"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "cache /work/consumer-cache\nchunks 1 packs 245 bytes\nrepositories 1 total 39796 bytes\nrepository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\n  sequence 1\n  snapshots 1 1\n  bytes 39551\n",
+      "stderr": "",
+      "output": "cache /work/consumer-cache\nchunks 1 packs 245 bytes\nrepositories 1 total 39796 bytes\nrepository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\n  sequence 1\n  snapshots 1 1\n  bytes 39551\n",
+      "fingerprint": "e5e794680b0dafc09fd88dafb6d06429370590b56de88d5b0cb42c48dc416895"
+    },
+    {
+      "id": "publisher-second-clone",
+      "title": "Create an authorized second publisher checkout",
+      "directory": "work root",
+      "argv": [
+        "got",
+        "clone",
+        "--pointer",
+        "/work/publisher/.git/got/pointer.json",
+        "--peer",
+        "127.0.0.1:59650",
+        "--offline",
+        "--no-tracker",
+        "/work/publisher-checkout"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "remote origin got::follow:/work/publisher/.git/got/pointer.json\n",
+      "stderr": "Cloning into '/work/publisher-checkout'...\n",
+      "output": "Cloning into '/work/publisher-checkout'...\nremote origin got::follow:/work/publisher/.git/got/pointer.json\n",
+      "fingerprint": "e1a6157a776ba60dfb4bdf4b0e9ffed0cdb807d77e72939c1eb7a298c2d452cd"
+    },
+    {
+      "id": "publisher-configure-push",
+      "title": "Configure the publisher push remote",
+      "directory": "second publisher",
+      "argv": [
+        "git",
+        "remote",
+        "set-url",
+        "origin",
+        "got::/work/publisher/.git/got/pointer.json"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "24e02116270fea5b89f85978e61cbdb5b07517a39d30fabd6ca927d4e2ee469f"
+    },
+    {
+      "id": "publisher-add-push",
+      "title": "Stage a publisher update",
+      "directory": "second publisher",
+      "argv": [
+        "got",
+        "add",
+        "pushed.txt"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "1dbab81b9f18a23b18fb607dbfa5a817674038f22faacbb77b90427928930018"
+    },
+    {
+      "id": "publisher-commit-push",
+      "title": "Commit the publisher update",
+      "directory": "second publisher",
+      "argv": [
+        "got",
+        "commit",
+        "-m",
+        "pushed commit"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "6e32d5d8094fc71e1579bd7e2661bf1d07fdb935\n",
+      "stderr": "",
+      "output": "6e32d5d8094fc71e1579bd7e2661bf1d07fdb935\n",
+      "fingerprint": "8a89a42cd8c650da3b7601bd0dec3e137dfe7e8e4ff80d648414be093246a63f"
+    },
+    {
+      "id": "publisher-push",
+      "title": "Push through the authenticated publisher daemon",
+      "directory": "second publisher",
+      "argv": [
+        "got",
+        "push",
+        "origin",
+        "main"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "To got::/work/publisher/.git/got/pointer.json\n   452b6bb..6e32d5d  main -\u003e main\n",
+      "output": "To got::/work/publisher/.git/got/pointer.json\n   452b6bb..6e32d5d  main -\u003e main\n",
+      "fingerprint": "05b5fcd8153aacfa43987b31f047ecf8da657c0d4ba755255f920c388cd5d188"
+    },
+    {
+      "id": "consumer-pull-update",
+      "title": "Pull sequence 2 with explicit loopback locators",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "pull",
+        "--pointer",
+        "/work/publisher/.git/got/pointer.json",
+        "--peer",
+        "127.0.0.1:59650",
+        "--offline",
+        "--no-tracker"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "from 452b6bb\nto 6e32d5d\nref refs/heads/main\nfast-forward 452b6bb..6e32d5d\n",
+      "stderr": "",
+      "output": "from 452b6bb\nto 6e32d5d\nref refs/heads/main\nfast-forward 452b6bb..6e32d5d\n",
+      "fingerprint": "3bb172cdd7de7b2b0e709ccb1417603c95fc0f1b409626414861195c99de3314"
+    },
+    {
+      "id": "consumer-config-name",
+      "title": "Set a consumer-local commit name",
+      "directory": "consumer",
+      "argv": [
+        "git",
+        "config",
+        "user.name",
+        "Documentation Consumer"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "7215cd59f4c9de79d52411288b8d6b3c318d78261df0a89aa1d4ba682b62948d"
+    },
+    {
+      "id": "consumer-config-email",
+      "title": "Set a consumer-local commit email",
+      "directory": "consumer",
+      "argv": [
+        "git",
+        "config",
+        "user.email",
+        "consumer@example.com"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "655a899f5d28e3b3a2626f25d5a8185c9841203508543628ddd8ef254cefbb92"
+    },
+    {
+      "id": "consumer-add-local",
+      "title": "Stage a consumer-local commit",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "add",
+        "local-note.txt"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "7408aef773e837d55b88d46980124630291ead06178f3315fc0861d2789587fa"
+    },
+    {
+      "id": "consumer-commit-local",
+      "title": "Commit consumer-local work",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "commit",
+        "-m",
+        "consumer note"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "ba0915d186a3bcf6d4cdca33f4ae2ebba7c260e0\n",
+      "stderr": "",
+      "output": "ba0915d186a3bcf6d4cdca33f4ae2ebba7c260e0\n",
+      "fingerprint": "7cea96274b2551a668a5597dae51d3f18ddcee16902dd65fde0f3f29e2a7d404"
+    },
+    {
+      "id": "publisher-add-second",
+      "title": "Stage another publisher update",
+      "directory": "second publisher",
+      "argv": [
+        "got",
+        "add",
+        "pushed-again.txt"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "996acb14bcf567a3f2c4e29459da665aca0ae76500dde0538b617cece322ef72"
+    },
+    {
+      "id": "publisher-commit-second",
+      "title": "Commit another publisher update",
+      "directory": "second publisher",
+      "argv": [
+        "got",
+        "commit",
+        "-m",
+        "second pushed commit"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "645d7061aafd9eadd5c4a935f5200186a7084e9d\n",
+      "stderr": "",
+      "output": "645d7061aafd9eadd5c4a935f5200186a7084e9d\n",
+      "fingerprint": "93b0dd40e9139ec077da8058f15126f9923fc53786d3196755b9ac8c572c5b44"
+    },
+    {
+      "id": "publisher-push-second",
+      "title": "Publish sequence 3 by authenticated push",
+      "directory": "second publisher",
+      "argv": [
+        "got",
+        "push",
+        "origin",
+        "main"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "To got::/work/publisher/.git/got/pointer.json\n   6e32d5d..645d706  main -\u003e main\n",
+      "output": "To got::/work/publisher/.git/got/pointer.json\n   6e32d5d..645d706  main -\u003e main\n",
+      "fingerprint": "71f873a5d0b8cccaad3eab1a357732ac40f871952a7d3a14706d2b2f5f8460fc"
+    },
+    {
+      "id": "consumer-diverged",
+      "title": "Expect a diverged pull to preserve local work",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "pull",
+        "--pointer",
+        "/work/publisher/.git/got/pointer.json",
+        "--peer",
+        "127.0.0.1:59650",
+        "--offline",
+        "--no-tracker"
+      ],
+      "exit_status": 1,
+      "expected_status": 1,
+      "stdout": "",
+      "stderr": "got: main and the snapshot have diverged; run 'got pull --merge' to create a merge commit, or 'got rebase' to replay main onto it\n",
+      "output": "got: main and the snapshot have diverged; run 'got pull --merge' to create a merge commit, or 'got rebase' to replay main onto it\n",
+      "fingerprint": "3159d3ac46dc8af7c0fcc179d97037a6258678a1a047ce589359f0f16e9e0c75"
+    },
+    {
+      "id": "consumer-rebase",
+      "title": "Replay the local commit onto the publisher tip",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "rebase"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "rebased 1 commit(s) onto fc26b1c\n",
+      "stderr": "",
+      "output": "rebased 1 commit(s) onto fc26b1c\n",
+      "fingerprint": "3f8030b411720ec129119625995ec461809abfaa56fc8e38690539dfa7c4e969"
+    },
+    {
+      "id": "consumer-read-only",
+      "title": "Expect an anonymous publisher write to fail",
+      "directory": "consumer",
+      "argv": [
+        "git",
+        "push",
+        "got::/work/publisher/.git/got/pointer.json",
+        "main"
+      ],
+      "exit_status": 128,
+      "expected_status": 128,
+      "stdout": "",
+      "stderr": "git-remote-got: rpc error: code = PermissionDenied desc = remote is read-only: the daemon serving this pointer does not accept pushes\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+      "output": "git-remote-got: rpc error: code = PermissionDenied desc = remote is read-only: the daemon serving this pointer does not accept pushes\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n",
+      "fingerprint": "7930aeab07e35214856f26367222f28308565f73189da4e1f7d2f3245df9c053"
+    },
+    {
+      "id": "consumer-fsck",
+      "title": "Verify the rebased Git repository",
+      "directory": "consumer",
+      "argv": [
+        "git",
+        "fsck",
+        "--strict",
+        "--no-dangling",
+        "--no-progress"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "024e7c6eacb76ed30818fcf8a7bc8bfa306160313dd9581bd1955f828341748c"
+    },
+    {
+      "id": "consumer-seed",
+      "title": "Seed the verified cache explicitly (loopback recording)",
+      "directory": "consumer",
+      "argv": [
+        "got",
+        "seed",
+        "--listen",
+        "127.0.0.1:0",
+        "--offline",
+        "--no-tracker"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "cache /work/consumer-cache\ntorrents 4\nseeders [127.0.0.1:59681 127.0.0.1:59681 127.0.0.1:59682 127.0.0.1:59682]\ntorrent 36d1db38aea654d1c9fc4f2e61fc555b3ff0b84d\ntorrent 47e1ded6bbce60ecac8ec5c4841981a3637f7562\ntorrent c6e0d087f1f56fee11cb18a7cb95622d0d628dce\ntorrent cbfc793a063dcf9f607ebbf6a2be959df7a226c5\nserving; press ctrl-c to stop\n",
+      "stderr": "got: serving without announcing: discovery is off\n",
+      "output": "got: serving without announcing: discovery is off\ncache /work/consumer-cache\ntorrents 4\nseeders [127.0.0.1:59681 127.0.0.1:59681 127.0.0.1:59682 127.0.0.1:59682]\ntorrent 36d1db38aea654d1c9fc4f2e61fc555b3ff0b84d\ntorrent 47e1ded6bbce60ecac8ec5c4841981a3637f7562\ntorrent c6e0d087f1f56fee11cb18a7cb95622d0d628dce\ntorrent cbfc793a063dcf9f607ebbf6a2be959df7a226c5\nserving; press ctrl-c to stop\n",
+      "fingerprint": "0bbec937cbd28ee29d66dd90db41a7b45aa17dd9e84343041b8fdf6ae94e4d69"
+    },
+    {
+      "id": "publisher-daemon-stop",
+      "title": "Stop publisher daemon seeding deliberately",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "daemon",
+        "stop"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "daemon stopped\n",
+      "stderr": "",
+      "output": "daemon stopped\n",
+      "fingerprint": "da1afebc9e031eb5072f4cbe7d90d2177f6c7a171641d9d6fdf47e8cbc67c8e1"
+    },
+    {
+      "id": "publisher-serve",
+      "title": "Recover recorded publications with got serve",
+      "directory": "publisher",
+      "argv": [
+        "got",
+        "serve",
+        "--listen",
+        "127.0.0.1:0",
+        "--offline",
+        "--no-tracker"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "share gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfA5BTBROQE_SzexaFBRutXVuhurrKAQR_AAAB6SM\nrepository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\nsequence 3\nchunks 1 (new 0, already staged 1)\ninfohash 905305139013f4b37b1685051bad5d5ba1babaca\nmagnet magnet:?xt=urn:btih:905305139013f4b37b1685051bad5d5ba1babaca\u0026dn=got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7.3.snapshot.json\u0026xl=10498\u0026x.pe=127.0.0.1:59683\npointer /work/publisher/.git/got/pointer.json\nseeders [127.0.0.1:59683]\npublications [1 2 3]\nserving; press ctrl-c to stop\nto let someone else clone this repository, send them the line above starting with \"share\"\n",
+      "stderr": "",
+      "output": "share gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfA5BTBROQE_SzexaFBRutXVuhurrKAQR_AAAB6SM\nrepository got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7\nsequence 3\nchunks 1 (new 0, already staged 1)\ninfohash 905305139013f4b37b1685051bad5d5ba1babaca\nmagnet magnet:?xt=urn:btih:905305139013f4b37b1685051bad5d5ba1babaca\u0026dn=got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7.3.snapshot.json\u0026xl=10498\u0026x.pe=127.0.0.1:59683\npointer /work/publisher/.git/got/pointer.json\nseeders [127.0.0.1:59683]\npublications [1 2 3]\nserving; press ctrl-c to stop\nto let someone else clone this repository, send them the line above starting with \"share\"\n",
+      "fingerprint": "6b72bebefc9612209553f31636cfb979a27a60b6b947072967a345e497c976aa"
+    },
+    {
+      "id": "existing-git-create",
+      "title": "Create a practice checkout with canonical Git",
+      "directory": "work root",
+      "argv": [
+        "git",
+        "init",
+        "-b",
+        "trunk",
+        "existing"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "Initialized empty Git repository in /work/existing/.git/\n",
+      "stderr": "",
+      "output": "Initialized empty Git repository in /work/existing/.git/\n",
+      "fingerprint": "37796c54f144b1a76ac1586523f0541bd6f1ad223461352d578c0355cec473ff"
+    },
+    {
+      "id": "existing-git-add",
+      "title": "Stage with canonical Git",
+      "directory": "existing Git publisher",
+      "argv": [
+        "git",
+        "add",
+        "README.md"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "c5be22d1fd4c481adbe56d3b29773609ba87fd6f5ff1d4239a3c43cb4e6856c5"
+    },
+    {
+      "id": "existing-git-commit",
+      "title": "Commit with canonical Git",
+      "directory": "existing Git publisher",
+      "argv": [
+        "git",
+        "commit",
+        "-m",
+        "initial Git commit"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "[trunk (root-commit) 1186fab] initial Git commit\n 1 file changed, 1 insertion(+)\n create mode 100644 README.md\n",
+      "stderr": "",
+      "output": "[trunk (root-commit) 1186fab] initial Git commit\n 1 file changed, 1 insertion(+)\n create mode 100644 README.md\n",
+      "fingerprint": "fccf05b8f96ec0274ec30e0813025452c5b953fcdc07e51b74b45c3b873ca854"
+    },
+    {
+      "id": "existing-git-init",
+      "title": "Add got to the existing Git checkout",
+      "directory": "existing Git publisher",
+      "argv": [
+        "got",
+        "init"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "repository got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6\nkey /work/existing/.git/got/keys/repository.mldsa87.pem\n",
+      "stderr": "",
+      "output": "repository got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6\nkey /work/existing/.git/got/keys/repository.mldsa87.pem\n",
+      "fingerprint": "9f3329601cef9e5530b4b1d022ec52c3b38ca221fe2c1ce7d62e67ec408773c6"
+    },
+    {
+      "id": "existing-git-init-again",
+      "title": "Repeat additive got initialisation",
+      "directory": "existing Git publisher",
+      "argv": [
+        "got",
+        "init"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "repository got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6\nkey /work/existing/.git/got/keys/repository.mldsa87.pem\n",
+      "stderr": "",
+      "output": "repository got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6\nkey /work/existing/.git/got/keys/repository.mldsa87.pem\n",
+      "fingerprint": "92a76796b6a754da1ee8e663bf17ef758af8c4fec63fc731b3283cd6f26f2f7b"
+    },
+    {
+      "id": "existing-git-publish",
+      "title": "Publish the existing Git repository",
+      "directory": "existing Git publisher",
+      "argv": [
+        "got",
+        "publish",
+        "--listen",
+        "127.0.0.1:0",
+        "--offline",
+        "--no-tracker"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "share gotp1:ASNp8owJtxgM4NscYIO4Tz9As4u-T9yOJGlJmAnlKxCe6A8yZWSYB5qhmlsv7Yk2t4BthX5sY6asNADw6qlXTvmIfT5XD6ALJM38GMoGr9heAZParjSCIBNh7dIQMqMcDL-sh5AbAQR_AAAB6SU\nrepository got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6\nsequence 1\nchunks 1 (new 1, already staged 0)\ninfohash 93daae3482201361edd21032a31c0cbfac87901b\nmagnet magnet:?xt=urn:btih:93daae3482201361edd21032a31c0cbfac87901b\u0026dn=got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6.1.snapshot.json\u0026xl=10438\u0026x.pe=127.0.0.1:59685\npointer /work/existing/.git/got/pointer.json\nseeders [127.0.0.1:59685]\nserving; press ctrl-c to stop\nto let someone else clone this repository, send them the line above starting with \"share\"\n",
+      "stderr": "",
+      "output": "share gotp1:ASNp8owJtxgM4NscYIO4Tz9As4u-T9yOJGlJmAnlKxCe6A8yZWSYB5qhmlsv7Yk2t4BthX5sY6asNADw6qlXTvmIfT5XD6ALJM38GMoGr9heAZParjSCIBNh7dIQMqMcDL-sh5AbAQR_AAAB6SU\nrepository got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6\nsequence 1\nchunks 1 (new 1, already staged 0)\ninfohash 93daae3482201361edd21032a31c0cbfac87901b\nmagnet magnet:?xt=urn:btih:93daae3482201361edd21032a31c0cbfac87901b\u0026dn=got1enu7fdajw4mazyg3drqihocph5alhc56j7oi4jdjjgmatzjlccpoqdzsmvsjqb42ugnfwl7nre3lpadnqv7gyy5gvq2ab4hkvflu56mipu7fod5abmsm37ayzidk7wc6.1.snapshot.json\u0026xl=10438\u0026x.pe=127.0.0.1:59685\npointer /work/existing/.git/got/pointer.json\nseeders [127.0.0.1:59685]\nserving; press ctrl-c to stop\nto let someone else clone this repository, send them the line above starting with \"share\"\n",
+      "fingerprint": "b2421aace55740ffbde004b2c9a25f86b3bc9a2ba902f7d0d6f352a7729a1ff4"
+    },
+    {
+      "id": "existing-git-clone",
+      "title": "Clone the publication with canonical Git",
+      "directory": "work root",
+      "argv": [
+        "git",
+        "clone",
+        "got::/work/existing/.git/got/pointer.json",
+        "/work/existing-consumer"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "Cloning into '/work/existing-consumer'...\n",
+      "output": "Cloning into '/work/existing-consumer'...\n",
+      "fingerprint": "3761197c8be0f153d4c68d48ea794e3ceee27216fb25a1ab98dbcfd46e83e19f"
+    },
+    {
+      "id": "existing-git-fsck",
+      "title": "Verify the canonical Git clone",
+      "directory": "existing Git consumer",
+      "argv": [
+        "git",
+        "fsck",
+        "--strict",
+        "--no-dangling",
+        "--no-progress"
+      ],
+      "exit_status": 0,
+      "expected_status": 0,
+      "stdout": "",
+      "stderr": "",
+      "output": "",
+      "fingerprint": "d0c0fa0f610b4108b8e0639d5858e9bdfac781ac0160fb09852f94055c68d6d4"
+    }
+  ]
+}

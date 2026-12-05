@@ -33,3 +33,21 @@
 - Show a workflow in which `got` provides sharing and distribution while the user continues working with Git.
 - Show how to use `got` directly with familiar Git commands and workflows.
 - Keep these examples within the simple-first approach: ordinary defaults first, advanced overrides only when necessary.
+
+## 6. The website must be organized around topics, not repository files
+
+- Organize navigation around reader goals and audiences: getting started, publishing, consuming, existing Git repositories, operations, concepts/security, and reference.
+- Build coherent topic pages rather than presenting a sorted list of Markdown filenames as the website structure.
+- Make **Quick start** a short task index: each item, such as **Publish an existing Git repository**, opens a dedicated focused page.
+- Split new-repository, existing-Git, consumer, and advanced push workflows into separate pages instead of one long quickstart.
+- Follow the [Git documentation style](https://git-scm.com/docs): concise categorized indexes, descriptive headings, focused destination pages, and a separately grouped command reference.
+- Do not present contributor/agent instructions such as `AGENTS.md` as ordinary user documentation.
+- Keep source provenance and a secondary source catalogue available without making them the primary navigation.
+- Preserve complete local rendering and working links while ensuring readers can find tasks without knowing the repository layout.
+
+## 7. Give got a recognizable raven icon
+
+- Create an original stylized raven icon for `got`, playing on goth/GOT and ravens as messengers.
+- Use the local SVG for the favicon, site brand, landing page, and appropriate README/social presentation.
+- Keep the icon readable in light and dark themes, accessible, and secondary to the task-led documentation.
+- Do not depend on external image hosts or copy an existing show, project, or vendor mark.

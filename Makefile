@@ -58,7 +58,7 @@ PROTOC_GEN_GO_GRPC := $(GOBIN)/protoc-gen-go-grpc
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
 LDFLAGS := -X github.com/pijalu/got/internal/version.stamped=$(VERSION)
 
-.PHONY: all build cross install tools test check vet lint license loc proto site e2e clean
+.PHONY: all build cross install tools test check vet lint license loc proto site terminals terminals-check record-terminals record-terminals-check e2e clean
 
 all: check
 
@@ -93,6 +93,22 @@ test:
 # before producing the artifact used by local previews and GitHub Pages.
 site:
 	$(GO) run ./cmd/gotdocs -source . -output dist/site
+
+terminals:
+	$(GO) run ./cmd/gotdocs terminals -source .
+
+terminals-check:
+	$(GO) run ./cmd/gotdocs terminals -source . -check
+
+# Re-execute the real loopback workflows and regenerate every named terminal block.
+record-terminals: build
+	@work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT INT TERM; \
+	$(GO) run ./cmd/gotdocs record -work "$$work" -bin $(BIN) -output docs/terminal-recording.json
+	$(MAKE) terminals
+
+record-terminals-check: build
+	@work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT INT TERM; \
+	$(GO) run ./cmd/gotdocs record -check -work "$$work" -bin $(BIN) -output docs/terminal-recording.json
 
 # tools installs any pinned binary that is missing from GOBIN or was built
 # from a different version, then proves every installed binary really is the
@@ -169,7 +185,7 @@ loc:
 license:
 	@sh scripts/license-check.sh
 
-check: vet lint license test cross site
+check: vet lint license test cross terminals-check site
 
 # proto lints and regenerates the control protocol from proto/gotd/v1. It
 # uses the pinned tools from `make tools` and prepends the SPDX header to the
@@ -183,7 +199,7 @@ proto:
 	$(GO) fmt ./internal/gotd/...
 
 # end-to-end tests drive real git + loopback torrents; they are tagged e2e.
-e2e:
+e2e: record-terminals-check
 	# The full loopback suite takes ~13 minutes on a fast laptop and CI runners
 	# are slower; go's default 10m test timeout cuts it off mid-suite.
 	$(GO) test -tags e2e ./... -count=1 -run 'E2E' -v -timeout 25m

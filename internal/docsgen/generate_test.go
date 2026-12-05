@@ -243,6 +243,8 @@ func TestGenerateRewritesRelativeLinksAndChecksFragments(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, "docs/index.html"), `<!doctype html><html><body><a href="https://github.com/pijalu/got/blob/main/docs/guide.md#second-heading">Guide</a><!-- GOT_TOPIC_NAVIGATION --></body></html>`)
 	writeTestFile(t, filepath.Join(root, "docs/navigation.json"), `{"topics":[{"id":"getting-started","title":"Getting started","items":[{"label":"Guide","source":"docs/guide.md"},{"label":"Quick start","source":"docs/quickstart.md"},{"label":"Readme","source":"README.md"}]},{"id":"reference","title":"Reference","items":[{"label":"Reference","source":"docs/reference.md"},{"label":"Agent","source":"AGENTS.md"},{"label":"Skill","source":"skills/got/SKILL.md"},{"label":"License","source":"LICENSE"}]}]}`)
 	writeTestFile(t, filepath.Join(root, "docs/assets/site.css"), "body{}\n")
+	writeTestFile(t, filepath.Join(root, "docs/assets/terminal.js"), "// terminal controls\n")
+	writeTestFile(t, filepath.Join(root, "assets/raven.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n")
 	out := filepath.Join(t.TempDir(), "site")
 	if _, err := Generate(root, out); err != nil {
 		t.Fatalf("Generate: %v", err)

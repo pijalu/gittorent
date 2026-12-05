@@ -9,6 +9,13 @@ token, without the word `share`, truncation, or an ellipsis.
 got clone 'gotp1:…'
 ```
 
+<!-- GOT_TERMINAL:consumer-clone -->
+<div class="terminal" data-terminal-id="consumer-clone" data-expected-status="0"><div class="terminal-meta"><span><strong>Clone the exact shared token with an inferred destination</strong> · <code>consumer-clone</code> · consumer root</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for consumer-clone">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal consumer-clone"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got clone --offline --no-tracker gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM</span></span>
+<span class="terminal-line terminal-output">Cloning into &#39;got1ml7ypvsdozmnivsvv2r67ehqqcqkcanmppi66yf6hwxyefg7haktsk27wti6p2quuukwqrotjlasotete3w7nj63tta7kxyc5iardm3pmlbkege653cjja3avuk3deu7&#39;...</span>
+<span class="terminal-line terminal-output">remote origin got::follow:gotp1:AWL_h9ZDdljUVlWuo--Q8ICgoQGse9HvYL49r4IU3zgVOStftNHn6hSlFWhF00rBJ0yTJu32p9ucwfVfAuoBEbNvYsKiGJ7uxJSDYK0VsZKfAcbg0Ifx9W_uEcsYp8uVYi0NYo3OAQR_AAAB6QM</span>
+</code></pre><p class="terminal-status">Expected and actual exit status: 0; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
+
 Like `git clone`, got chooses the destination when you omit it: the canonical `got1` repository ID.
 The command prints that directory in its `Cloning into 'got1…'` line. This avoids using a display
 name, pointer filename, or snapshot filename as an untrusted path. To choose your own destination,
@@ -35,6 +42,12 @@ key is transferred, so this checkout cannot publish over the publisher's identit
 got pull
 ```
 
+<!-- GOT_TERMINAL:consumer-pull -->
+<div class="terminal" data-terminal-id="consumer-pull" data-expected-status="0"><div class="terminal-meta"><span><strong>Pull in the inferred current checkout</strong> · <code>consumer-pull</code> · consumer</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for consumer-pull">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal consumer-pull"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got pull</span></span>
+<span class="terminal-line terminal-output">Already up to date.</span>
+</code></pre><p class="terminal-status">Expected and actual exit status: 0; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
+
 `Already up to date.` is a successful no-op. If your local commits and the publisher have diverged,
 `got pull` records the new origin tip without discarding your work. Choose one reconciliation:
 
@@ -43,6 +56,12 @@ got rebase
 # Or retain both histories instead:
 got pull --merge
 ```
+
+<!-- GOT_TERMINAL:consumer-diverged -->
+<div class="terminal expected-failure" data-terminal-id="consumer-diverged" data-expected-status="1"><div class="terminal-meta"><span><strong>Expect a diverged pull to preserve local work</strong> · <code>consumer-diverged</code> · consumer</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for consumer-diverged">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal consumer-diverged"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got pull --pointer /work/publisher/.git/got/pointer.json --peer 127.0.0.1:59650 --offline --no-tracker</span></span>
+<span class="terminal-line terminal-output">got: main and the snapshot have diverged; run &#39;got pull --merge&#39; to create a merge commit, or &#39;got rebase&#39; to replay main onto it</span>
+</code></pre><p class="terminal-status">Expected failure; actual exit status: 1; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
 
 Rebase preserves authors and messages but creates new local commit IDs. Neither option grants write
 permission for the upstream repository.

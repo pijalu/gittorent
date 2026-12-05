@@ -6,11 +6,12 @@ your `.git` directory, what you can and cannot share today, and every error you 
 to hit. For cloning on the consumer side see [`../README.md`](../README.md);
 for the normative protocol decisions see [`plan.md`](plan.md).
 
-Every command below was run against a real repository and its output is pasted verbatim from
-that run (git 2.56.1, go1.27.4, macOS arm64). The demo repository was created at
-`/tmp/got-g6/demo` with pointers under `/tmp/got-g6/`; substitute your own
-paths. Commands appear exactly as executed, so `/tmp/...` paths show up in both command and
-output.
+The `console` blocks below are **historical protocol-v1 development captures**, not output claimed
+from the current build. Each was run against a real repository and its output was pasted verbatim
+from that run (git 2.56.1, go1.27.4, macOS arm64). The demo repository was created at
+`/tmp/got-g6/demo` with pointers under `/tmp/got-g6/`; substitute your own paths. Commands appear
+exactly as executed, so `/tmp/...` paths show up in both command and output. For current, replayable
+named executions and expected failures, use the [real terminal recording](quickstart-transcript.md).
 
 ---
 

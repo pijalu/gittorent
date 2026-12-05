@@ -37,7 +37,10 @@ func TestCommandReferenceIndexesEveryCommandExactlyOnce(t *testing.T) {
 			t.Errorf("command reference lacks task category %q", heading)
 		}
 	}
-	invocations := regexp.MustCompile("`got ([a-z][a-z0-9-]*)[^`]*`").FindAllStringSubmatch(text, -1)
+	// Count only the command-index categories. Later focused prose may show
+	// additional invocations without creating a second index entry.
+	index := strings.Split(text, "## Diagnostic verbosity")[0]
+	invocations := regexp.MustCompile("`got ([a-z][a-z0-9-]*)[^`]*`").FindAllStringSubmatch(index, -1)
 	counts := make(map[string]int)
 	for _, match := range invocations {
 		counts[match[1]]++

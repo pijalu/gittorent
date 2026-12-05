@@ -27,6 +27,13 @@ git commit -m "publisher update"
 got push origin main
 ```
 
+<!-- GOT_TERMINAL:publisher-push -->
+<div class="terminal" data-terminal-id="publisher-push" data-expected-status="0"><div class="terminal-meta"><span><strong>Push through the authenticated publisher daemon</strong> · <code>publisher-push</code> · second publisher</span><button class="terminal-copy" type="button" data-terminal-copy aria-label="Copy command for publisher-push">Copy command</button></div><pre class="terminal-screen" tabindex="0" aria-label="Recorded terminal publisher-push"><code><span class="terminal-line terminal-command"><span class="terminal-prompt" aria-hidden="true">jon@thewall:~$</span> <span class="terminal-command-text">got push origin main</span></span>
+<span class="terminal-line terminal-output">To got::/work/publisher/.git/got/pointer.json</span>
+<span class="terminal-line terminal-output">   452b6bb..6e32d5d  main -&gt; main</span>
+</code></pre><p class="terminal-status">Expected and actual exit status: 0; <span class="terminal-copy-status" aria-live="polite"></span></p></div>
+<!-- /GOT_TERMINAL -->
+
 The daemon checks the update, signs the next sequence, rewrites the pointer, and seeds the new
 publication. Consumers then run `got pull` or `git pull`.
 
