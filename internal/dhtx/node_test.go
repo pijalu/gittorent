@@ -14,7 +14,7 @@ import (
 	"github.com/anacrolix/dht/v2/krpc"
 	"github.com/anacrolix/torrent/bencode"
 
-	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/got/internal/identity"
 )
 
 // discoveryTimeout bounds one discovery round in tests. Loopback answers in

@@ -10,10 +10,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/source"
-	"github.com/pijalu/gittorent/internal/trackerlist"
+	"github.com/pijalu/got/internal/fetch"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/source"
+	"github.com/pijalu/got/internal/trackerlist"
 )
 
 // The job RPCs (plan/daemon.md §9): Pull and Publish are scheduled daemon

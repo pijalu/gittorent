@@ -18,7 +18,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/got/internal/fsx"
 )
 
 // Format is the on-disk schema version for both records.

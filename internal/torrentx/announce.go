@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/anacrolix/upnp"
-	"github.com/pijalu/gittorent/internal/logx"
+	"github.com/pijalu/got/internal/logx"
 )
 
 // This file answers one question: what address should a publication advertise, so

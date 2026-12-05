@@ -17,10 +17,10 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // ErrRefMismatch reports a mirror whose refs disagree with the signed snapshot.

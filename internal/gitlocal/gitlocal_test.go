@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // TestGoGitRepositoryIsReadableByCanonicalGit is the outbound half of the

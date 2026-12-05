@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/got/internal/artifact"
 )
 
 // TestEngineReleaseRootLeavesFilesRemovable pins the storage contract the

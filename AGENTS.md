@@ -198,16 +198,16 @@ Rules:
 
 ## Install & release
 
-The module path is `github.com/pijalu/gittorent`, which **must stay byte-equal to the repository
-path** (`github.com/pijalu/gittorent`); Go resolves `go install` through that path, and a mismatch
+The module path is `github.com/pijalu/got`, which **must stay byte-equal to the repository
+path** (`github.com/pijalu/got`); Go resolves `go install` through that path, and a mismatch
 only surfaces as a confusing `not found` at install time. No major-version suffix is used while
 the module is `v0`/`v1`; a `v2`+ tag requires a `/v2` module path change.
 
 Users install without a checkout:
 
 ```sh
-go install github.com/pijalu/gittorent/cmd/got@latest
-go install github.com/pijalu/gittorent/cmd/git-remote-got@latest
+go install github.com/pijalu/got/cmd/got@latest
+go install github.com/pijalu/got/cmd/git-remote-got@latest
 ```
 
 That only works when a **semver tag exists on the pushed default branch**. With no tag, `@latest`
@@ -227,8 +227,8 @@ Release procedure (releasing *is* tagging — `.github/workflows/release.yml` ke
 4. Verify the module proxy picked the tag up:
 
    ```sh
-   curl -fsS https://proxy.golang.org/github.com/pijalu/gittorent/@latest   # {"Version":"vX.Y.Z",...}
-   GOBIN=$(mktemp -d) GOMODCACHE=$(mktemp -d) go install github.com/pijalu/gittorent/cmd/got@latest
+   curl -fsS https://proxy.golang.org/github.com/pijalu/got/@latest   # {"Version":"vX.Y.Z",...}
+   GOBIN=$(mktemp -d) GOMODCACHE=$(mktemp -d) go install github.com/pijalu/got/cmd/got@latest
    ```
 
    The proxy resolves a new tag within minutes. Caveat: querying `@latest` before the first tag
@@ -259,14 +259,14 @@ must also be enabled once for the `github-pages` environment to exist; enabling 
 API call, and `configure-pages` fails with `Get Pages site failed … HTTP 404` until it is done:
 
 ```sh
-gh api -X POST repos/pijalu/gittorent/pages -f build_type=workflow
-gh api repos/pijalu/gittorent/pages   # confirms "build_type":"workflow"
+gh api -X POST repos/pijalu/got/pages -f build_type=workflow
+gh api repos/pijalu/got/pages   # confirms "build_type":"workflow"
 ```
 
 `GITHUB_TOKEN` cannot do this (`enablement: true` needs admin rights), so it stays a maintainer
 action. The site then serves
-`docs/` at `https://pijalu.github.io/gittorent/`; links to the markdown sources point at
-`github.com/pijalu/gittorent/blob/main/docs/...` because Pages would serve `.md` files as raw
+`docs/` at `https://pijalu.github.io/got/`; links to the markdown sources point at
+`github.com/pijalu/got/blob/main/docs/...` because Pages would serve `.md` files as raw
 text.
 
 Every code block on the site is a transcript of a real run — update the HTML when a command's

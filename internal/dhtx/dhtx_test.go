@@ -11,7 +11,7 @@ import (
 
 	"github.com/anacrolix/torrent/bencode"
 
-	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/got/internal/identity"
 )
 
 // snapshotHash is a syntactically valid info-hash used across the unit tests.

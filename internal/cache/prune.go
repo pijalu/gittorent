@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/chunk"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/got/internal/chunk"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/fsx"
 )
 
 // Removal is one path a prune deleted, or would delete with DryRun.

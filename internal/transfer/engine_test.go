@@ -26,9 +26,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/torrentx"
-	"github.com/pijalu/gittorent/internal/transfer"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/torrentx"
+	"github.com/pijalu/got/internal/transfer"
 )
 
 // stageArtifact stages one artifact of the given size into its own staging

@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Pierre Poissinger
 // SPDX-License-Identifier: GPL-3.0-or-later
-// gittorrent daemon control protocol, version 1.
+// got daemon control protocol, version 1.
 //
 // The service is deliberately narrower than "run any got command": it exposes
 // health, status, statistics, stop, registry administration, and named

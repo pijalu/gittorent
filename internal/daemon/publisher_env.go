@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/gitops"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/gitops"
 )
 
 // The receive-pack phases drive Git with a quarantine environment: object

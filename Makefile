@@ -56,7 +56,7 @@ PROTOC_GEN_GO_GRPC := $(GOBIN)/protoc-gen-go-grpc
 # marker. Binaries installed with `go install module@version` do not need this:
 # they fall back to the module version embedded by the go command.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
-LDFLAGS := -X github.com/pijalu/gittorent/internal/version.stamped=$(VERSION)
+LDFLAGS := -X github.com/pijalu/got/internal/version.stamped=$(VERSION)
 
 .PHONY: all build cross install tools test check vet lint license loc proto site e2e clean
 

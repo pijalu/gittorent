@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
-	"github.com/pijalu/gittorent/internal/transfer"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
+	"github.com/pijalu/got/internal/transfer"
 )
 
 type fixture struct {

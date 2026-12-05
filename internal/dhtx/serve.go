@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/swarm"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/swarm"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // This file is the serving half of a DHT resolution: the single torrent peer a

@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 var (

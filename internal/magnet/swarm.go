@@ -9,8 +9,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/pijalu/gittorent/internal/swarm"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/swarm"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // Swarm is what a magnet source needs when its link names no peers: who holds

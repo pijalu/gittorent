@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/testtracker"
-	"github.com/pijalu/gittorent/internal/torrentfile"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/testtracker"
+	"github.com/pijalu/got/internal/torrentfile"
 )
 
 type trackerPointer struct {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // TestMergeFastForwardAgreesWithCanonicalGit advances main through go-git and lets

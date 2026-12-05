@@ -13,7 +13,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-const projectGitHubPrefix = "/pijalu/gittorent/"
+const projectGitHubPrefix = "/pijalu/got/"
 
 func rewritePageLinks(page []byte, source, output string, documents map[string]document) ([]byte, error) {
 	root, err := html.Parse(strings.NewReader(string(page)))

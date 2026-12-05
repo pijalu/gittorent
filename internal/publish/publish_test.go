@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/state"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/state"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 type fixture struct {

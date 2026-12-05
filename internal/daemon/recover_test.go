@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // ingestArtifact writes one real artifact (a pack file plus its metainfo)

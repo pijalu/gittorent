@@ -15,7 +15,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/pijalu/gittorent/internal/testtracker"
+	"github.com/pijalu/got/internal/testtracker"
 )
 
 func main() {

@@ -14,8 +14,8 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/go-git/go-git/v6/plumbing/storer"
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/refs"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/refs"
 )
 
 // Backend answers gitops.Ops on go-git, so publish, resolve and clone work on a

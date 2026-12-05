@@ -1,7 +1,7 @@
 name: release
 
 # Releasing is tagging: an annotated vX.Y.Z tag on main is the release trigger.
-# The module path (github.com/pijalu/gittorent) must stay equal to the repository
+# The module path (github.com/pijalu/got) must stay equal to the repository
 # path, otherwise `go install` cannot resolve it.
 on:
   push:

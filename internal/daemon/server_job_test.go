@@ -16,7 +16,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // maxLocatorChars is defined in server_job.go (production bound); the tests

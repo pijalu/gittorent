@@ -7,7 +7,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/got/internal/pointer"
 )
 
 // This file is the consumer-side source contract: what a resolver has to provide,

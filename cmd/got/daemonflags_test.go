@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/daemon"
+	"github.com/pijalu/got/internal/daemon"
 )
 
 // daemonFlagCommands are the commands plan/daemon.md §8 puts under daemon

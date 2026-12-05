@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // TestNormalizeMergesEverySource is the peer-acquisition contract: three sources,

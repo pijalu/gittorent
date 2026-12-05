@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // TestE2ERemoteDaemonPushNeedsAdmin is the M26 remote half (§12.1, §12.4): an

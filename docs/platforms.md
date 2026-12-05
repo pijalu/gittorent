@@ -137,7 +137,7 @@ Real output, this repository at sequence 1 (paths and repository/packed identifi
 ```
 $ make e2e-network
 e2e: building got and git-remote-got for the host and for linux/arm64
-e2e: publishing /Users/you/src/gittorrent
+e2e: publishing /Users/you/src/got
 sequence 1
 e2e: announces 192.168.0.137:59761 (dialable, not loopback, not wildcard)
 e2e: listen sockets for pid 23118:
@@ -183,13 +183,13 @@ wan (198.51.100.2) ─── router (198.51.100.1 / 10.9.0.1) ─── lan (10.
 
 The router masquerades outbound traffic, forwards TCP 7000 to the publisher at `10.9.0.2:6881`,
 drops private addresses arriving from outside, and deliberately **does not hairpin** — the
-condition behind [#12](https://github.com/pijalu/gittorent/issues/12). Nothing on the host's
+condition behind [#12](https://github.com/pijalu/got/issues/12). Nothing on the host's
 network is touched: every interface lives inside the container's own kernel.
 
 ```
 $ make e2e-nat
 nat: building got for the host (initialisation) and for linux/arm64 (the container)
-nat: preparing a bare copy of /Users/you/src/gittorrent
+nat: preparing a bare copy of /Users/you/src/got
 nat: running the namespaces inside alpine:3.20 (privileged: namespaces, nftables, ip_forward)
 nat: router: masquerade on wan0, forward 7000 -> 10.9.0.2:6881, no hairpin
 nat: lan reaches wan and is masqueraded

@@ -21,11 +21,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/daemon"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitx"
-	"github.com/pijalu/gittorent/internal/source"
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/daemon"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gitx"
+	"github.com/pijalu/got/internal/source"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // ErrRemoteEndpoint reports a helper invocation that carries a remote daemon

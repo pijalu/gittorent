@@ -11,11 +11,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/torrentx"
-	"github.com/pijalu/gittorent/internal/trackerlist"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/torrentx"
+	"github.com/pijalu/got/internal/trackerlist"
 )
 
 // DefaultTimeout bounds one magnet resolution when the caller supplies none.

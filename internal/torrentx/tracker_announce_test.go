@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/testtracker"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/testtracker"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // TestPeerAnnouncesStartedAndStopped is the empirical probe behind the

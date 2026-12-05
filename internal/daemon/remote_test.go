@@ -27,7 +27,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // remoteAuthInterceptor tests run against an in-memory gRPC server carrying

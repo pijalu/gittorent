@@ -11,11 +11,11 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/pijalu/gittorent/internal/daemon"
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/daemon"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gitlocal"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // cloneWithoutGit is `got clone` on a machine that has no git: the verified bare

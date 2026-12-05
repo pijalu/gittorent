@@ -12,12 +12,12 @@ import (
 
 	"github.com/anacrolix/torrent/metainfo"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/packed"
-	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/pointer"
 )
 
 // pointerPath resolves the pointer location for a publication.

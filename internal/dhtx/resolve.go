@@ -14,13 +14,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/state"
-	"github.com/pijalu/gittorent/internal/swarm"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/state"
+	"github.com/pijalu/got/internal/swarm"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // peerAttempts and peerRetryDelay bound how long a fresh announce is allowed to

@@ -17,13 +17,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/packed"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/source"
-	"github.com/pijalu/gittorent/internal/torrentfile"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/source"
+	"github.com/pijalu/got/internal/torrentfile"
 )
 
 // locators holds the locator flags every fetching command shares: exactly one of a

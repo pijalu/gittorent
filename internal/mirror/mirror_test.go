@@ -12,12 +12,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/mirror"
-	"github.com/pijalu/gittorent/internal/snapshot"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/mirror"
+	"github.com/pijalu/got/internal/snapshot"
 )
 
 // failingRunner is a real engine with one operation replaced by an error, so a

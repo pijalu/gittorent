@@ -15,10 +15,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // maxCandidates bounds one source's recovery scan so a directory full of

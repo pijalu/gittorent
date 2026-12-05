@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pijalu/gittorent/internal/docsgen"
+	"github.com/pijalu/got/internal/docsgen"
 )
 
 func main() {

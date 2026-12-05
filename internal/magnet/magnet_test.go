@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/magnet"
 )
 
 // infoHash is a syntactically valid v1 info-hash in the form publishers emit.

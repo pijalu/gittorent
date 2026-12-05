@@ -17,10 +17,10 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/pijalu/gittorent/internal/gitproto"
-	"github.com/pijalu/gittorent/internal/gittest"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/gitproto"
+	"github.com/pijalu/got/internal/gittest"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/state"
 )
 
 // fakePublisherStream is an in-memory Publisher_ReceivePackServer: the direct

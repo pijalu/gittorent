@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/seed"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/seed"
 )
 
 // recordingAnnouncer remembers what a node claims to hold.

@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // ErrProtocolMismatch reports a live daemon answering in another protocol

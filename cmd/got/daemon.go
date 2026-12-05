@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/daemon"
-	"github.com/pijalu/gittorent/internal/fetch"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/version"
+	"github.com/pijalu/got/internal/daemon"
+	"github.com/pijalu/got/internal/fetch"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/version"
 )
 
 // runDaemon dispatches `got daemon ...`.

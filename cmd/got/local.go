@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/gitlocal"
+	"github.com/pijalu/got/internal/gitlocal"
 )
 
 // localUsage documents the local Git commands. They are thin: the work happens in

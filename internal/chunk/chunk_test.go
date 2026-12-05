@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/chunk"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/got/internal/chunk"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/gitx"
 )
 
 // perCommit makes every commit end its own chunk, so a test can assert exact

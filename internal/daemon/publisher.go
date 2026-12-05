@@ -15,13 +15,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/gitproto"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/refs"
-	"github.com/pijalu/gittorent/internal/state"
-	"github.com/pijalu/gittorent/internal/version"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/gitproto"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/refs"
+	"github.com/pijalu/got/internal/state"
+	"github.com/pijalu/got/internal/version"
 )
 
 // Receive-pack bounds (§12.2): every push session is finite in bytes, frames,

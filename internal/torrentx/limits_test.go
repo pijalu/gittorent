@@ -8,7 +8,7 @@ import (
 
 	"github.com/anacrolix/torrent"
 
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // TestParseRateReadsSuffixes proves a cap can be written the way a person writes one.

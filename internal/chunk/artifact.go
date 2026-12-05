@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pijalu/gittorent/internal/gitops"
+	"github.com/pijalu/got/internal/gitops"
 )
 
 // NamePrefix and NameSuffix bracket a chunk's content address, so a published

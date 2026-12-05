@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // TestE2EPullUpdatesACloneWithoutGit is the acceptance test for the update half of

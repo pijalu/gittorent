@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/helper"
-	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/got/internal/helper"
+	"github.com/pijalu/got/internal/identity"
 )
 
 func serve(t *testing.T, url, input string) (string, error) {

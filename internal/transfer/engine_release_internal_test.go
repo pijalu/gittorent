@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/got/internal/artifact"
 )
 
 // TestEngineReleaseRootClosesRootStorage proves the coordinated-prune

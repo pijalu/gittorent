@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/refs"
+	"github.com/pijalu/got/internal/refs"
 )
 
 // IsAncestor reports whether ancestor is contained in descendant, the way

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gitlocal"
+	"github.com/pijalu/got/internal/publish"
 )
 
 // TestCloneWithoutGitOnPath is the CLI acceptance test for the clone half of M18:

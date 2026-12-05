@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/transfer"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/transfer"
 )
 
 // fakeAnnouncer records what the engine advertised, so the announce lifecycle

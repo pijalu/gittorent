@@ -19,7 +19,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/got/internal/fsx"
 )
 
 // The initial repository identity embeds the BEP-44 discovery key and a

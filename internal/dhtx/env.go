@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // Environment variables that configure discovery. `GOT_DHT=off` disables it

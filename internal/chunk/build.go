@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/pijalu/gittorent/internal/gitops"
+	"github.com/pijalu/got/internal/gitops"
 )
 
 // PlanRepository plans and builds the chunks for one repository's published refs,

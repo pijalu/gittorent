@@ -61,7 +61,7 @@ Real output of `make install` and the resulting version. The stamp is `git descr
 commit, so a tagged build reports just the tag and a working copy adds its distance from it:
 
 ```
-go install -ldflags "-X github.com/pijalu/gittorent/internal/version.stamped=v0.1.2-137-g9b3762f" ./cmd/got ./cmd/git-remote-got
+go install -ldflags "-X github.com/pijalu/got/internal/version.stamped=v0.1.2-137-g9b3762f" ./cmd/got ./cmd/git-remote-got
 ```
 
 ```console
@@ -72,11 +72,11 @@ got v0.1.2-137-g9b3762f
 Without a checkout:
 
 ```sh
-GOBIN=/tmp/gobin-test go install github.com/pijalu/gittorent/cmd/got@latest
+GOBIN=/tmp/gobin-test go install github.com/pijalu/got/cmd/got@latest
 ```
 
 ```
-go: downloading github.com/pijalu/gittorent v0.1.2
+go: downloading github.com/pijalu/got v0.1.2
 got v0.1.2
 ```
 

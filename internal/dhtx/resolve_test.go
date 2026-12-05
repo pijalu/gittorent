@@ -18,10 +18,10 @@ import (
 	"github.com/anacrolix/dht/v2/krpc"
 	"github.com/anacrolix/torrent/bencode"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // logLine turns a test logger into the resolver's one-line warning sink.

@@ -14,11 +14,11 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/packed"
-	"github.com/pijalu/gittorent/internal/source"
-	"github.com/pijalu/gittorent/internal/torrentfile"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/source"
+	"github.com/pijalu/got/internal/torrentfile"
 )
 
 // testPackedLink builds a valid packed link for the wiring tests, so they exercise

@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/packed"
-	"github.com/pijalu/gittorent/internal/source"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/source"
 )
 
 // peerless is a syntactically complete magnet link with no peer hints.

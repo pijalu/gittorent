@@ -14,10 +14,10 @@ import (
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/torrentfile"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/torrentfile"
 )
 
 // snapshotName builds a plausible snapshot torrent name for one repository.

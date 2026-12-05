@@ -17,9 +17,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/got/internal/gitlocal"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/gitx"
 )
 
 // Engine is a gitops.Ops plus the name of the implementation behind it.

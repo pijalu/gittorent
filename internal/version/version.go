@@ -15,7 +15,7 @@ import "runtime/debug"
 // module version, e.g. a plain `go build` in a working copy.
 const Fallback = "devel"
 
-// stamped is set with `-ldflags "-X github.com/pijalu/gittorent/internal/version.stamped=v0.1.0"`.
+// stamped is set with `-ldflags "-X github.com/pijalu/got/internal/version.stamped=v0.1.0"`.
 // It is empty unless the linker sets it; the linker needs a package-level
 // string variable, so this is the one piece of mutable state in the package and
 // nothing else writes to it.

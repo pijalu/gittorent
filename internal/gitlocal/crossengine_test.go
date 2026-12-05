@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/gitx"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/gitx"
 )
 
 // TestEnginesCrossThePackBoundary is the cross-engine proof behind the

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/daemon"
+	"github.com/pijalu/got/internal/daemon"
 )
 
 // mustTestCertificate provisions a loopback TLS pair for flag tests.

@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/gitlocal"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/gitlocal"
 )
 
 // This file is the last step of a lifecycle that starts with `got clone`: bringing

@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/packed"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/source"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gitlocal"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/source"
 )
 
 // pullFlags is the shared locator surface of `got pull`: an explicit locator wins,

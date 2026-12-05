@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/got/internal/identity"
 )
 
 const (

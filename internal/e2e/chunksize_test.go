@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // TestE2EChunkBytesBoundsWhatAnUpdateCosts is the acceptance test for the update cost the

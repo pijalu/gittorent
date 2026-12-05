@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/trackerlist"
+	"github.com/pijalu/got/internal/trackerlist"
 )
 
 func TestMain(m *testing.M) {

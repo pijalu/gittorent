@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // The remote plane is reachable by untrusted networks, so every mutation it

@@ -11,11 +11,11 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/chunk"
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/magnet"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/chunk"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/magnet"
 )
 
 // DataDir is the publisher's seeding directory: every file it serves lives here

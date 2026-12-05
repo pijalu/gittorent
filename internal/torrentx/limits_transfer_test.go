@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // TestUploadCapBoundsARealTransfer is the behavioural half of the limits: a seeder capped at

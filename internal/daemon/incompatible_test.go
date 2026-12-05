@@ -13,7 +13,7 @@ import (
 
 	"google.golang.org/grpc"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // incompatibleDaemon is a live control endpoint that answers health with a

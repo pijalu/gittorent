@@ -90,7 +90,7 @@ func TestValidateRejectsBrokenLinksAndGitHubDocumentContent(t *testing.T) {
 	out := t.TempDir()
 	writeTestFile(t, filepath.Join(out, "index.html"), `<!doctype html><html><body>
 <a href="missing.html">missing</a>
-<a href="https://github.com/pijalu/gittorent/blob/main/docs/concepts.md">external document</a>
+<a href="https://github.com/pijalu/got/blob/main/docs/concepts.md">external document</a>
 </body></html>`)
 	_, err := Validate(out)
 	if err == nil {
@@ -110,7 +110,7 @@ func TestGenerateRewritesRelativeLinksAndChecksFragments(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(root, "README.md"), "# Project title\n\n[Guide](docs/guide.md#second-heading)\n")
 	writeTestFile(t, filepath.Join(root, "docs/guide.md"), "# Guide\n\n[Home](../README.md#project-title)\n\n## Second heading\n")
-	writeTestFile(t, filepath.Join(root, "docs/index.html"), `<!doctype html><html><body><a href="https://github.com/pijalu/gittorent/blob/main/docs/guide.md#second-heading">Guide</a></body></html>`)
+	writeTestFile(t, filepath.Join(root, "docs/index.html"), `<!doctype html><html><body><a href="https://github.com/pijalu/got/blob/main/docs/guide.md#second-heading">Guide</a></body></html>`)
 	writeTestFile(t, filepath.Join(root, "docs/assets/site.css"), "body{}\n")
 	out := filepath.Join(t.TempDir(), "site")
 	if _, err := Generate(root, out); err != nil {

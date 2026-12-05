@@ -24,7 +24,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/storage"
 
-	"github.com/pijalu/gittorent/internal/logx"
+	"github.com/pijalu/got/internal/logx"
 )
 
 // DefaultTimeout bounds a single transfer when the caller does not

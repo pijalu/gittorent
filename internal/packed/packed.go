@@ -28,9 +28,9 @@ import (
 	"net"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 const (

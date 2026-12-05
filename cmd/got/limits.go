@@ -7,7 +7,7 @@ import (
 	"flag"
 	"os"
 
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // limitFlags is the resource surface of the serving commands. Publishing from a laptop and

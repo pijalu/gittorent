@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // divergeFork builds the shape every merge and rebase test needs: a base

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/magnet"
+	"github.com/pijalu/got/internal/magnet"
 )
 
 // Source fetches a packed publication by running the magnet path: same peer

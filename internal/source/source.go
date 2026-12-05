@@ -23,13 +23,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/packed"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/swarm"
-	"github.com/pijalu/gittorent/internal/torrentfile"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/swarm"
+	"github.com/pijalu/got/internal/torrentfile"
 )
 
 // Prefix marks a got locator inside a Git remote URL. `got clone` writes it so a

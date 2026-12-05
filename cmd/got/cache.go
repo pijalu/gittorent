@@ -8,8 +8,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/pijalu/gittorent/internal/cache"
-	"github.com/pijalu/gittorent/internal/fetch"
+	"github.com/pijalu/got/internal/cache"
+	"github.com/pijalu/got/internal/fetch"
 )
 
 // runCache implements `got cache info` and `got cache prune`.

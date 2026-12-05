@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/seed"
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/seed"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // uploadReport is how often a serving command reports what it has actually sent.

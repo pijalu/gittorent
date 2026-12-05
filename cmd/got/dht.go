@@ -12,12 +12,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // itemRepublishInterval is how often a live publisher refreshes its mutable item.

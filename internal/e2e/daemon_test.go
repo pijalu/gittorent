@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // daemonStatus mirrors the `got daemon status --json` document this test reads.

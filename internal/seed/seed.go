@@ -22,10 +22,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/swarm"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/swarm"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // torrentSuffix marks the metainfo a cache keeps beside each artifact.

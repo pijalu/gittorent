@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // TestE2EPushThroughHelper is the M26 acceptance: a real `git push` rides the

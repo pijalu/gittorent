@@ -12,8 +12,8 @@ This page is about that integration. For publishing, sharing and the protocol it
 ## Install the two binaries
 
 ```console
-$ go install github.com/pijalu/gittorent/cmd/got@latest
-$ go install github.com/pijalu/gittorent/cmd/git-remote-got@latest
+$ go install github.com/pijalu/got/cmd/got@latest
+$ go install github.com/pijalu/got/cmd/git-remote-got@latest
 ```
 
 Git finds a remote helper by name: a URL starting with `got::` is handled by a program called

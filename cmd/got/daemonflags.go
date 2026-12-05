@@ -7,7 +7,7 @@ import (
 	"flag"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/daemon"
+	"github.com/pijalu/got/internal/daemon"
 )
 
 // daemonFlags is the daemon policy surface plan/daemon.md §8 gives every

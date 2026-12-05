@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // The registration-hook tests run the real got binary: auto-start, reuse, and

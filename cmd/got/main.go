@@ -20,14 +20,14 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/pijalu/gittorent/internal/daemon"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/source"
-	"github.com/pijalu/gittorent/internal/swarm"
-	"github.com/pijalu/gittorent/internal/version"
+	"github.com/pijalu/got/internal/daemon"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/gitlocal"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/source"
+	"github.com/pijalu/got/internal/swarm"
+	"github.com/pijalu/got/internal/version"
 )
 
 const usage = `got - Git Over Torrent

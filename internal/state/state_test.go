@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/state"
 )
 
 func TestPublisherRoundTrip(t *testing.T) {

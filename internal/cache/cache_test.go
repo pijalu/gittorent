@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/cache"
-	"github.com/pijalu/gittorent/internal/chunk"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/cache"
+	"github.com/pijalu/got/internal/chunk"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/state"
 )
 
 // fixture is a cache root with one repository at the sequences given, each referencing one

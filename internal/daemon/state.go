@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/pointer"
 )
 
 // FormatVersion is the on-disk schema version of daemon.json and

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/packed"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/packed"
 )
 
 // TestE2ECloneFromPackedLink is the acceptance test for the short shareable form: a

@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/torrentx"
-	"github.com/pijalu/gittorent/internal/trackerlist"
+	"github.com/pijalu/got/internal/torrentx"
+	"github.com/pijalu/got/internal/trackerlist"
 )
 
 // trackerFlags carries tracker configuration shared by publishing, serving,

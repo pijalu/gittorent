@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // stageTwo files two artifacts into one staging directory so a single seeding

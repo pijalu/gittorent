@@ -18,7 +18,7 @@ not — as long as someone, anywhere, still seeds.
   trackers are on by default, refreshed daily with cached and embedded fallbacks; use `--tracker`
   or `--tracker-list` for a specific set, and `--no-tracker` to opt out without disabling DHT.
 
-Project site: <https://pijalu.github.io/gittorent/>
+Project site: <https://pijalu.github.io/got/>
 
 ## Publisher quickstart
 
@@ -206,8 +206,8 @@ Requires **Go ≥ 1.27** (for ML-DSA-87 signing and TLS) and **macOS 13+** on Ap
 no git).
 
 ```sh
-go install github.com/pijalu/gittorent/cmd/got@latest
-go install github.com/pijalu/gittorent/cmd/git-remote-got@latest
+go install github.com/pijalu/got/cmd/got@latest
+go install github.com/pijalu/got/cmd/git-remote-got@latest
 ```
 
 Both binaries are needed: `got clone` drives `git-remote-got`, which must sit next to `got` or on

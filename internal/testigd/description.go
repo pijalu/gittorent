@@ -28,8 +28,8 @@ func DescriptionXML(host, port, uuid string) string {
 <device>
 <deviceType>` + deviceType + `</deviceType>
 <friendlyName>got test gateway</friendlyName>
-<manufacturer>gittorent</manufacturer>
-<manufacturerURL>https://github.com/pijalu/gittorent</manufacturerURL>
+<manufacturer>got</manufacturer>
+<manufacturerURL>https://github.com/pijalu/got</manufacturerURL>
 <modelDescription>UPnP gateway for end-to-end tests</modelDescription>
 <modelName>testigd</modelName>
 <UDN>uuid:` + uuid + `</UDN>

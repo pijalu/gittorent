@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gitengine"
+	"github.com/pijalu/got/internal/gitengine"
 )
 
 // TestOpenPrefersCanonicalGit pins the priority half of the rule: when a usable

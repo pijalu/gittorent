@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/testtracker"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/testtracker"
 )
 
 // This file is the tracker gates of docs/plan/tracker.md, driven end to end

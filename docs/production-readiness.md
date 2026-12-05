@@ -27,14 +27,14 @@ guess about intent; each finding states the command, the output, and the consequ
 
 | # | Finding | Blast radius | Issue | Status |
 | --- | --- | --- | --- | --- |
-| 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators had no update path | [#8](https://github.com/pijalu/gittorent/issues/8) | **fixed** |
-| 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/gittorent/issues/9) | **fixed** |
-| 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/gittorent/issues/13) | **fixed** |
-| 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/gittorent/issues/10) | **fixed** |
-| 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/gittorent/issues/11) | **fixed** |
-| 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/gittorent/issues/12) | **fixed** |
-| 7 | A consumer arriving at a **seeder that is at its peer cap waits forever** instead of queueing | A capped seeder turns "busy" into "unreachable" for everyone who arrives later | [#17](https://github.com/pijalu/gittorent/issues/17) | **fixed** |
-| 8 | `got cache prune` does not **coordinate with a running daemon**: the engine holds no cache lock and the wired `PruneCacheLocal` has no CLI caller | Prune deletes packs the daemon is serving; its statistics keep counting them and consumers starve — or, on Windows, prune fails outright | [#38](https://github.com/pijalu/gittorent/issues/38) | **open** |
+| 1 | A clone from a **pointer file** can never be updated: `origin` is the pointer path, and a pointer pins one publication | A shared pointer is a dead end for updates — one of the five locators had no update path | [#8](https://github.com/pijalu/got/issues/8) | **fixed** |
+| 2 | The **cache is never pruned**: every verified sequence's snapshot and chunk packs stay forever | Subscribers' disks grow with publication count, not repository size (132 KB → 4.3 MB in four pulls) | [#9](https://github.com/pijalu/got/issues/9) | **fixed** |
+| 3 | A **successful clone prints library warnings** to stderr | Users cannot tell noise from failure; every clone of a healthy publication looks broken | [#13](https://github.com/pijalu/got/issues/13) | **fixed** |
+| 4 | A seeder cannot **cap upload, download or peer count** | The tool cannot be left running on a shared or metered connection | [#10](https://github.com/pijalu/got/issues/10) | **fixed** |
+| 5 | Small repositories **re-transfer in full** on every publication; chunk sizing is not configurable | Every update costs the whole repository for projects under one chunk | [#11](https://github.com/pijalu/got/issues/11) | **fixed** |
+| 6 | A seeder **dials its own public address**, keeping dead sockets in `SYN_SENT` | Wasted sockets and retries, noisy logs, slower peer discovery | [#12](https://github.com/pijalu/got/issues/12) | **fixed** |
+| 7 | A consumer arriving at a **seeder that is at its peer cap waits forever** instead of queueing | A capped seeder turns "busy" into "unreachable" for everyone who arrives later | [#17](https://github.com/pijalu/got/issues/17) | **fixed** |
+| 8 | `got cache prune` does not **coordinate with a running daemon**: the engine holds no cache lock and the wired `PruneCacheLocal` has no CLI caller | Prune deletes packs the daemon is serving; its statistics keep counting them and consumers starve — or, on Windows, prune fails outright | [#38](https://github.com/pijalu/got/issues/38) | **open** |
 
 ## 1. A pointer clone cannot move forward
 
@@ -212,7 +212,7 @@ not reproducible on one host and is stated as a limitation in [`platforms.md`](p
 
 ## 8. Pruning a cache the daemon is seeding
 
-**Open** — [#38](https://github.com/pijalu/gittorent/issues/38). The daemon and the prune command
+**Open** — [#38](https://github.com/pijalu/got/issues/38). The daemon and the prune command
 were each built to be safe, and they are not safe together yet. `got cache prune` takes the
 cache's exclusive lock — the same lock that makes it wait for `got serve`, `got seed`, clones and
 fetches — but the daemon's transfer engine (`internal/transfer`) mounts cache roots without
@@ -227,7 +227,7 @@ reports `uploaded 300296 B`); `got cache prune --keep 1` then deletes exactly th
 bytes plus its torrent document, without waiting — and `got daemon statistics` still reports
 `torrents 3` with the record still `enabled`. A second consumer cloning the same sequence 1 from
 the same daemon starves: `Cloning into …` and silence, killed after 60 s. The full transcript is
-in [#38](https://github.com/pijalu/gittorent/issues/38).
+in [#38](https://github.com/pijalu/got/issues/38).
 
 The failure mode is platform-shaped, like the lock itself: on unix the daemon keeps serving stale
 claims — its statistics keep counting the deleted torrent and peers starve; on Windows
@@ -263,15 +263,15 @@ Worth stating so the list above is not mistaken for "nothing works":
 
 ## Order of work
 
-1. ~~[#8](https://github.com/pijalu/gittorent/issues/8) pointer follow~~ — done.
-2. ~~[#13](https://github.com/pijalu/gittorent/issues/13) log hygiene~~ — done.
-3. ~~[#9](https://github.com/pijalu/gittorent/issues/9) cache pruning~~ — done.
-4. ~~[#10](https://github.com/pijalu/gittorent/issues/10) resource limits~~ — done.
-5. ~~[#11](https://github.com/pijalu/gittorent/issues/11) chunk sizing~~ — done.
-6. ~~[#12](https://github.com/pijalu/gittorent/issues/12) self-dial~~ — done.
-7. ~~[#14](https://github.com/pijalu/gittorent/issues/14) NAT traversal~~, ~~[#15](https://github.com/pijalu/gittorent/issues/15) UPnP mapping~~, ~~[#16](https://github.com/pijalu/gittorent/issues/16) third-party client~~ — done, with `make e2e-nat` and `make e2e-interop`.
-8. ~~[#17](https://github.com/pijalu/gittorent/issues/17) a capped seeder starved consumers~~ — done, found by the swarm test.
-9. [#38](https://github.com/pijalu/gittorent/issues/38) prune does not coordinate with a running daemon — open, found by the docs audit for the daemon feature.
+1. ~~[#8](https://github.com/pijalu/got/issues/8) pointer follow~~ — done.
+2. ~~[#13](https://github.com/pijalu/got/issues/13) log hygiene~~ — done.
+3. ~~[#9](https://github.com/pijalu/got/issues/9) cache pruning~~ — done.
+4. ~~[#10](https://github.com/pijalu/got/issues/10) resource limits~~ — done.
+5. ~~[#11](https://github.com/pijalu/got/issues/11) chunk sizing~~ — done.
+6. ~~[#12](https://github.com/pijalu/got/issues/12) self-dial~~ — done.
+7. ~~[#14](https://github.com/pijalu/got/issues/14) NAT traversal~~, ~~[#15](https://github.com/pijalu/got/issues/15) UPnP mapping~~, ~~[#16](https://github.com/pijalu/got/issues/16) third-party client~~ — done, with `make e2e-nat` and `make e2e-interop`.
+8. ~~[#17](https://github.com/pijalu/got/issues/17) a capped seeder starved consumers~~ — done, found by the swarm test.
+9. [#38](https://github.com/pijalu/got/issues/38) prune does not coordinate with a running daemon — open, found by the docs audit for the daemon feature.
 
 What the four new proofs changed about this page: the blanket reservation at the bottom (“NAT/hairpin
 and public-swarm scale unproven”) is gone. NAT traversal, UPnP port mapping and third-party client

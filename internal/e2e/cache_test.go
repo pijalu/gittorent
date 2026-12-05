@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/publish"
 )
 
 // TestE2ECachePruneBoundsARealCache is the acceptance test for the growth the readiness

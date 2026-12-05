@@ -18,10 +18,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/chunk"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/chunk"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/state"
 )
 
 // ChunkDir is where content-addressed chunk packs live, shared by every repository in a

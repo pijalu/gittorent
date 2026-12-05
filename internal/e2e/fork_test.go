@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/publish"
 )
 
 // forkFixture is one fork's private world: the fork's working copy (a clone of

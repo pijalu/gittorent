@@ -6,7 +6,7 @@ package swarm_test
 import (
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // TestFilterSelfDropsOurOwnAnnouncement is the fix for a seeder dialling itself: its own

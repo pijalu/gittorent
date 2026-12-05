@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/torrentfile"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/torrentfile"
 )
 
 // magnetFromTorrent parses the link a `.torrent` document expands to.

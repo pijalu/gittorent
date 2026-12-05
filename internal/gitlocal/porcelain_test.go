@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // TestInitHonoursDefaultBranchAndBareness covers the two init knobs the porcelain

@@ -14,10 +14,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/daemon"
-	"github.com/pijalu/gittorent/internal/gitproto"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/got/internal/daemon"
+	"github.com/pijalu/got/internal/gitproto"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/pointer"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

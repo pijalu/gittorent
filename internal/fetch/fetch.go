@@ -19,15 +19,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/mirror"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/state"
-	"github.com/pijalu/gittorent/internal/swarm"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/mirror"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/state"
+	"github.com/pijalu/got/internal/swarm"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // DefaultTimeout bounds one fetch run.

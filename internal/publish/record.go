@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/snapshot"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/snapshot"
+	"github.com/pijalu/got/internal/state"
 )
 
 // previousPublication is everything `got serve` needs to re-advertise the last

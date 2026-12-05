@@ -13,7 +13,7 @@ import (
 
 	"github.com/anacrolix/torrent"
 
-	"github.com/pijalu/gittorent/internal/artifact"
+	"github.com/pijalu/got/internal/artifact"
 )
 
 // This file is the peer-refresh half of a transfer: while a torrent is being

@@ -18,7 +18,7 @@ const goGitModule = "github.com/go-git/go-git/v6"
 
 // modulePath is got's own module path, used to spot imports of one engine by the
 // packages that are supposed to go through the engine selector.
-const modulePath = "github.com/pijalu/gittorent"
+const modulePath = "github.com/pijalu/got"
 
 // TestGoGitStaysBehindTheBoundary enforces plan.md §3.4 (as amended by M18) the
 // way a rule that matters has to be enforced: by failing the build, not by

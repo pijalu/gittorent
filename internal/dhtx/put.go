@@ -14,8 +14,8 @@ import (
 	"github.com/anacrolix/dht/v2/traversal"
 	"github.com/anacrolix/log"
 
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/logx"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/logx"
 )
 
 // This file is the publishing half of the node: signing and putting the mutable

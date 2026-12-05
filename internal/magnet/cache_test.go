@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/snapshot"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/snapshot"
 )
 
 // cacheFixture builds a magnet cache directory the way a download leaves it: a

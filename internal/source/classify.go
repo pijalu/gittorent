@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/identity"
+	"github.com/pijalu/got/internal/identity"
 )
 
 // This file owns the two predicates every locator router needs, so the

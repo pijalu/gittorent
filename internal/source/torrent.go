@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/packed"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/torrentfile"
-	"github.com/pijalu/gittorent/internal/trackerlist"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/packed"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/torrentfile"
+	"github.com/pijalu/got/internal/trackerlist"
 )
 
 // This file is the one place that knows how a magnet-path locator becomes a

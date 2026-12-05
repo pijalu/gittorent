@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/fetch"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // TestServePruneCoordinatesWithSeeds proves §9's mediation: a daemon serving

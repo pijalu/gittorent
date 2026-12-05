@@ -1,4 +1,4 @@
-module github.com/pijalu/gittorent
+module github.com/pijalu/got
 
 go 1.27.0
 

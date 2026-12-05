@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fsx"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
-	"github.com/pijalu/gittorent/internal/transfer"
+	"github.com/pijalu/got/internal/fsx"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
+	"github.com/pijalu/got/internal/transfer"
 )
 
 // engineTools builds the shipped got and git-remote-got binaries once for the

@@ -15,9 +15,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/pijalu/gittorent/internal/cache"
-	"github.com/pijalu/gittorent/internal/fetch"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	"github.com/pijalu/got/internal/cache"
+	"github.com/pijalu/got/internal/fetch"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // PruneCache runs one coordinated prune of the daemon's owned cache root:

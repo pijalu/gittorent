@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/refs"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/refs"
 )
 
 // commitMarker separates the per-commit header from its raw diff lines in

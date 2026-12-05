@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/torrentx"
-	"github.com/pijalu/gittorent/internal/trackerlist"
+	"github.com/pijalu/got/internal/torrentx"
+	"github.com/pijalu/got/internal/trackerlist"
 )
 
 func TestTrackerFlagsSelectExplicitSetListAndDisable(t *testing.T) {

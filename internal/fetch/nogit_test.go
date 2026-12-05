@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gitlocal"
-	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gitlocal"
+	"github.com/pijalu/got/internal/publish"
 )
 
 // TestPublishAndCloneWithoutGitOnPath is the acceptance test for M18: the two

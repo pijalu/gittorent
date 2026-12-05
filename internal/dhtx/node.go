@@ -21,8 +21,8 @@ import (
 	"github.com/anacrolix/log"
 	"github.com/anacrolix/torrent/bencode"
 
-	"github.com/pijalu/gittorent/internal/logx"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/logx"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // DefaultTimeout bounds one discovery round when the caller supplies none.

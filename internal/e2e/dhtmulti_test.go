@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/gittest"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/gittest"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/publish"
 )
 
 // TestE2EDHTMultiSeederClone is the G10 acceptance test: a client that knows only

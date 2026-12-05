@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/got/internal/fsx"
 )
 
 // TestRemoveRidesOutSharingViolation pins the Remove contract a coordinated

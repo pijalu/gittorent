@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/source"
+	"github.com/pijalu/got/internal/dhtx"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/source"
 )
 
 // TestForReadsAFileWithAGot1Name proves the disk wins over prefix routing: a

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // ingestArtifactChecked adapts the single-value helper to test-fatal style.

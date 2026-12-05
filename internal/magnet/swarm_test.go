@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // fakeSwarm is the discovery stand-in for the swarm seam: it hands out a fixed

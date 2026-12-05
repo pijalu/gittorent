@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/pointer"
+	"github.com/pijalu/got/internal/pointer"
 )
 
 func validPointer() pointer.Pointer {

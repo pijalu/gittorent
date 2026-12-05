@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Pierre Poissinger
 // SPDX-License-Identifier: GPL-3.0-or-later
-// gittorrent daemon control protocol, version 1.
+// got daemon control protocol, version 1.
 //
 // The service is deliberately narrower than "run any got command": it exposes
 // health, status, statistics, stop, registry administration, and named
@@ -2575,7 +2575,7 @@ const file_gotd_v1_daemon_proto_rawDesc = "" +
 	"\bListJobs\x12\x18.gotd.v1.ListJobsRequest\x1a\x16.gotd.v1.ListJobsReply\x129\n" +
 	"\tCancelJob\x12\x19.gotd.v1.CancelJobRequest\x1a\x11.gotd.v1.JobReply\x129\n" +
 	"\bWatchJob\x12\x18.gotd.v1.WatchJobRequest\x1a\x11.gotd.v1.JobEvent0\x01\x123\n" +
-	"\x05Prune\x12\x15.gotd.v1.PruneRequest\x1a\x13.gotd.v1.PruneReplyB5Z3github.com/pijalu/gittorent/internal/gotd/v1;gotdv1b\x06proto3"
+	"\x05Prune\x12\x15.gotd.v1.PruneRequest\x1a\x13.gotd.v1.PruneReplyB/Z-github.com/pijalu/got/internal/gotd/v1;gotdv1b\x06proto3"
 
 var (
 	file_gotd_v1_daemon_proto_rawDescOnce sync.Once

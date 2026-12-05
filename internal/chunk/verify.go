@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pijalu/gittorent/internal/gitops"
+	"github.com/pijalu/got/internal/gitops"
 )
 
 // Verify proves that the built chunks reconstruct exactly the ref state being

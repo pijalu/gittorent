@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/gitengine"
-	"github.com/pijalu/gittorent/internal/magnet"
-	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/gitengine"
+	"github.com/pijalu/got/internal/magnet"
+	"github.com/pijalu/got/internal/publish"
 )
 
 // Interrupted pushes are reconciled deterministically at startup (§12.3): a

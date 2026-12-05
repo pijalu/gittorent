@@ -16,8 +16,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/pijalu/gittorent/internal/daemon"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	"github.com/pijalu/got/internal/daemon"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // runDaemonJobs dispatches `got daemon jobs ...` against the daemon.

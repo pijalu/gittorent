@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
+	"github.com/pijalu/got/internal/dhtx"
 )
 
 // dhtRelay starts the DHT node a private swarm bootstraps from. It is a

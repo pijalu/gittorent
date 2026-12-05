@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/dhtx"
+	"github.com/pijalu/got/internal/dhtx"
 
-	"github.com/pijalu/gittorent/internal/version"
+	"github.com/pijalu/got/internal/version"
 )
 
 // TestRunVersionPrintsVersion checks that `got version` prints the version

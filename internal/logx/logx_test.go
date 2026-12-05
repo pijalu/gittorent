@@ -8,7 +8,7 @@ import (
 
 	"github.com/anacrolix/log"
 
-	"github.com/pijalu/gittorent/internal/logx"
+	"github.com/pijalu/got/internal/logx"
 )
 
 // TestLevelIsErrorWhenQuiet proves the policy value itself: WARNING is the level the

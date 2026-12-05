@@ -36,9 +36,9 @@ import (
 
 	"golang.org/x/crypto/scrypt"
 
-	"github.com/pijalu/gittorent/internal/daemon"
-	"github.com/pijalu/gittorent/internal/fetch"
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/daemon"
+	"github.com/pijalu/got/internal/fetch"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // The identities one test remote serves: an administrator for state changes

@@ -18,8 +18,8 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/fsx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/fsx"
 )
 
 // ErrNoPeers reports a torrent nobody offered to serve: discovery was given its

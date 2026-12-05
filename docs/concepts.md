@@ -270,7 +270,7 @@ serving commands hold that same lock so prune cannot delete a pack they have ope
 is invisible to that lock today: the daemon. `got daemon` seeds cache roots without holding the
 cache lock — and a plain `got clone` with default daemon policy registers its own cache root as
 a side effect — so a prune can delete packs the daemon is serving: the daemon's statistics keep
-counting the deleted torrent and a consumer that asks for it starves ([#38](https://github.com/pijalu/gittorent/issues/38)).
+counting the deleted torrent and a consumer that asks for it starves ([#38](https://github.com/pijalu/got/issues/38)).
 Until that is fixed, coordinate by hand: `got daemon stop`, prune, then `got daemon start` —
 the restart rescans the roots, so what the daemon serves matches what the prune left behind.
 

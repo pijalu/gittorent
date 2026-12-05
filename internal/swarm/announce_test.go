@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/swarm"
+	"github.com/pijalu/got/internal/swarm"
 )
 
 // fakeAnnouncer records announcements so a test can assert what a node claims to

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/artifact"
-	"github.com/pijalu/gittorent/internal/testtracker"
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/artifact"
+	"github.com/pijalu/got/internal/testtracker"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // TestValidateTrackerURL pins the announce URL grammar: the three schemes

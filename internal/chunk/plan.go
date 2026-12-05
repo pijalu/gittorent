@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/pijalu/gittorent/internal/gitops"
+	"github.com/pijalu/got/internal/gitops"
 )
 
 // Planning defaults.

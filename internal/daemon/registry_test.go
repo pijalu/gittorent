@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // publisherFixture builds a minimal publisher git directory: a got publisher

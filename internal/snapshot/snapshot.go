@@ -16,8 +16,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/refs"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/refs"
 )
 
 // Format is the initial snapshot schema. Authentication is ML-DSA-87-only.

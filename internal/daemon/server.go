@@ -27,13 +27,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/pijalu/gittorent/internal/fetch"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/pointer"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
-	"github.com/pijalu/gittorent/internal/transfer"
-	"github.com/pijalu/gittorent/internal/version"
+	"github.com/pijalu/got/internal/fetch"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/pointer"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
+	"github.com/pijalu/got/internal/transfer"
+	"github.com/pijalu/got/internal/version"
 )
 
 // maxRecvMsgBytes bounds one control message. Control messages are small by

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/fetch"
+	"github.com/pijalu/got/internal/fetch"
 )
 
 // TestTimeoutFromEnv pins the GOT_FETCH_TIMEOUT contract: valid values win,

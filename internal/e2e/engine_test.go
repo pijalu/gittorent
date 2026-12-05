@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // The engines must cross the swarm, not just the ops layer. These tests run

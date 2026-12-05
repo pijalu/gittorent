@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // libraryNoise matches the lines the torrent library writes about its own internals: a

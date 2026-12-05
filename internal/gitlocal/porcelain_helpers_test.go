@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // newGoGitRepo creates a worktree repository with a configured identity, so a

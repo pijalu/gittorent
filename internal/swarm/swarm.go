@@ -16,7 +16,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 // DefaultMaxPeers bounds how many addresses one transfer will dial. A DHT lookup

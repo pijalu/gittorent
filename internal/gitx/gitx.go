@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pijalu/gittorent/internal/gitops"
-	"github.com/pijalu/gittorent/internal/refs"
+	"github.com/pijalu/got/internal/gitops"
+	"github.com/pijalu/got/internal/refs"
 )
 
 // Runner is got's canonical-git engine: it implements the same contract the

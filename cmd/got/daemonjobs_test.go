@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
 )
 
 // The `got daemon jobs` rendering keeps its promises: states read as words,

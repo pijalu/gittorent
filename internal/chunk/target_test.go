@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/chunk"
+	"github.com/pijalu/got/internal/chunk"
 )
 
 // TestTargetBytesSplitsASmallHistory is the fix for the update cost the readiness review

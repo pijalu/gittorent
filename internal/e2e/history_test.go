@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/gittest"
+	"github.com/pijalu/got/internal/gittest"
 )
 
 // This file is the G7 acceptance test: it publishes a repository shaped like a

@@ -1,4 +1,4 @@
-// gittorrent daemon control protocol, version 1.
+// got daemon control protocol, version 1.
 //
 // The service is deliberately narrower than "run any got command": it exposes
 // health, status, statistics, stop, registry administration, and named
@@ -14,7 +14,7 @@ syntax = "proto3";
 
 package gotd.v1;
 
-option go_package = "github.com/pijalu/gittorent/internal/gotd/v1;gotdv1";
+option go_package = "github.com/pijalu/got/internal/gotd/v1;gotdv1";
 
 // RequestHeader is common to every RPC. protocol must equal the server's
 // ProtocolVersion; the server fails the call before mutating anything

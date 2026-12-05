@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gitproto"
-	"github.com/pijalu/gittorent/internal/gittest"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/publish"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/gitproto"
+	"github.com/pijalu/got/internal/gittest"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/publish"
+	"github.com/pijalu/got/internal/state"
 )
 
 // pushFixture builds a real published repository inside root: a worktree with

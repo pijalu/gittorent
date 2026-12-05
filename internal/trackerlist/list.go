@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/torrentx"
+	"github.com/pijalu/got/internal/torrentx"
 )
 
 const (

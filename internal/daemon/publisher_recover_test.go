@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pijalu/gittorent/internal/gittest"
-	gotdv1 "github.com/pijalu/gittorent/internal/gotd/v1"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/gittest"
+	gotdv1 "github.com/pijalu/got/internal/gotd/v1"
+	"github.com/pijalu/got/internal/state"
 )
 
 // fastForwardPack commits one more change in a client clone of the daemon's

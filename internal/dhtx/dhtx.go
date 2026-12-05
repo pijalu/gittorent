@@ -25,8 +25,8 @@ import (
 	"github.com/anacrolix/dht/v2/bep44"
 	"github.com/anacrolix/torrent/bencode"
 
-	"github.com/pijalu/gittorent/internal/identity"
-	"github.com/pijalu/gittorent/internal/state"
+	"github.com/pijalu/got/internal/identity"
+	"github.com/pijalu/got/internal/state"
 )
 
 // Salt separates got's rendezvous point from any other use of the same key. It

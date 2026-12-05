@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pijalu/gittorent/internal/daemon"
+	"github.com/pijalu/got/internal/daemon"
 	"golang.org/x/term"
 )
 

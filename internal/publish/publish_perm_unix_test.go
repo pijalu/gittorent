@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pijalu/gittorent/internal/publish"
+	"github.com/pijalu/got/internal/publish"
 )
 
 // TestInitWritesKey0600 pins the generated key's on-disk mode. Unix-only:
