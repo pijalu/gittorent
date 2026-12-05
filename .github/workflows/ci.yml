@@ -29,7 +29,8 @@ jobs:
       - uses: actions/checkout@v4
       # The Go version comes from go.mod, so CI cannot drift from the toolchain
       # the module declares. Module downloads are cached per OS + go.sum.
-      - uses: actions/setup-go@v5
+      - id: setup-go
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
@@ -40,13 +41,15 @@ jobs:
       # Caching the built binaries keyed on the Makefile avoids that trap
       # entirely: `make tools` reinstalls only binaries the pins no longer
       # match, so a Makefile bump restores the old cache and reinstalls just
-      # the tools that changed.
+      # the tools that changed. The toolchain is part of the key: analysis
+      # binaries built by an older Go cannot reliably load newer Go packages.
+      # Fallback restores stay within the same toolchain for the same reason.
       - name: Cache pinned dev tools
         uses: actions/cache@v4
         with:
           path: ~/go/bin
-          key: go-tools-${{ runner.os }}-${{ hashFiles('Makefile') }}
-          restore-keys: go-tools-${{ runner.os }}-
+          key: go-tools-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('Makefile') }}
+          restore-keys: go-tools-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
       # The lint tools are installed by the Makefile, not by this workflow, so
       # local runs and CI share one pin list (see `make tools` in the Makefile).
       - name: Install pinned dev tools
