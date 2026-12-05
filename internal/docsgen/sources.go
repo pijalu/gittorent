@@ -20,24 +20,28 @@ type document struct {
 	Kind   string
 }
 
-// Sources returns the canonical project-document inventory. Vendored research,
-// generated distribution files, and agent state are deliberately not project documents.
+// Sources returns every project-owned Markdown document plus LICENSE. Only
+// generated output, vendored material, Git internals, and agent state are excluded.
 func Sources(root string) ([]string, error) {
-	set := map[string]bool{
-		"README.md": true, "AGENTS.md": true, "LICENSE": true, "skills/got/SKILL.md": true,
-	}
-	err := filepath.WalkDir(filepath.Join(root, "docs"), func(path string, entry fs.DirEntry, err error) error {
+	set := map[string]bool{"LICENSE": true}
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
-		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
-			return nil
 		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
-		set[filepath.ToSlash(rel)] = true
+		rel = filepath.ToSlash(rel)
+		if entry.IsDir() {
+			if excludedSourceDirectory(rel) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(entry.Name(), ".md") {
+			set[rel] = true
+		}
 		return nil
 	})
 	if err != nil {
@@ -56,6 +60,18 @@ func Sources(root string) ([]string, error) {
 	}
 	sort.Strings(sources)
 	return sources, nil
+}
+
+func excludedSourceDirectory(relative string) bool {
+	if strings.Contains(relative, "/") {
+		return false
+	}
+	switch relative {
+	case ".git", ".goa", "research", "bin", "dist", "third_party":
+		return true
+	default:
+		return false
+	}
 }
 
 func loadDocuments(root string) ([]document, map[string]document, error) {

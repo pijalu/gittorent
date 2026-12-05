@@ -8,10 +8,38 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 )
+
+func TestSourcesIncludesEveryProjectOwnedMarkdownFile(t *testing.T) {
+	root := t.TempDir()
+	included := []string{
+		"README.md", "AGENTS.md", "bugs.md", "docs/guide.md",
+		"docs/plan/documentation.md", "internal/example/README.md", "skills/got/SKILL.md",
+	}
+	for _, name := range append(included, "LICENSE") {
+		writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), "# "+name+"\n")
+	}
+	for _, name := range []string{
+		".git/README.md", ".goa/session.md", "research/vendor/README.md",
+		"bin/generated.md", "dist/site/generated.md", "third_party/vendor/README.md",
+	} {
+		writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), "not project documentation\n")
+	}
+
+	got, err := Sources(root)
+	if err != nil {
+		t.Fatalf("Sources: %v", err)
+	}
+	want := append(included, "LICENSE")
+	sort.Strings(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("Sources = %q, want complete project-owned inventory %q", got, want)
+	}
+}
 
 func TestGeneratedProjectSiteIncludesEveryDocument(t *testing.T) {
 	root, err := filepath.Abs("../..")
@@ -134,19 +162,28 @@ func TestGenerateRewritesRelativeLinksAndChecksFragments(t *testing.T) {
 
 func projectDocuments(t *testing.T, root string) []string {
 	t.Helper()
-	set := map[string]bool{
-		"README.md": true, "AGENTS.md": true, "LICENSE": true, "skills/got/SKILL.md": true,
+	set := map[string]bool{"LICENSE": true}
+	excluded := map[string]bool{
+		".git": true, ".goa": true, "research": true,
+		"bin": true, "dist": true, "third_party": true,
 	}
-	err := filepath.WalkDir(filepath.Join(root, "docs"), func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if entry.IsDir() {
+			if !strings.Contains(rel, "/") && excluded[rel] {
+				return fs.SkipDir
 			}
-			set[filepath.ToSlash(rel)] = true
+			return nil
+		}
+		if strings.HasSuffix(entry.Name(), ".md") {
+			set[rel] = true
 		}
 		return nil
 	})
@@ -155,9 +192,6 @@ func projectDocuments(t *testing.T, root string) []string {
 	}
 	documents := make([]string, 0, len(set))
 	for source := range set {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(source))); err != nil {
-			t.Fatalf("inventory source %s: %v", source, err)
-		}
 		documents = append(documents, source)
 	}
 	sort.Strings(documents)
