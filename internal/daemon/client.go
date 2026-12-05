@@ -235,9 +235,18 @@ func (c *Client) WatchJob(ctx context.Context, jobID string, afterSequence int64
 	})
 }
 
-// PruneCache asks the daemon to run one coordinated prune of its cache.
+// PruneCache asks the daemon to run one coordinated prune of its startup cache.
 func (c *Client) PruneCache(ctx context.Context, keep int, dryRun bool) (*gotdv1.PruneReply, error) {
 	return c.raw.Prune(ctx, &gotdv1.PruneRequest{Header: header(idempotencyKey()), Keep: int32(keep), DryRun: dryRun})
+}
+
+// PruneCacheRoot asks a local daemon to prune exactly the selected cache.
+// It deliberately uses a separate RPC: an older daemon answers Unimplemented
+// rather than ignoring an unknown root field and pruning the wrong directory.
+func (c *Client) PruneCacheRoot(ctx context.Context, cacheRoot string, keep int, dryRun bool) (*gotdv1.PruneReply, error) {
+	return c.raw.PruneRoot(ctx, &gotdv1.PruneRequest{
+		Header: header(idempotencyKey()), Keep: int32(keep), DryRun: dryRun, CacheRoot: cacheRoot,
+	})
 }
 
 // ReceivePack opens one push session (§12): the caller streams receive-pack

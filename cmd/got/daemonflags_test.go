@@ -15,10 +15,11 @@ import (
 )
 
 // daemonFlagCommands are the commands plan/daemon.md §8 puts under daemon
-// policy: every transfer/publication command plus registration-only init.
+// policy: every transfer/publication command, registration-only init, and
+// daemon-coordinated cache maintenance.
 // Each must accept the shared flag set so an operator can select, isolate,
 // or bypass the daemon per invocation without touching the environment.
-var daemonFlagCommands = []string{"init", "clone", "pull", "publish", "serve", "seed"}
+var daemonFlagCommands = []string{"init", "clone", "pull", "publish", "serve", "seed", "cache"}
 
 // clearDaemonEnv isolates these tests from whatever the developer's shell
 // exports: the flags under test must decide, not the environment.
@@ -71,6 +72,8 @@ func TestDaemonFlagsRejectIncompatibleCombinationBeforeWork(t *testing.T) {
 		{"serve", []string{"serve", "--repo", missing, "--no-daemon",
 			"--daemon-endpoint", "127.0.0.1:6550"}},
 		{"seed", []string{"seed", "--no-daemon", "--daemon-endpoint", "127.0.0.1:6550"}},
+		{"cache prune", []string{"cache", "prune", "--cache", missing, "--no-daemon",
+			"--daemon-endpoint", "127.0.0.1:6550"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

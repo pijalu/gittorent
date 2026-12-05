@@ -1885,7 +1885,10 @@ type PruneRequest struct {
 	Header *RequestHeader         `protobuf:"bytes,1,opt,name=header,proto3" json:"header,omitempty"`
 	Keep   int32                  `protobuf:"varint,2,opt,name=keep,proto3" json:"keep,omitempty"`
 	// dry_run reports what would be removed and changes nothing.
-	DryRun        bool `protobuf:"varint,3,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	DryRun bool `protobuf:"varint,3,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	// cache_root selects the exact cache over local IPC. Empty selects the
+	// daemon's startup cache. Remote endpoints reject host paths.
+	CacheRoot     string `protobuf:"bytes,4,opt,name=cache_root,json=cacheRoot,proto3" json:"cache_root,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1941,21 +1944,146 @@ func (x *PruneRequest) GetDryRun() bool {
 	return false
 }
 
+func (x *PruneRequest) GetCacheRoot() string {
+	if x != nil {
+		return x.CacheRoot
+	}
+	return ""
+}
+
+// PruneRemoval preserves the ordinary CLI's per-file prune report.
+type PruneRemoval struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Bytes         int64                  `protobuf:"varint,2,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PruneRemoval) Reset() {
+	*x = PruneRemoval{}
+	mi := &file_gotd_v1_daemon_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PruneRemoval) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PruneRemoval) ProtoMessage() {}
+
+func (x *PruneRemoval) ProtoReflect() protoreflect.Message {
+	mi := &file_gotd_v1_daemon_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PruneRemoval.ProtoReflect.Descriptor instead.
+func (*PruneRemoval) Descriptor() ([]byte, []int) {
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *PruneRemoval) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *PruneRemoval) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *PruneRemoval) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// PruneKept lists the snapshots retained for one repository.
+type PruneKept struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repository    string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	Sequences     []int64                `protobuf:"varint,2,rep,packed,name=sequences,proto3" json:"sequences,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PruneKept) Reset() {
+	*x = PruneKept{}
+	mi := &file_gotd_v1_daemon_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PruneKept) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PruneKept) ProtoMessage() {}
+
+func (x *PruneKept) ProtoReflect() protoreflect.Message {
+	mi := &file_gotd_v1_daemon_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PruneKept.ProtoReflect.Descriptor instead.
+func (*PruneKept) Descriptor() ([]byte, []int) {
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *PruneKept) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *PruneKept) GetSequences() []int64 {
+	if x != nil {
+		return x.Sequences
+	}
+	return nil
+}
+
 // PruneReply reports what the coordinated prune did. Removals are the
 // daemon-host paths that went; they are never client-local paths.
 type PruneReply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Code          ErrorCode              `protobuf:"varint,1,opt,name=code,proto3,enum=gotd.v1.ErrorCode" json:"code,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	RemovedBytes  int64                  `protobuf:"varint,3,opt,name=removed_bytes,json=removedBytes,proto3" json:"removed_bytes,omitempty"`
-	RemovedPaths  []string               `protobuf:"bytes,4,rep,name=removed_paths,json=removedPaths,proto3" json:"removed_paths,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Code         ErrorCode              `protobuf:"varint,1,opt,name=code,proto3,enum=gotd.v1.ErrorCode" json:"code,omitempty"`
+	Message      string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	RemovedBytes int64                  `protobuf:"varint,3,opt,name=removed_bytes,json=removedBytes,proto3" json:"removed_bytes,omitempty"`
+	// removed_paths is the original summary field. New clients use removals so
+	// sizes and reasons survive the RPC as well.
+	RemovedPaths  []string        `protobuf:"bytes,4,rep,name=removed_paths,json=removedPaths,proto3" json:"removed_paths,omitempty"`
+	Removals      []*PruneRemoval `protobuf:"bytes,5,rep,name=removals,proto3" json:"removals,omitempty"`
+	Kept          []*PruneKept    `protobuf:"bytes,6,rep,name=kept,proto3" json:"kept,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PruneReply) Reset() {
 	*x = PruneReply{}
-	mi := &file_gotd_v1_daemon_proto_msgTypes[27]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1967,7 +2095,7 @@ func (x *PruneReply) String() string {
 func (*PruneReply) ProtoMessage() {}
 
 func (x *PruneReply) ProtoReflect() protoreflect.Message {
-	mi := &file_gotd_v1_daemon_proto_msgTypes[27]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1980,7 +2108,7 @@ func (x *PruneReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneReply.ProtoReflect.Descriptor instead.
 func (*PruneReply) Descriptor() ([]byte, []int) {
-	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{27}
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PruneReply) GetCode() ErrorCode {
@@ -2011,6 +2139,20 @@ func (x *PruneReply) GetRemovedPaths() []string {
 	return nil
 }
 
+func (x *PruneReply) GetRemovals() []*PruneRemoval {
+	if x != nil {
+		return x.Removals
+	}
+	return nil
+}
+
+func (x *PruneReply) GetKept() []*PruneKept {
+	if x != nil {
+		return x.Kept
+	}
+	return nil
+}
+
 // WatchJobRequest streams progress events for one job.
 type WatchJobRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -2024,7 +2166,7 @@ type WatchJobRequest struct {
 
 func (x *WatchJobRequest) Reset() {
 	*x = WatchJobRequest{}
-	mi := &file_gotd_v1_daemon_proto_msgTypes[28]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2036,7 +2178,7 @@ func (x *WatchJobRequest) String() string {
 func (*WatchJobRequest) ProtoMessage() {}
 
 func (x *WatchJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gotd_v1_daemon_proto_msgTypes[28]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2049,7 +2191,7 @@ func (x *WatchJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchJobRequest.ProtoReflect.Descriptor instead.
 func (*WatchJobRequest) Descriptor() ([]byte, []int) {
-	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{28}
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *WatchJobRequest) GetHeader() *RequestHeader {
@@ -2085,7 +2227,7 @@ type ReceiveHeader struct {
 
 func (x *ReceiveHeader) Reset() {
 	*x = ReceiveHeader{}
-	mi := &file_gotd_v1_daemon_proto_msgTypes[29]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2097,7 +2239,7 @@ func (x *ReceiveHeader) String() string {
 func (*ReceiveHeader) ProtoMessage() {}
 
 func (x *ReceiveHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_gotd_v1_daemon_proto_msgTypes[29]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2110,7 +2252,7 @@ func (x *ReceiveHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiveHeader.ProtoReflect.Descriptor instead.
 func (*ReceiveHeader) Descriptor() ([]byte, []int) {
-	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{29}
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ReceiveHeader) GetHeader() *RequestHeader {
@@ -2143,7 +2285,7 @@ type ReceiveFrame struct {
 
 func (x *ReceiveFrame) Reset() {
 	*x = ReceiveFrame{}
-	mi := &file_gotd_v1_daemon_proto_msgTypes[30]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2155,7 +2297,7 @@ func (x *ReceiveFrame) String() string {
 func (*ReceiveFrame) ProtoMessage() {}
 
 func (x *ReceiveFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_gotd_v1_daemon_proto_msgTypes[30]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2168,7 +2310,7 @@ func (x *ReceiveFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiveFrame.ProtoReflect.Descriptor instead.
 func (*ReceiveFrame) Descriptor() ([]byte, []int) {
-	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{30}
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ReceiveFrame) GetPayload() isReceiveFrame_Payload {
@@ -2227,7 +2369,7 @@ type ReceiveStatus struct {
 
 func (x *ReceiveStatus) Reset() {
 	*x = ReceiveStatus{}
-	mi := &file_gotd_v1_daemon_proto_msgTypes[31]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2239,7 +2381,7 @@ func (x *ReceiveStatus) String() string {
 func (*ReceiveStatus) ProtoMessage() {}
 
 func (x *ReceiveStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_gotd_v1_daemon_proto_msgTypes[31]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2252,7 +2394,7 @@ func (x *ReceiveStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiveStatus.ProtoReflect.Descriptor instead.
 func (*ReceiveStatus) Descriptor() ([]byte, []int) {
-	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{31}
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ReceiveStatus) GetCode() ErrorCode {
@@ -2299,7 +2441,7 @@ type ReceiveEvent struct {
 
 func (x *ReceiveEvent) Reset() {
 	*x = ReceiveEvent{}
-	mi := &file_gotd_v1_daemon_proto_msgTypes[32]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2311,7 +2453,7 @@ func (x *ReceiveEvent) String() string {
 func (*ReceiveEvent) ProtoMessage() {}
 
 func (x *ReceiveEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_gotd_v1_daemon_proto_msgTypes[32]
+	mi := &file_gotd_v1_daemon_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2324,7 +2466,7 @@ func (x *ReceiveEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiveEvent.ProtoReflect.Descriptor instead.
 func (*ReceiveEvent) Descriptor() ([]byte, []int) {
-	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{32}
+	return file_gotd_v1_daemon_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ReceiveEvent) GetPayload() isReceiveEvent_Payload {
@@ -2502,17 +2644,30 @@ const file_gotd_v1_daemon_proto_rawDesc = "" +
 	"\x04rate\x18\b \x01(\x01R\x04rate\x12&\n" +
 	"\x04code\x18\t \x01(\x0e2\x12.gotd.v1.ErrorCodeR\x04code\x12\x18\n" +
 	"\amessage\x18\n" +
-	" \x01(\tR\amessage\"k\n" +
+	" \x01(\tR\amessage\"\x8a\x01\n" +
 	"\fPruneRequest\x12.\n" +
 	"\x06header\x18\x01 \x01(\v2\x16.gotd.v1.RequestHeaderR\x06header\x12\x12\n" +
 	"\x04keep\x18\x02 \x01(\x05R\x04keep\x12\x17\n" +
-	"\adry_run\x18\x03 \x01(\bR\x06dryRun\"\x98\x01\n" +
+	"\adry_run\x18\x03 \x01(\bR\x06dryRun\x12\x1d\n" +
+	"\n" +
+	"cache_root\x18\x04 \x01(\tR\tcacheRoot\"P\n" +
+	"\fPruneRemoval\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
+	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"I\n" +
+	"\tPruneKept\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\tR\n" +
+	"repository\x12\x1c\n" +
+	"\tsequences\x18\x02 \x03(\x03R\tsequences\"\xf3\x01\n" +
 	"\n" +
 	"PruneReply\x12&\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x12.gotd.v1.ErrorCodeR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12#\n" +
 	"\rremoved_bytes\x18\x03 \x01(\x03R\fremovedBytes\x12#\n" +
-	"\rremoved_paths\x18\x04 \x03(\tR\fremovedPaths\"\x7f\n" +
+	"\rremoved_paths\x18\x04 \x03(\tR\fremovedPaths\x121\n" +
+	"\bremovals\x18\x05 \x03(\v2\x15.gotd.v1.PruneRemovalR\bremovals\x12&\n" +
+	"\x04kept\x18\x06 \x03(\v2\x12.gotd.v1.PruneKeptR\x04kept\"\x7f\n" +
 	"\x0fWatchJobRequest\x12.\n" +
 	"\x06header\x18\x01 \x01(\v2\x16.gotd.v1.RequestHeaderR\x06header\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12%\n" +
@@ -2558,7 +2713,7 @@ const file_gotd_v1_daemon_proto_rawDesc = "" +
 	"\x10JOB_STATE_FAILED\x10\a\x12\x17\n" +
 	"\x13JOB_STATE_CANCELLED\x10\b2L\n" +
 	"\tPublisher\x12?\n" +
-	"\vReceivePack\x12\x15.gotd.v1.ReceiveFrame\x1a\x15.gotd.v1.ReceiveEvent(\x010\x012\xad\a\n" +
+	"\vReceivePack\x12\x15.gotd.v1.ReceiveFrame\x1a\x15.gotd.v1.ReceiveEvent(\x010\x012\xe6\a\n" +
 	"\x06Daemon\x126\n" +
 	"\x06Health\x12\x16.gotd.v1.HealthRequest\x1a\x14.gotd.v1.HealthReply\x126\n" +
 	"\x06Status\x12\x16.gotd.v1.StatusRequest\x1a\x14.gotd.v1.StatusReply\x12B\n" +
@@ -2575,7 +2730,8 @@ const file_gotd_v1_daemon_proto_rawDesc = "" +
 	"\bListJobs\x12\x18.gotd.v1.ListJobsRequest\x1a\x16.gotd.v1.ListJobsReply\x129\n" +
 	"\tCancelJob\x12\x19.gotd.v1.CancelJobRequest\x1a\x11.gotd.v1.JobReply\x129\n" +
 	"\bWatchJob\x12\x18.gotd.v1.WatchJobRequest\x1a\x11.gotd.v1.JobEvent0\x01\x123\n" +
-	"\x05Prune\x12\x15.gotd.v1.PruneRequest\x1a\x13.gotd.v1.PruneReplyB/Z-github.com/pijalu/got/internal/gotd/v1;gotdv1b\x06proto3"
+	"\x05Prune\x12\x15.gotd.v1.PruneRequest\x1a\x13.gotd.v1.PruneReply\x127\n" +
+	"\tPruneRoot\x12\x15.gotd.v1.PruneRequest\x1a\x13.gotd.v1.PruneReplyB/Z-github.com/pijalu/got/internal/gotd/v1;gotdv1b\x06proto3"
 
 var (
 	file_gotd_v1_daemon_proto_rawDescOnce sync.Once
@@ -2590,7 +2746,7 @@ func file_gotd_v1_daemon_proto_rawDescGZIP() []byte {
 }
 
 var file_gotd_v1_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_gotd_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_gotd_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_gotd_v1_daemon_proto_goTypes = []any{
 	(ErrorCode)(0),                  // 0: gotd.v1.ErrorCode
 	(JobState)(0),                   // 1: gotd.v1.JobState
@@ -2621,12 +2777,14 @@ var file_gotd_v1_daemon_proto_goTypes = []any{
 	(*CancelJobRequest)(nil),        // 26: gotd.v1.CancelJobRequest
 	(*JobEvent)(nil),                // 27: gotd.v1.JobEvent
 	(*PruneRequest)(nil),            // 28: gotd.v1.PruneRequest
-	(*PruneReply)(nil),              // 29: gotd.v1.PruneReply
-	(*WatchJobRequest)(nil),         // 30: gotd.v1.WatchJobRequest
-	(*ReceiveHeader)(nil),           // 31: gotd.v1.ReceiveHeader
-	(*ReceiveFrame)(nil),            // 32: gotd.v1.ReceiveFrame
-	(*ReceiveStatus)(nil),           // 33: gotd.v1.ReceiveStatus
-	(*ReceiveEvent)(nil),            // 34: gotd.v1.ReceiveEvent
+	(*PruneRemoval)(nil),            // 29: gotd.v1.PruneRemoval
+	(*PruneKept)(nil),               // 30: gotd.v1.PruneKept
+	(*PruneReply)(nil),              // 31: gotd.v1.PruneReply
+	(*WatchJobRequest)(nil),         // 32: gotd.v1.WatchJobRequest
+	(*ReceiveHeader)(nil),           // 33: gotd.v1.ReceiveHeader
+	(*ReceiveFrame)(nil),            // 34: gotd.v1.ReceiveFrame
+	(*ReceiveStatus)(nil),           // 35: gotd.v1.ReceiveStatus
+	(*ReceiveEvent)(nil),            // 36: gotd.v1.ReceiveEvent
 }
 var file_gotd_v1_daemon_proto_depIdxs = []int32{
 	2,  // 0: gotd.v1.HealthRequest.header:type_name -> gotd.v1.RequestHeader
@@ -2655,48 +2813,52 @@ var file_gotd_v1_daemon_proto_depIdxs = []int32{
 	0,  // 23: gotd.v1.JobEvent.code:type_name -> gotd.v1.ErrorCode
 	2,  // 24: gotd.v1.PruneRequest.header:type_name -> gotd.v1.RequestHeader
 	0,  // 25: gotd.v1.PruneReply.code:type_name -> gotd.v1.ErrorCode
-	2,  // 26: gotd.v1.WatchJobRequest.header:type_name -> gotd.v1.RequestHeader
-	2,  // 27: gotd.v1.ReceiveHeader.header:type_name -> gotd.v1.RequestHeader
-	31, // 28: gotd.v1.ReceiveFrame.header:type_name -> gotd.v1.ReceiveHeader
-	0,  // 29: gotd.v1.ReceiveStatus.code:type_name -> gotd.v1.ErrorCode
-	33, // 30: gotd.v1.ReceiveEvent.status:type_name -> gotd.v1.ReceiveStatus
-	32, // 31: gotd.v1.Publisher.ReceivePack:input_type -> gotd.v1.ReceiveFrame
-	3,  // 32: gotd.v1.Daemon.Health:input_type -> gotd.v1.HealthRequest
-	5,  // 33: gotd.v1.Daemon.Status:input_type -> gotd.v1.StatusRequest
-	9,  // 34: gotd.v1.Daemon.Statistics:input_type -> gotd.v1.StatisticsRequest
-	11, // 35: gotd.v1.Daemon.Stop:input_type -> gotd.v1.StopRequest
-	14, // 36: gotd.v1.Daemon.ListRepositories:input_type -> gotd.v1.ListRepositoriesRequest
-	16, // 37: gotd.v1.Daemon.AddRepository:input_type -> gotd.v1.AddRepositoryRequest
-	18, // 38: gotd.v1.Daemon.RemoveRepository:input_type -> gotd.v1.RemoveRepositoryRequest
-	19, // 39: gotd.v1.Daemon.RescanRepository:input_type -> gotd.v1.RescanRepositoryRequest
-	21, // 40: gotd.v1.Daemon.Pull:input_type -> gotd.v1.PullRequest
-	22, // 41: gotd.v1.Daemon.Publish:input_type -> gotd.v1.PublishRequest
-	23, // 42: gotd.v1.Daemon.GetJob:input_type -> gotd.v1.GetJobRequest
-	24, // 43: gotd.v1.Daemon.ListJobs:input_type -> gotd.v1.ListJobsRequest
-	26, // 44: gotd.v1.Daemon.CancelJob:input_type -> gotd.v1.CancelJobRequest
-	30, // 45: gotd.v1.Daemon.WatchJob:input_type -> gotd.v1.WatchJobRequest
-	28, // 46: gotd.v1.Daemon.Prune:input_type -> gotd.v1.PruneRequest
-	34, // 47: gotd.v1.Publisher.ReceivePack:output_type -> gotd.v1.ReceiveEvent
-	4,  // 48: gotd.v1.Daemon.Health:output_type -> gotd.v1.HealthReply
-	8,  // 49: gotd.v1.Daemon.Status:output_type -> gotd.v1.StatusReply
-	10, // 50: gotd.v1.Daemon.Statistics:output_type -> gotd.v1.StatisticsReply
-	12, // 51: gotd.v1.Daemon.Stop:output_type -> gotd.v1.StopReply
-	15, // 52: gotd.v1.Daemon.ListRepositories:output_type -> gotd.v1.ListRepositoriesReply
-	17, // 53: gotd.v1.Daemon.AddRepository:output_type -> gotd.v1.RepositoryReply
-	17, // 54: gotd.v1.Daemon.RemoveRepository:output_type -> gotd.v1.RepositoryReply
-	20, // 55: gotd.v1.Daemon.RescanRepository:output_type -> gotd.v1.JobReply
-	20, // 56: gotd.v1.Daemon.Pull:output_type -> gotd.v1.JobReply
-	20, // 57: gotd.v1.Daemon.Publish:output_type -> gotd.v1.JobReply
-	20, // 58: gotd.v1.Daemon.GetJob:output_type -> gotd.v1.JobReply
-	25, // 59: gotd.v1.Daemon.ListJobs:output_type -> gotd.v1.ListJobsReply
-	20, // 60: gotd.v1.Daemon.CancelJob:output_type -> gotd.v1.JobReply
-	27, // 61: gotd.v1.Daemon.WatchJob:output_type -> gotd.v1.JobEvent
-	29, // 62: gotd.v1.Daemon.Prune:output_type -> gotd.v1.PruneReply
-	47, // [47:63] is the sub-list for method output_type
-	31, // [31:47] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	29, // 26: gotd.v1.PruneReply.removals:type_name -> gotd.v1.PruneRemoval
+	30, // 27: gotd.v1.PruneReply.kept:type_name -> gotd.v1.PruneKept
+	2,  // 28: gotd.v1.WatchJobRequest.header:type_name -> gotd.v1.RequestHeader
+	2,  // 29: gotd.v1.ReceiveHeader.header:type_name -> gotd.v1.RequestHeader
+	33, // 30: gotd.v1.ReceiveFrame.header:type_name -> gotd.v1.ReceiveHeader
+	0,  // 31: gotd.v1.ReceiveStatus.code:type_name -> gotd.v1.ErrorCode
+	35, // 32: gotd.v1.ReceiveEvent.status:type_name -> gotd.v1.ReceiveStatus
+	34, // 33: gotd.v1.Publisher.ReceivePack:input_type -> gotd.v1.ReceiveFrame
+	3,  // 34: gotd.v1.Daemon.Health:input_type -> gotd.v1.HealthRequest
+	5,  // 35: gotd.v1.Daemon.Status:input_type -> gotd.v1.StatusRequest
+	9,  // 36: gotd.v1.Daemon.Statistics:input_type -> gotd.v1.StatisticsRequest
+	11, // 37: gotd.v1.Daemon.Stop:input_type -> gotd.v1.StopRequest
+	14, // 38: gotd.v1.Daemon.ListRepositories:input_type -> gotd.v1.ListRepositoriesRequest
+	16, // 39: gotd.v1.Daemon.AddRepository:input_type -> gotd.v1.AddRepositoryRequest
+	18, // 40: gotd.v1.Daemon.RemoveRepository:input_type -> gotd.v1.RemoveRepositoryRequest
+	19, // 41: gotd.v1.Daemon.RescanRepository:input_type -> gotd.v1.RescanRepositoryRequest
+	21, // 42: gotd.v1.Daemon.Pull:input_type -> gotd.v1.PullRequest
+	22, // 43: gotd.v1.Daemon.Publish:input_type -> gotd.v1.PublishRequest
+	23, // 44: gotd.v1.Daemon.GetJob:input_type -> gotd.v1.GetJobRequest
+	24, // 45: gotd.v1.Daemon.ListJobs:input_type -> gotd.v1.ListJobsRequest
+	26, // 46: gotd.v1.Daemon.CancelJob:input_type -> gotd.v1.CancelJobRequest
+	32, // 47: gotd.v1.Daemon.WatchJob:input_type -> gotd.v1.WatchJobRequest
+	28, // 48: gotd.v1.Daemon.Prune:input_type -> gotd.v1.PruneRequest
+	28, // 49: gotd.v1.Daemon.PruneRoot:input_type -> gotd.v1.PruneRequest
+	36, // 50: gotd.v1.Publisher.ReceivePack:output_type -> gotd.v1.ReceiveEvent
+	4,  // 51: gotd.v1.Daemon.Health:output_type -> gotd.v1.HealthReply
+	8,  // 52: gotd.v1.Daemon.Status:output_type -> gotd.v1.StatusReply
+	10, // 53: gotd.v1.Daemon.Statistics:output_type -> gotd.v1.StatisticsReply
+	12, // 54: gotd.v1.Daemon.Stop:output_type -> gotd.v1.StopReply
+	15, // 55: gotd.v1.Daemon.ListRepositories:output_type -> gotd.v1.ListRepositoriesReply
+	17, // 56: gotd.v1.Daemon.AddRepository:output_type -> gotd.v1.RepositoryReply
+	17, // 57: gotd.v1.Daemon.RemoveRepository:output_type -> gotd.v1.RepositoryReply
+	20, // 58: gotd.v1.Daemon.RescanRepository:output_type -> gotd.v1.JobReply
+	20, // 59: gotd.v1.Daemon.Pull:output_type -> gotd.v1.JobReply
+	20, // 60: gotd.v1.Daemon.Publish:output_type -> gotd.v1.JobReply
+	20, // 61: gotd.v1.Daemon.GetJob:output_type -> gotd.v1.JobReply
+	25, // 62: gotd.v1.Daemon.ListJobs:output_type -> gotd.v1.ListJobsReply
+	20, // 63: gotd.v1.Daemon.CancelJob:output_type -> gotd.v1.JobReply
+	27, // 64: gotd.v1.Daemon.WatchJob:output_type -> gotd.v1.JobEvent
+	31, // 65: gotd.v1.Daemon.Prune:output_type -> gotd.v1.PruneReply
+	31, // 66: gotd.v1.Daemon.PruneRoot:output_type -> gotd.v1.PruneReply
+	50, // [50:67] is the sub-list for method output_type
+	33, // [33:50] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_gotd_v1_daemon_proto_init() }
@@ -2704,11 +2866,11 @@ func file_gotd_v1_daemon_proto_init() {
 	if File_gotd_v1_daemon_proto != nil {
 		return
 	}
-	file_gotd_v1_daemon_proto_msgTypes[30].OneofWrappers = []any{
+	file_gotd_v1_daemon_proto_msgTypes[32].OneofWrappers = []any{
 		(*ReceiveFrame_Header)(nil),
 		(*ReceiveFrame_Data)(nil),
 	}
-	file_gotd_v1_daemon_proto_msgTypes[32].OneofWrappers = []any{
+	file_gotd_v1_daemon_proto_msgTypes[34].OneofWrappers = []any{
 		(*ReceiveEvent_Data)(nil),
 		(*ReceiveEvent_Status)(nil),
 	}
@@ -2718,7 +2880,7 @@ func file_gotd_v1_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gotd_v1_daemon_proto_rawDesc), len(file_gotd_v1_daemon_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   33,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

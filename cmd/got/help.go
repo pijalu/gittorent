@@ -245,11 +245,16 @@ var helpTopics = map[string]helpEntry{
 			"state record that enforces sequence monotonicity, the mirror of the newest verified snapshot",
 			"(offline work), and the torrent database. `--dry-run` reports what would go and changes",
 			"nothing.",
+			"",
+			"With a compatible local daemon running, `prune` asks it to quiesce the selected cache, prune,",
+			"and resume the surviving seeds. Without a daemon it prunes directly. Daemon policy flags apply",
+			"only to `prune`; `--no-daemon` bypasses coordination explicitly.",
 		},
 		flags: []string{
 			`--cache DIR          cache root to work on (default: GOT_CACHE, else the user cache)`,
 			`--keep N             snapshots to keep per repository, newest first (default 2)`,
 			`--dry-run            report what would be removed and change nothing`,
+			daemonFlagsHelp,
 		},
 	},
 

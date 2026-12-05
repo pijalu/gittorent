@@ -6,6 +6,8 @@
 package e2e
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +16,141 @@ import (
 	"github.com/pijalu/got/internal/gittest"
 	"github.com/pijalu/got/internal/publish"
 )
+
+// TestE2ECachePruneCoordinatesWithRunningDaemon is #38's CLI regression:
+// pruning a cache the daemon serves must remove the daemon's stale seeds as
+// well as the files, without disturbing the retained publication. The old CLI
+// bypassed PruneCacheLocal, deleted a pack after the daemon had uploaded it,
+// and left the same torrent count advertising bytes that no longer existed.
+func TestE2ECachePruneCoordinatesWithRunningDaemon(t *testing.T) {
+	if testing.Short() {
+		t.Skip("daemon prune E2E starts real subprocesses")
+	}
+	h := newHarness(t)
+	pointers := populateDaemonPruneCache(t, h)
+	d := startDaemon(t, filepath.Join(binaries, "got"), filepath.Join(h.root, "daemon-state"),
+		"GOT_CACHE="+h.cache)
+	if out, err := d.runGot("daemon", "repo", "add", h.cache); err != nil {
+		t.Fatalf("register daemon cache: %v\n%s", err, out)
+	}
+	port := waitForLiveSeed(t, d)
+	before := daemonPruneStatistics(t, d)
+	if before.Torrents == 0 {
+		t.Fatalf("daemon is not serving the populated cache: %+v", before)
+	}
+
+	// Touch the old pack through the daemon before pruning it. This is the
+	// observed #38 setup: the engine has actually uploaded the bytes prune is
+	// about to remove, rather than merely mounting an unread descriptor.
+	cloneDaemonPublication(t, h, port, pointers[0], "before-prune")
+	if uploaded := daemonPruneStatistics(t, d); uploaded.VerifiedBytesUploaded == 0 {
+		t.Fatalf("pre-prune clone did not download from the daemon: %+v", uploaded)
+	}
+
+	checkDaemonDryRun(t, d, h, before)
+	after := checkDaemonRealPrune(t, d, h, before)
+	if after.Torrents == 0 {
+		t.Fatalf("prune did not resume the retained publication: before %+v, after %+v", before, after)
+	}
+
+	// The retained sequence must still be downloadable from that same daemon.
+	// A fresh cache prevents success from coming from the pre-prune consumer.
+	retained := cloneDaemonPublication(t, h, port, pointers[2], "after-prune")
+	if head := strings.TrimSpace(h.mustGit(retained, "rev-parse", "HEAD")); head != h.result.Snapshot.Head.OID {
+		t.Fatalf("retained clone HEAD = %s, want %s", head, h.result.Snapshot.Head.OID)
+	}
+	h.mustGit(retained, "fsck", "--strict", "--no-dangling", "--no-progress")
+}
+
+// populateDaemonPruneCache records all three pointers and fills one cache
+// through real clone/pull commands. The third publication gives prune an old,
+// unreferenced pack to remove while leaving a retained publication to clone.
+func populateDaemonPruneCache(t *testing.T, h *harness) []string {
+	t.Helper()
+	cloneDir := filepath.Join(h.root, "cache-populating-clone")
+	pointers := make([]string, 0, 3)
+	for sequence := 1; sequence <= 3; sequence++ {
+		if sequence > 1 {
+			name := fmt.Sprintf("sequence-%d.txt", sequence)
+			gittest.Commit(t, h.repoDir, name, name+"\n", fmt.Sprintf("publication %d", sequence))
+		}
+		published := h.publish()
+		pointerPath := filepath.Join(h.root, fmt.Sprintf("pointer-%d.json", sequence))
+		data, err := os.ReadFile(h.pointer)
+		if err != nil {
+			t.Fatalf("read pointer %d: %v", sequence, err)
+		}
+		if err := os.WriteFile(pointerPath, data, 0o600); err != nil {
+			t.Fatalf("save pointer %d: %v", sequence, err)
+		}
+		pointers = append(pointers, pointerPath)
+
+		var out string
+		if sequence == 1 {
+			out, err = runGot(t, gotOnlyEnv(h.cache), "clone", "--pointer", h.pointer, cloneDir)
+		} else {
+			out, err = runGot(t, gotOnlyEnv(h.cache), "pull", "--repo", cloneDir, "--pointer", h.pointer)
+		}
+		if err != nil {
+			t.Fatalf("populate cache at sequence %d: %v\n%s", sequence, err, out)
+		}
+		published.Seeder.Close()
+	}
+	return pointers
+}
+
+func cloneDaemonPublication(t *testing.T, h *harness, port, pointerPath, name string) string {
+	t.Helper()
+	target := filepath.Join(h.root, name)
+	out, err := runGot(t, gotOnlyEnv(filepath.Join(h.root, name+"-cache")),
+		"clone", "--pointer", pointerPath, "--peer", "127.0.0.1:"+port, "--offline", target)
+	if err != nil {
+		t.Fatalf("clone %s from daemon: %v\n%s", name, err, out)
+	}
+	return target
+}
+
+func daemonPruneStatistics(t *testing.T, d *daemonProc) daemonStatisticsDoc {
+	t.Helper()
+	stats, err := daemonStatistics(t, d)
+	if err != nil {
+		t.Fatalf("daemon statistics: %v", err)
+	}
+	return stats
+}
+
+func checkDaemonDryRun(t *testing.T, d *daemonProc, h *harness, before daemonStatisticsDoc) {
+	t.Helper()
+	dry, err := d.runGot("cache", "prune", "--cache", h.cache, "--keep", "1", "--dry-run")
+	if err != nil {
+		t.Fatalf("daemon dry-run prune: %v\n%s", err, dry)
+	}
+	checkDaemonPruneReport(t, dry, h.pubKey)
+	if after := daemonPruneStatistics(t, d); after.Torrents != before.Torrents {
+		t.Fatalf("dry-run changed daemon seeds: before %+v, after %+v", before, after)
+	}
+}
+
+func checkDaemonRealPrune(t *testing.T, d *daemonProc, h *harness, before daemonStatisticsDoc) daemonStatisticsDoc {
+	t.Helper()
+	pruned, err := d.runGot("cache", "prune", "--cache", h.cache, "--keep", "1")
+	if err != nil {
+		t.Fatalf("daemon-coordinated prune: %v\n%s", err, pruned)
+	}
+	checkDaemonPruneReport(t, pruned, h.pubKey)
+	after := daemonPruneStatistics(t, d)
+	if after.Torrents >= before.Torrents {
+		t.Fatalf("daemon still advertises pruned artifacts: before %+v, after %+v\nprune output:\n%s", before, after, pruned)
+	}
+	return after
+}
+
+func checkDaemonPruneReport(t *testing.T, out, repository string) {
+	t.Helper()
+	if !strings.Contains(out, "chunk pack no retained snapshot references") || !strings.Contains(out, "kept "+repository) {
+		t.Fatalf("prune lost the ordinary report:\n%s", out)
+	}
+}
 
 // TestE2ECachePruneBoundsARealCache is the acceptance test for the growth the readiness
 // review measured: publish, clone, publish again, pull, then prune and check that the cache

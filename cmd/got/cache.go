@@ -4,11 +4,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strconv"
 
 	"github.com/pijalu/got/internal/cache"
+	"github.com/pijalu/got/internal/daemon"
 	"github.com/pijalu/got/internal/fetch"
 )
 
@@ -70,14 +72,20 @@ func runCachePrune(args []string) error {
 	root := fs.String("cache", "", "cache root to prune (default: GOT_CACHE, else the user cache)")
 	keep := fs.Int("keep", 2, "snapshots to keep per repository, newest first")
 	dryRun := fs.Bool("dry-run", false, "report what would be removed and change nothing")
+	var daemonPolicy daemonFlags
+	daemonPolicy.register(fs)
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	settings, err := daemonPolicy.settings()
+	if err != nil {
 		return err
 	}
 	cacheRoot, err := cacheRootOr(*root)
 	if err != nil {
 		return err
 	}
-	result, err := cache.Prune(cacheRoot, *keep, *dryRun)
+	result, err := pruneWithDaemonPolicy(settings, cacheRoot, *keep, *dryRun)
 	if err != nil {
 		return err
 	}
@@ -93,6 +101,24 @@ func runCachePrune(args []string) error {
 		fmt.Printf("kept %s sequences %v\n", id, kept)
 	}
 	return nil
+}
+
+// pruneWithDaemonPolicy mediates a live local daemon's seeds before deleting
+// anything. An absent daemon keeps the historical direct path; once a daemon
+// answers, every RPC failure is fatal — never a fallback to an unsafe direct
+// prune. Explicit --no-daemon/off never probes or contacts the daemon.
+func pruneWithDaemonPolicy(settings daemon.Settings, cacheRoot string, keep int, dryRun bool) (cache.PruneResult, error) {
+	if !settings.UseDaemon {
+		return cache.Prune(cacheRoot, keep, dryRun)
+	}
+	if settings.IsRemote() {
+		return cache.PruneResult{}, fmt.Errorf("cache prune is a local operation; unset the remote daemon endpoint and retry")
+	}
+	result, err := daemon.PruneCacheWithLocal(context.Background(), settings.StateDir, cacheRoot, keep, dryRun)
+	if err != nil {
+		return cache.PruneResult{}, fmt.Errorf("daemon cache prune: %w", err)
+	}
+	return result, nil
 }
 
 // sequencesOf renders a snapshot list compactly.

@@ -38,6 +38,7 @@ var remoteMutationMethods = map[string]bool{
 	"/gotd.v1.Daemon/RescanRepository": true,
 	"/gotd.v1.Daemon/Stop":             true,
 	"/gotd.v1.Daemon/Prune":            true,
+	"/gotd.v1.Daemon/PruneRoot":        true,
 	"/gotd.v1.Daemon/Pull":             true,
 	"/gotd.v1.Daemon/Publish":          true,
 	"/gotd.v1.Daemon/CancelJob":        true,
@@ -261,6 +262,9 @@ func resolveThroughExisting(path string) string {
 // opaque ID/URI, not by probing host paths.
 func remotePathScrubUnaryInterceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, resp any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if info.FullMethod == "/gotd.v1.Daemon/PruneRoot" {
+			return nil, status.Error(codes.PermissionDenied, "PruneRoot is available only over local IPC")
+		}
 		r, err := handler(ctx, resp)
 		switch out := r.(type) {
 		case *gotdv1.RepositoryReply:
@@ -275,6 +279,7 @@ func remotePathScrubUnaryInterceptor() grpc.UnaryServerInterceptor {
 			}
 		case *gotdv1.PruneReply:
 			out.RemovedPaths = nil
+			out.Removals = nil
 		}
 		return r, err
 	}

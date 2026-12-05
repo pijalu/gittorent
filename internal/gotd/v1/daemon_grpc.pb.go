@@ -162,6 +162,7 @@ const (
 	Daemon_CancelJob_FullMethodName        = "/gotd.v1.Daemon/CancelJob"
 	Daemon_WatchJob_FullMethodName         = "/gotd.v1.Daemon/WatchJob"
 	Daemon_Prune_FullMethodName            = "/gotd.v1.Daemon/Prune"
+	Daemon_PruneRoot_FullMethodName        = "/gotd.v1.Daemon/PruneRoot"
 )
 
 // DaemonClient is the client API for Daemon service.
@@ -201,6 +202,10 @@ type DaemonClient interface {
 	// WatchJob streams progress events for one job.
 	WatchJob(ctx context.Context, in *WatchJobRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[JobEvent], error)
 	Prune(ctx context.Context, in *PruneRequest, opts ...grpc.CallOption) (*PruneReply, error)
+	// PruneRoot is the local-IPC form that selects the exact cache root.
+	// A separate method makes an older daemon fail closed as unimplemented
+	// instead of ignoring an unknown cache_root and pruning its default root.
+	PruneRoot(ctx context.Context, in *PruneRequest, opts ...grpc.CallOption) (*PruneReply, error)
 }
 
 type daemonClient struct {
@@ -370,6 +375,16 @@ func (c *daemonClient) Prune(ctx context.Context, in *PruneRequest, opts ...grpc
 	return out, nil
 }
 
+func (c *daemonClient) PruneRoot(ctx context.Context, in *PruneRequest, opts ...grpc.CallOption) (*PruneReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PruneReply)
+	err := c.cc.Invoke(ctx, Daemon_PruneRoot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServer is the server API for Daemon service.
 // All implementations must embed UnimplementedDaemonServer
 // for forward compatibility.
@@ -407,6 +422,10 @@ type DaemonServer interface {
 	// WatchJob streams progress events for one job.
 	WatchJob(*WatchJobRequest, grpc.ServerStreamingServer[JobEvent]) error
 	Prune(context.Context, *PruneRequest) (*PruneReply, error)
+	// PruneRoot is the local-IPC form that selects the exact cache root.
+	// A separate method makes an older daemon fail closed as unimplemented
+	// instead of ignoring an unknown cache_root and pruning its default root.
+	PruneRoot(context.Context, *PruneRequest) (*PruneReply, error)
 	mustEmbedUnimplementedDaemonServer()
 }
 
@@ -461,6 +480,9 @@ func (UnimplementedDaemonServer) WatchJob(*WatchJobRequest, grpc.ServerStreaming
 }
 func (UnimplementedDaemonServer) Prune(context.Context, *PruneRequest) (*PruneReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method Prune not implemented")
+}
+func (UnimplementedDaemonServer) PruneRoot(context.Context, *PruneRequest) (*PruneReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method PruneRoot not implemented")
 }
 func (UnimplementedDaemonServer) mustEmbedUnimplementedDaemonServer() {}
 func (UnimplementedDaemonServer) testEmbeddedByValue()                {}
@@ -746,6 +768,24 @@ func _Daemon_Prune_Handler(srv interface{}, ctx context.Context, dec func(interf
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Daemon_PruneRoot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PruneRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).PruneRoot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_PruneRoot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).PruneRoot(ctx, req.(*PruneRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Daemon_ServiceDesc is the grpc.ServiceDesc for Daemon service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -808,6 +848,10 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Prune",
 			Handler:    _Daemon_Prune_Handler,
+		},
+		{
+			MethodName: "PruneRoot",
+			Handler:    _Daemon_PruneRoot_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

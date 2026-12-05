@@ -155,6 +155,10 @@ func (c *remoteHeaderClient) Prune(ctx context.Context, in *gotdv1.PruneRequest,
 	return c.DaemonClient.Prune(c.ctx(ctx), in, opts...)
 }
 
+func (c *remoteHeaderClient) PruneRoot(ctx context.Context, in *gotdv1.PruneRequest, opts ...grpc.CallOption) (*gotdv1.PruneReply, error) {
+	return c.DaemonClient.PruneRoot(c.ctx(ctx), in, opts...)
+}
+
 func (c *remoteHeaderClient) Publish(ctx context.Context, in *gotdv1.PublishRequest, opts ...grpc.CallOption) (*gotdv1.JobReply, error) {
 	return c.DaemonClient.Publish(c.ctx(ctx), in, opts...)
 }
@@ -436,6 +440,24 @@ func TestRemoteServeHidesServerPaths(t *testing.T) {
 		if rec.GetSource() != "" {
 			t.Fatalf("list reply leaked the server path %q to a remote caller", rec.GetSource())
 		}
+	}
+}
+
+// TestRemotePruneRootIsLocalOnly keeps server host paths out of the remote
+// mutation API. The original Prune RPC remains available for the daemon's own
+// cache; selecting an arbitrary local root requires local IPC.
+func TestRemotePruneRootIsLocalOnly(t *testing.T) {
+	addr, caPath, _ := startRemoteDaemon(t)
+	admin := dialRemoteTLS(t, addr, caPath, basicAuth("admin", "admin-pw"))
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	_, err := admin.PruneRoot(ctx, &gotdv1.PruneRequest{
+		Header: &gotdv1.RequestHeader{Protocol: ProtocolVersion, IdempotencyKey: "remote-root"},
+		Keep:   1, DryRun: true, CacheRoot: "/server/host/path",
+	})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("remote PruneRoot: %v, want PermissionDenied", err)
 	}
 }
 

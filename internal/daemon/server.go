@@ -808,6 +808,27 @@ func (s *server) RescanRepository(ctx context.Context, req *gotdv1.RescanReposit
 }
 
 func (s *server) Prune(ctx context.Context, req *gotdv1.PruneRequest) (*gotdv1.PruneReply, error) {
+	if req.GetCacheRoot() != "" {
+		return &gotdv1.PruneReply{
+			Code: gotdv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "cache_root requires the local PruneRoot RPC",
+		}, nil
+	}
+	return s.prune(ctx, req, "")
+}
+
+// PruneRoot is the local-IPC prune entry point. Keeping it separate from the
+// original Prune RPC makes old daemons fail closed as Unimplemented when a new
+// CLI names --cache; they cannot silently ignore the root and prune another.
+func (s *server) PruneRoot(ctx context.Context, req *gotdv1.PruneRequest) (*gotdv1.PruneReply, error) {
+	if req.GetCacheRoot() == "" {
+		return &gotdv1.PruneReply{
+			Code: gotdv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "PruneRoot requires cache_root",
+		}, nil
+	}
+	return s.prune(ctx, req, req.GetCacheRoot())
+}
+
+func (s *server) prune(ctx context.Context, req *gotdv1.PruneRequest, cacheRoot string) (*gotdv1.PruneReply, error) {
 	if err := checkVersion(req.GetHeader()); err != nil {
 		return nil, err
 	}
@@ -818,13 +839,19 @@ func (s *server) Prune(ctx context.Context, req *gotdv1.PruneRequest) (*gotdv1.P
 	if keep < 1 {
 		return &gotdv1.PruneReply{Code: gotdv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "keep must be at least 1"}, nil
 	}
-	res, err := s.PruneCache(ctx, keep, req.GetDryRun())
+	res, err := s.PruneCache(ctx, cacheRoot, keep, req.GetDryRun())
 	if err != nil {
 		return &gotdv1.PruneReply{Code: gotdv1.ErrorCode_ERROR_CODE_INTERNAL, Message: err.Error()}, nil
 	}
 	reply := &gotdv1.PruneReply{Code: gotdv1.ErrorCode_ERROR_CODE_OK, RemovedBytes: res.Bytes}
 	for _, removal := range res.Removals {
 		reply.RemovedPaths = append(reply.RemovedPaths, removal.Path)
+		reply.Removals = append(reply.Removals, &gotdv1.PruneRemoval{
+			Path: removal.Path, Bytes: removal.Bytes, Reason: removal.Reason,
+		})
+	}
+	for repository, sequences := range res.Kept {
+		reply.Kept = append(reply.Kept, &gotdv1.PruneKept{Repository: repository, Sequences: sequences})
 	}
 	return reply, nil
 }

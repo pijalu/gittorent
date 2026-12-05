@@ -283,6 +283,22 @@ message PruneRequest {
   int32 keep = 2;
   // dry_run reports what would be removed and changes nothing.
   bool dry_run = 3;
+  // cache_root selects the exact cache over local IPC. Empty selects the
+  // daemon's startup cache. Remote endpoints reject host paths.
+  string cache_root = 4;
+}
+
+// PruneRemoval preserves the ordinary CLI's per-file prune report.
+message PruneRemoval {
+  string path = 1;
+  int64 bytes = 2;
+  string reason = 3;
+}
+
+// PruneKept lists the snapshots retained for one repository.
+message PruneKept {
+  string repository = 1;
+  repeated int64 sequences = 2;
 }
 
 // PruneReply reports what the coordinated prune did. Removals are the
@@ -291,7 +307,11 @@ message PruneReply {
   ErrorCode code = 1;
   string message = 2;
   int64 removed_bytes = 3;
+  // removed_paths is the original summary field. New clients use removals so
+  // sizes and reasons survive the RPC as well.
   repeated string removed_paths = 4;
+  repeated PruneRemoval removals = 5;
+  repeated PruneKept kept = 6;
 }
 
 // WatchJobRequest streams progress events for one job.
@@ -387,4 +407,8 @@ service Daemon {
   rpc WatchJob(WatchJobRequest) returns (stream JobEvent);
 
   rpc Prune(PruneRequest) returns (PruneReply);
+  // PruneRoot is the local-IPC form that selects the exact cache root.
+  // A separate method makes an older daemon fail closed as unimplemented
+  // instead of ignoring an unknown cache_root and pruning its default root.
+  rpc PruneRoot(PruneRequest) returns (PruneReply);
 }
