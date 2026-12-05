@@ -36,6 +36,25 @@ func TestTerminalComparisonNormalizesJSONEncodedCacheBytes(t *testing.T) {
 	}
 }
 
+func TestTerminalComparisonNormalizesBareRevisionVersion(t *testing.T) {
+	event := TerminalEvent{
+		ID: "publisher-version", Title: "Version", Directory: "publisher",
+		Argv: []string{"got", "version"}, Stdout: "got v0.1.2-176-g6766cc7\n",
+		Output: "got v0.1.2-176-g6766cc7\n",
+	}
+	replayed := event
+	replayed.Stdout = "got 6766cc7\n"
+	replayed.Output = "got 6766cc7\n"
+	if terminalFingerprint(event) != terminalFingerprint(replayed) {
+		t.Fatal("shallow CI revision was not normalized like a described version")
+	}
+	replayed.Stdout = "got 6766cc7 unexpected\n"
+	replayed.Output = "got 6766cc7 unexpected\n"
+	if terminalFingerprint(event) == terminalFingerprint(replayed) {
+		t.Fatal("unexpected version output was normalized away")
+	}
+}
+
 func TestCompareTerminalRecordingsIncludesExpectedFailures(t *testing.T) {
 	recording := TerminalRecording{Schema: 1, Name: "test", Events: []TerminalEvent{
 		{ID: "clone", Title: "Clone", Directory: "consumer", Argv: []string{"got", "clone", "gotp1:first"}},
