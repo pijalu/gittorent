@@ -112,10 +112,16 @@ jobs:
           go vet -tags e2e ./...
       - name: Unit tests
         # Long test names plus full repository IDs exceed Git for Windows'
-        # legacy path limit. Environment config also reaches tests that
-        # deliberately disable global and system Git configuration.
+        # legacy path limit. A short temporary root keeps Git's working
+        # directories below that limit; core.longpaths covers nested files.
+        # Environment config also reaches tests that deliberately disable
+        # global and system Git configuration.
         env:
+          TMP: D:\t
+          TEMP: D:\t
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: core.longpaths
           GIT_CONFIG_VALUE_0: 'true'
-        run: go test ./... -count=1
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:TMP" | Out-Null
+          go test ./... -count=1
