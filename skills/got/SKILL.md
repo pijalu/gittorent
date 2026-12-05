@@ -28,26 +28,41 @@ isolated tests, `GOT_DAEMON_STATE_DIR` explicit.
 
 ## Publisher quickstart
 
-In the publisher's first terminal, create public content and commit it. No canonical Git executable
-is needed for these operations:
+Run ordinary commands with the checkout as the process working directory. Do not add `--repo` or
+`--user` unless the user explicitly needs an outside-checkout or identity override. Starting a new
+public project needs no canonical Git executable:
 
 ```sh
-got init --repo demo --user "Your Name <you@example.com>"
-printf '# My public project\n' > demo/README.md
-got add --repo demo README.md
-got commit --repo demo -m "first commit"
+mkdir demo
+cd demo
+got init
+printf '# My public project\n' > README.md
+got add README.md
+got commit -m "first commit"
+got publish
 ```
 
-Publish in the foreground and leave the process running while the consumer clones:
+Resolve commit identity independently per key from an explicit author, `GIT_AUTHOR_NAME` /
+`GIT_AUTHOR_EMAIL`, repository-local config, then global Git config. `got init --user` writes an
+optional repository-local override; it is not routine setup. Never invent an identity or output.
+
+For an existing Git checkout, `got init` is additive and idempotent. Preserve its history, refs,
+remotes, config, and worktree; continue using familiar Git commands before publication:
 
 ```sh
-got publish --repo demo --pointer "$PWD/pointer.json"
+cd existing-checkout
+got init
+printf '\nPublic release notes.\n' >> README.md
+git add .
+git commit -m "prepare public release"
+got publish
 ```
 
 Wait for `serving; press ctrl-c to stop`. Copy the complete **`share gotp1:…`** line to the consumer;
 the consumer uses only the untruncated `gotp1:` token as the locator. The token pins this exact
 publication and carries the current peer hints. A clone records a `follow:` origin so later pulls can
-find newer publications. Do not send the pointer as an off-machine address: it contains local paths.
+find newer publications. The default pointer is `.git/got/pointer.json`; do not send it as an
+off-machine address because it contains local paths.
 
 Use a second terminal to inspect the publisher:
 
@@ -56,47 +71,47 @@ got daemon status
 got daemon statistics
 got daemon jobs list
 got daemon repo list
+got daemon repo show got1…
 got cache info
+got resolve --packed 'gotp1:…'
 ```
 
 A running daemon with at least one repository and torrent is the basic health check. `peers 0` is
 normal when idle; uploaded bytes increase after a peer actually receives verified content. `no jobs`
 means no background work is pending, not that seeding stopped. Ctrl-C on `got publish` hands seeding
 to the automatically started per-user daemon. With daemon use disabled, stopping the foreground
-process stops that source of bytes.
+process stops that source of bytes. Run `got serve` from the publisher checkout to re-seed recorded
+publications without creating a sequence; share its fresh locator if addresses changed.
 
-For the next change, either repeat `got add`, `got commit`, and `got publish`, or use authenticated
-push. Push additionally requires Git 2.40+ on the client and daemon host, a running publisher daemon,
-and the signing key in its registered source. Configure the pointer remote once, then push from the
-checkout:
+For authenticated push, use the focused [publisher push guide](../../docs/quickstart/push.md). It
+requires Git 2.40+ on the client and daemon host, a running publisher daemon, and the signing key in
+its registered source. From the second publisher checkout:
 
 ```sh
-got remote --repo demo add origin "got::$PWD/pointer.json"
-# Make and commit a change first.
-(cd demo && got push origin main)
+got push origin main
 ```
 
 The daemon checks the update, publishes the next signed sequence, rewrites the pointer, and seeds it.
-A consumer without the publisher's key receives a read-only refusal. To re-seed existing publications
-without creating a sequence, run `got serve --repo demo --pointer "$PWD/pointer.json"` and share its
-fresh locator if addresses changed.
+A consumer without the publisher's key receives a read-only refusal. Running `got init` there creates
+a separate fork identity, never write permission.
 
 ## Consumer quickstart
 
-Use a new target directory and quote the locator exactly as received:
+Omit the destination to use the validated `got1` repository ID, as with Git's inferred clone
+directory. Quote the locator exactly as received and enter the full directory printed by clone:
 
 ```sh
-got clone 'gotp1:…' consumer
-cd consumer
+got clone 'gotp1:…'
+cd got1…
 got remote
 got pull
 ```
 
-The initial checkout is the pinned, verified publication. Later `got pull` operations follow the
-newest publication and fall back to the pin when discovery cannot answer. `Already up to date.` is a
-successful no-op. Inspect a publication without changing the checkout with
-`got resolve --packed 'gotp1:…'`; `cached true` means a verified local copy answered, not that a remote
-seeder is online.
+Append an explicit destination only when the user chooses one. The initial checkout is the pinned,
+verified publication. Later `got pull` operations follow the newest publication and fall back to the
+pin when discovery cannot answer. `Already up to date.` is a successful no-op. Inspect a publication
+without changing the checkout with `got resolve --packed 'gotp1:…'`; `cached true` means a verified
+local copy answered, not that a remote seeder is online.
 
 After local commits, a pull can report that the branch and snapshot diverged. The pull records the
 new snapshot tip at `refs/remotes/origin/<branch>` without discarding local work. Choose one remedy:
@@ -108,9 +123,9 @@ got pull --merge           # retain both histories with a merge commit
 got log --oneline -3
 ```
 
-Rebase preserves authors and messages but creates new commit IDs. File-level conflicts are refused;
-resolve them with canonical Git when available. Neither remedy grants publish permission for the
-upstream identity.
+Rebase preserves authors and messages but creates new local commit IDs. File-level conflicts are
+refused; resolve them with canonical Git when available. Neither remedy grants publish permission for
+the upstream identity.
 
 Monitor the consumer and explicitly seed its verified cache in a foreground terminal:
 
@@ -126,9 +141,13 @@ got seed
 `GOT_CACHE` when that scope is undesirable. Ctrl-C hands the cache seed to the consumer daemon.
 Preview retention with `got cache prune --keep 2 --dry-run` before pruning anything.
 
-The complete, executable publisher/consumer procedure—including two pushes, divergent pull, rebase,
-serve recovery, monitoring, and `git fsck`—is in [the beginner guide](../../docs/quickstart.md) and
-[its real transcript](../../docs/quickstart-transcript.md). Never invent output when reporting a run.
+Use the focused guides for [new repositories](../../docs/quickstart/new-repository.md),
+[existing Git checkouts](../../docs/quickstart/existing-git.md), and
+[consumers](../../docs/quickstart/consumer.md). The
+[real terminal recording](../../docs/quickstart-transcript.md) is the provenance source for captured
+output; the [troubleshooting guide](../../docs/troubleshooting.md) collects ordinary remedies. Never
+invent output when reporting a run.
+
 
 ## Locators and trust
 
@@ -136,11 +155,11 @@ Give exactly one locator to `got clone`, `got pull`, or `got resolve`:
 
 | Locator | Invocation | Reachability and freshness |
 | --- | --- | --- |
-| Packed publication | `got clone 'gotp1:…' DIR`; `got resolve --packed 'gotp1:…'` | Pins repository, sequence, snapshot, and optional peers. Share the current complete token. |
-| Magnet | `got clone 'magnet:?xt=urn:btih:…&x.pe=HOST:PORT' DIR`; `got resolve --magnet 'magnet:…'` | Pins the snapshot torrent. Without `x.pe`, DHT discovery must find a peer. |
-| Pointer | `got clone --pointer P.json DIR`; `got resolve --pointer P.json` | Local/shared-file convenience; names machine-local paths. An existing positional file is always treated as a file. |
-| Torrent metainfo | `got clone --torrent REPO.torrent DIR`; `got resolve --torrent REPO.torrent` | File transport for the pinned publication; clone records its magnet origin. |
-| Repository identity | `got clone --id got1… DIR`; `got clone got1… DIR` | Follows the newest BEP-44 publication; requires DHT discovery. `--id` also verifies an expected identity with another locator. |
+| Packed publication | `got clone 'gotp1:…' [DIR]`; `got resolve --packed 'gotp1:…'` | Pins repository, sequence, snapshot, and optional peers. Share the current complete token. Omit DIR to infer the `got1` ID. |
+| Magnet | `got clone 'magnet:?xt=urn:btih:…&x.pe=HOST:PORT' [DIR]`; `got resolve --magnet 'magnet:…'` | Pins the snapshot torrent. Without `x.pe`, DHT discovery must find a peer. |
+| Pointer | `got clone --pointer P.json [DIR]`; `got resolve --pointer P.json` | Local/shared-file convenience; names machine-local paths. An existing positional file is always treated as a file. |
+| Torrent metainfo | `got clone --torrent REPO.torrent [DIR]`; `got resolve --torrent REPO.torrent` | File transport for the pinned publication; clone records its magnet origin. |
+| Repository identity | `got clone --id got1… [DIR]`; `got clone got1… [DIR]` | Follows the newest BEP-44 publication; requires DHT discovery. `--id` also verifies an expected identity with another locator. |
 | Follow origin | `got pull` on an origin recorded as `got::follow:…`; `got pull --follow --packed 'gotp1:…'` | Resolve newest first, then use the pin as a fallback. A failed fallback is still an error. |
 | Push remote | `git remote set-url origin 'got::/absolute/path/pointer.json'`; `(cd DIR && got push origin main)` | Writable only through the publisher daemon holding the key. A `follow:` origin is not a push target. |
 
@@ -159,7 +178,7 @@ bypass a rollback refusal.
 | Publish and seed | `got publish [--repo PATH] [--pointer P.json] [--listen ADDR] [--torrent OUT.torrent]`; every run mints the next sequence, then serves in the foreground. |
 | Re-seed recorded publications | `got serve [--repo PATH] [--pointer P.json] [--listen ADDR]`; does not pack or increment the sequence. |
 | Seed a whole cache | `got seed [--cache DIR] [--listen ADDR]`; no checkout required. |
-| Clone/update a target | `got clone LOCATOR DIR`; rerunning on an existing clone fetches the next snapshot. |
+| Clone/update a target | `got clone LOCATOR [DIR]`; omit DIR for the validated `got1` destination. Rerunning on an existing clone fetches the next snapshot. |
 | Pull without Git | `got pull [--repo PATH] [--follow] [--merge] [--timeout 5m]` plus an optional locator flag. |
 | Resolve without checkout changes | `got resolve --pointer P.json`, `--packed gotp1:…`, `--magnet 'magnet:…'`, `--torrent FILE`, or `--id got1…`. |
 | Authenticated push | `(cd DIR && got push [repository] [refspec…])`; other arguments pass to canonical `git push`. Default policy denies deletes and non-fast-forward updates. |
@@ -179,7 +198,7 @@ flags: use `got commit -a -m "message"`, not `-am`.
 | Operation | Commands |
 | --- | --- |
 | Stage and inspect | `got add [--repo PATH] [--] PATH...`; `got add -A .`; `got status`; `got diff [--cached|--staged] [FROM TO]`; `got show [REV]`. With no path, `got add` stages all changes including deletions. |
-| Commit and history | `got commit -m MESSAGE [-a] [--amend] [--allow-empty] [--author "Name <email>"]`; `got log [-n N] [--oneline]`. Identity comes from `--author`, repository config written by `got init --user`, then the environment; it is never invented. |
+| Commit and history | `got commit -m MESSAGE [-a] [--amend] [--allow-empty] [--author "Name <email>"]`; `got log [-n N] [--oneline]`. Name and email independently use explicit author, `GIT_AUTHOR_*`, local config, then global Git config; identity is never invented. |
 | Branches/worktree | `got branch [NAME]`; `got branch -d NAME`; `got checkout [-b|-c] [-f] NAME`; `got switch [-c] [-f] NAME`. `-f` discards local changes. |
 | Tags/remotes | `got tag [-m MESSAGE] NAME`; `got tag -d NAME`; `got remote`; `got remote add NAME URL`; `got remote remove NAME`. |
 | Merge/rebase | `got merge REF`; `got rebase [UPSTREAM]`. Merge is whole-file, not line-level. Rebase defaults to the recorded `refs/remotes/origin/<branch>` and linearises replayed merge sides. |

@@ -1,0 +1,100 @@
+{
+  "topics": [
+    {
+      "id": "getting-started",
+      "title": "Get started",
+      "audience": "New users",
+      "description": "Install got and choose a first task without learning the repository layout.",
+      "items": [
+        {"label": "Quick start", "source": "docs/quickstart.md", "description": "Choose a focused first-publication or first-clone procedure."},
+        {"label": "Create a new repository", "source": "docs/quickstart/new-repository.md", "description": "Initialise, commit, publish, and share with got alone."},
+        {"label": "Install", "source": "README.md", "fragment": "install", "description": "Install got and git-remote-got on a supported platform."},
+        {"label": "Troubleshooting", "source": "docs/troubleshooting.md", "description": "Resolve identity, locator, transfer, divergence, and daemon problems."}
+      ]
+    },
+    {
+      "id": "publishing",
+      "title": "Publish & seed",
+      "audience": "Repository maintainers",
+      "description": "Publish signed snapshots and keep them available to consumers.",
+      "items": [
+        {"label": "Publishing and seeding guide", "source": "docs/seeding.md", "description": "Understand publication, pointers, serving, discovery, and recovery."},
+        {"label": "Publish a first snapshot", "source": "docs/quickstart/new-repository.md", "fragment": "3-publish-and-share", "description": "Create sequence 1 and share its packed locator."},
+        {"label": "Authenticated push", "source": "docs/quickstart/push.md", "description": "Publish from an authorized second checkout through the keyed daemon."}
+      ]
+    },
+    {
+      "id": "consuming",
+      "title": "Consume",
+      "audience": "Readers and mirror operators",
+      "description": "Clone a signed publication, follow updates, and re-seed verified content.",
+      "items": [
+        {"label": "Clone and update", "source": "docs/quickstart/consumer.md", "description": "Use a share line, infer the clone directory, and pull later sequences."},
+        {"label": "Monitor and re-seed a clone", "source": "docs/quickstart/consumer.md", "fragment": "4-monitor-or-re-seed-verified-content", "description": "Inspect daemon health and serve the verified cache."}
+      ]
+    },
+    {
+      "id": "using-git",
+      "title": "Use with Git",
+      "audience": "Existing Git users",
+      "description": "Add distribution without replacing familiar Git commands or repository state.",
+      "items": [
+        {"label": "Publish an existing Git repository", "source": "docs/quickstart/existing-git.md", "description": "Add got idempotently, keep committing with Git, and publish."},
+        {"label": "Git interoperability", "source": "docs/git.md", "description": "Use got:: remotes with canonical clone, fetch, pull, and push."}
+      ]
+    },
+    {
+      "id": "operations",
+      "title": "Operate",
+      "audience": "Operators",
+      "description": "Run daemons, inspect caches, and understand platform and support boundaries.",
+      "items": [
+        {"label": "Daemon and cache operations", "source": "docs/seeding.md", "fragment": "7b-the-daemon-seeding-that-outlives-your-terminal", "description": "Manage persistent seeding, registered sources, jobs, and retention."},
+        {"label": "Platform support", "source": "docs/platforms.md", "description": "Check supported targets and measured network interoperability."},
+        {"label": "Production readiness", "source": "docs/production-readiness.md", "description": "Review operational limits before depending on a deployment."}
+      ]
+    },
+    {
+      "id": "concepts-security",
+      "title": "Concepts & security",
+      "audience": "Technical readers",
+      "description": "Understand identity, verification, discovery, and trust boundaries.",
+      "items": [
+        {"label": "Concepts", "source": "docs/concepts.md", "description": "Learn snapshots, chunks, locators, caches, and verification order."},
+        {"label": "Decentralization", "source": "docs/decentralization.md", "description": "Examine discovery, availability, offline behavior, and threats."},
+        {"label": "Security model", "source": "docs/concepts.md", "fragment": "security-model", "description": "Review exactly what signatures and transport do and do not protect."}
+      ]
+    },
+    {
+      "id": "reference",
+      "title": "Reference",
+      "audience": "All users",
+      "description": "Look up commands, recorded examples, licenses, and contributor material.",
+      "items": [
+        {"label": "Command reference", "source": "docs/reference.md", "description": "Find every got command grouped by task."},
+        {"label": "Recorded terminal examples", "source": "docs/quickstart-transcript.md", "description": "Inspect commands and captured output from an isolated real workflow."},
+        {"label": "Licensing", "source": "docs/licensing.md", "description": "Review project and dependency license audits."},
+        {"label": "GPL license text", "source": "LICENSE", "description": "Read the complete GNU General Public License, version 3."}
+      ],
+      "topics": [
+        {
+          "id": "agents",
+          "title": "Agents & automation",
+          "audience": "Contributors and automation",
+          "description": "Contributor instructions, agent operation, design provenance, and project defects.",
+          "contributor": true,
+          "items": [
+            {"label": "Contributor instructions", "source": "AGENTS.md", "description": "Follow repository ground rules, layout, testing, and toolchain policy."},
+            {"label": "Agent operating manual", "source": "skills/got/SKILL.md", "description": "Operate got safely from an automation or agent context."},
+            {"label": "Protocol and implementation plan", "source": "docs/plan.md", "description": "Read normative protocol decisions and milestone history."},
+            {"label": "Daemon design", "source": "docs/plan/daemon.md", "description": "Review the control plane, registry, jobs, push, and recovery design."},
+            {"label": "Tracker design", "source": "docs/plan/tracker.md", "description": "Review tracker tiers, refresh policy, and acceptance gates."},
+            {"label": "Documentation workstream", "source": "docs/plan/documentation.md", "description": "Track the documentation implementation and acceptance plan."},
+            {"label": "Documentation defects", "source": "bugs.md", "description": "Review the source requirements behind the documentation fixes."},
+            {"label": "Research evidence", "source": "docs/feasibility.md", "description": "Read historical research provenance rather than current command guidance."}
+          ]
+        }
+      ]
+    }
+  ]
+}

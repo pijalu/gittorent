@@ -48,12 +48,13 @@ Usage:
   got resolve --torrent FILE.torrent              same, from a .torrent file
   got resolve --id got1…                          same, resolving a repository name only
   got resolve … [--peer ADDRS]                    dial explicit peers instead of discovering
-  got clone   --pointer PATH [--] DIRECTORY       clone through the got remote helper
-  got clone   --magnet URI [--] DIRECTORY         same, from a magnet link
-  got clone   gotp1:… DIRECTORY                   same, from a short link (paste-friendly)
-  got clone   --torrent FILE.torrent DIRECTORY    same, from a .torrent file
-  got clone   --id got1… [--] DIRECTORY           same, from the name alone (DHT)
-  got clone   got1… DIRECTORY                     same, with the name as the first argument
+  got clone   --pointer PATH [--] [DIRECTORY]     clone through the got remote helper
+  got clone   --magnet URI [--] [DIRECTORY]       same, from a magnet link
+  got clone   gotp1:… [DIRECTORY]                 same, from a short link (paste-friendly)
+  got clone   --torrent FILE.torrent [DIRECTORY]  same, from a .torrent file
+  got clone   --id got1… [--] [DIRECTORY]         same, from the name alone (DHT)
+  got clone   got1… [DIRECTORY]                   same, with the name as the first argument
+                                                  DIRECTORY defaults to the validated got1 ID
   got pull    [--repo PATH]                       update a clone to the newest snapshot
   got pull    [--pointer PATH | --magnet URI | --packed gotp1:… | --torrent FILE | --id got1…]
                                                   update from an explicit locator
@@ -81,15 +82,18 @@ Help:
   got help COMMAND        what one command does, its flags and its arguments
   got COMMAND --help      the same, without the help subcommand
 
-A normal Git workflow needs nothing but this binary:
-  got init --user "You <you@example.com>"
+A normal Git workflow needs nothing but this binary and your existing Git identity:
+  got init
   got add . && got commit -m "first commit"
   got branch topic && got checkout topic && got log --oneline && got diff
-  got tag -m "release" v1 && got publish --pointer /tmp/pointer.json --torrent /tmp/repo.torrent
-  got clone --pointer /tmp/pointer.json ./copy        # or the printed magnet / gotp1… link
-  got clone --torrent /tmp/repo.torrent ./other-copy  # or the .torrent file itself
+  got tag -m "release" v1 && got publish
+  got clone gotp1:…                                  # use the complete printed share token
+  cd got1…                                           # the full inferred directory clone prints
   got pull                                            # in the clone; --merge if it diverged
   got rebase                                          # replay your commits onto the snapshot
+
+Use --user only for an explicit repository-local identity override. Pointer, torrent,
+repository, discovery, and listener overrides are documented in the command help.
 `
 
 func main() {

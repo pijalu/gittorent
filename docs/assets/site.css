@@ -228,6 +228,23 @@ footer.site a { color: var(--muted); text-decoration: underline; }
 .document-index ul { list-style: none; padding: 0; margin: 0.6rem 0 0; }
 .document-index li { margin-bottom: 0.35rem; overflow-wrap: anywhere; }
 .document-index a { color: var(--muted); }
+.document-index a[aria-current="page"] { color: var(--accent); font-weight: 600; }
+.nav-topic { padding-block: 0.7rem; border-bottom: 1px solid var(--line); }
+.nav-topic h2 { margin: 0; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.nav-topic p { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.75rem; }
+.source-catalogue { margin-top: 1rem; }
+
+.topic-audience { color: var(--accent); font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.topic-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.45rem 1.5rem; list-style: none; padding: 0; }
+.topic-children { margin-top: 0.75rem; }
+.topic-children .contributor { color: var(--muted); }
+.topic-detail-list { list-style: none; padding: 0; display: grid; gap: 0.8rem; }
+.topic-detail-list > li { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-soft); padding: 0.85rem 1rem; }
+.topic-detail-list p { color: var(--muted); margin: 0.25rem 0 0; }
+.subtopic { margin-top: 2rem; }
+.breadcrumbs { font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem; }
+.breadcrumbs ol { display: flex; flex-wrap: wrap; gap: 0.35rem; list-style: none; padding: 0; margin: 0; }
+.breadcrumbs li + li::before { content: "/"; margin-right: 0.35rem; color: var(--line); }
 .document-main { min-width: 0; padding-block: 2rem; }
 .document-provenance { color: var(--muted); font-size: 0.85rem; border-bottom: 1px solid var(--line); padding-bottom: 1rem; }
 .document-content { max-width: 68rem; }
@@ -243,6 +260,14 @@ footer.site a { color: var(--muted); text-decoration: underline; }
   .document-layout { display: block; }
   .document-index { position: static; max-height: none; border-bottom: 1px solid var(--line); }
   .document-index ul { columns: 2; }
+}
+
+@media (max-width: 32rem) {
+  .wrap { width: min(100% - 1.25rem, 62rem); }
+  .document-layout { width: min(100% - 1.25rem, 90rem); }
+  .document-index ul { columns: 1; }
+  .topic-links { grid-template-columns: 1fr; }
+  nav.site { gap: 0.65rem; }
 }
 
 @media print {

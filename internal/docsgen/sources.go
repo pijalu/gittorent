@@ -25,41 +25,52 @@ type document struct {
 func Sources(root string) ([]string, error) {
 	set := map[string]bool{"LICENSE": true}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if entry.IsDir() {
-			if excludedSourceDirectory(rel) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(entry.Name(), ".md") {
-			set[rel] = true
-		}
-		return nil
+		return inventorySource(root, path, entry, err, set)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("inventory documentation: %w", err)
 	}
 	sources := make([]string, 0, len(set))
 	for source := range set {
-		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(source)))
-		if err != nil {
-			return nil, fmt.Errorf("document %s: %w", source, err)
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("document %s is not a regular file", source)
+		if err := requireRegularSource(root, source); err != nil {
+			return nil, err
 		}
 		sources = append(sources, source)
 	}
 	sort.Strings(sources)
 	return sources, nil
+}
+
+func inventorySource(root, path string, entry fs.DirEntry, walkErr error, set map[string]bool) error {
+	if walkErr != nil {
+		return walkErr
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return err
+	}
+	rel = filepath.ToSlash(rel)
+	if entry.IsDir() {
+		if excludedSourceDirectory(rel) {
+			return fs.SkipDir
+		}
+		return nil
+	}
+	if strings.HasSuffix(entry.Name(), ".md") {
+		set[rel] = true
+	}
+	return nil
+}
+
+func requireRegularSource(root, source string) error {
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(source)))
+	if err != nil {
+		return fmt.Errorf("document %s: %w", source, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("document %s is not a regular file", source)
+	}
+	return nil
 }
 
 func excludedSourceDirectory(relative string) bool {
@@ -125,8 +136,12 @@ func documentKind(source string) string {
 		return "Normative protocol decisions and implementation history"
 	case strings.HasPrefix(source, "docs/plan/"):
 		return "Planning document; may record historical design decisions"
+	case source == "AGENTS.md":
+		return "Contributor operating instructions; not an ordinary user guide"
 	case source == "skills/got/SKILL.md":
 		return "Current agent operating manual"
+	case source == "bugs.md":
+		return "Project defect and documentation acceptance requirements"
 	case source == "LICENSE":
 		return "Project license"
 	default:

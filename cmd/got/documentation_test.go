@@ -15,6 +15,47 @@ import (
 // drifting behind the binary's actual command surface.
 func TestAgentSkillCoversDispatchedCommands(t *testing.T) {
 	skill := readAgentSkill(t)
+	for name := range dispatchedCommandNames() {
+		pattern := regexp.MustCompile(`\bgot ` + regexp.QuoteMeta(name) + `\b`)
+		if !pattern.MatchString(skill) {
+			t.Errorf("agent skill has no invocation of got %s", name)
+		}
+	}
+}
+
+func TestCommandReferenceIndexesEveryCommandExactlyOnce(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, heading := range []string{
+		"## Setup and creation", "## Local changes", "## Sharing and updating",
+		"## Daemon and cache operations", "## Inspection and diagnostics",
+	} {
+		if !strings.Contains(text, heading) {
+			t.Errorf("command reference lacks task category %q", heading)
+		}
+	}
+	invocations := regexp.MustCompile("`got ([a-z][a-z0-9-]*)[^`]*`").FindAllStringSubmatch(text, -1)
+	counts := make(map[string]int)
+	for _, match := range invocations {
+		counts[match[1]]++
+	}
+	commands := dispatchedCommandNames()
+	for name := range commands {
+		if counts[name] != 1 {
+			t.Errorf("command reference indexes got %s %d times, want exactly once", name, counts[name])
+		}
+	}
+	for name := range counts {
+		if !commands[name] {
+			t.Errorf("command reference indexes unsupported got %s", name)
+		}
+	}
+}
+
+func dispatchedCommandNames() map[string]bool {
 	commands := make(map[string]bool)
 	for name := range dispatchTable() {
 		commands[name] = true
@@ -24,12 +65,7 @@ func TestAgentSkillCoversDispatchedCommands(t *testing.T) {
 	}
 	commands["version"] = true
 	commands["help"] = true
-	for name := range commands {
-		pattern := regexp.MustCompile(`\bgot ` + regexp.QuoteMeta(name) + `\b`)
-		if !pattern.MatchString(skill) {
-			t.Errorf("agent skill has no invocation of got %s", name)
-		}
-	}
+	return commands
 }
 
 func TestAgentSkillCoversOperationalFeatureSurface(t *testing.T) {

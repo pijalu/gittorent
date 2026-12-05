@@ -18,20 +18,19 @@ import (
 	gmhtml "github.com/yuin/goldmark/renderer/html"
 )
 
-type pageLink struct {
-	Label string
-	URL   string
-}
-
 type pageData struct {
-	Title     string
-	Source    string
-	Kind      string
-	HomeURL   string
-	IndexURL  string
-	StyleURL  string
-	Documents []pageLink
-	Content   template.HTML
+	Title         string
+	Source        string
+	Kind          string
+	HomeURL       string
+	IndexURL      string
+	StyleURL      string
+	Navigation    []navigationSection
+	Topic         *navigationSection
+	Breadcrumbs   []breadcrumb
+	QuickstartURL string
+	ReferenceURL  string
+	Content       template.HTML
 }
 
 var pageTemplate = template.Must(template.New("document").Parse(`<!DOCTYPE html>
@@ -45,11 +44,15 @@ var pageTemplate = template.Must(template.New("document").Parse(`<!DOCTYPE html>
 </head>
 <body>
 <header class="site"><div class="wrap"><a class="brand" href="{{.HomeURL}}">got<span>_</span></a>
-<nav class="site" aria-label="Documentation"><a href="{{.HomeURL}}">Home</a><a href="{{.IndexURL}}">All documents</a></nav></div></header>
+<nav class="site" aria-label="Documentation"><a href="{{.HomeURL}}">Home</a><a href="{{.QuickstartURL}}">Quick start</a><a href="{{.ReferenceURL}}">Reference</a><a href="{{.IndexURL}}">Source catalogue</a></nav></div></header>
 <div class="document-layout">
-<nav class="document-index" aria-label="Project document index"><strong>Project documents</strong>
-<ul>{{range .Documents}}<li><a href="{{.URL}}">{{.Label}}</a></li>{{end}}</ul></nav>
+<nav class="document-index" aria-label="Documentation topics">
+{{range .Navigation}}<div class="nav-topic" data-topic="{{.ID}}"><h2><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}</a></h2><p>{{.Audience}}</p></div>{{end}}
+{{with .Topic}}<div class="nav-topic nav-current-topic" data-topic="{{.ID}}"><h2>In this topic</h2>
+<ul>{{range .Items}}<li><a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>{{end}}</ul></div>{{end}}
+<p class="source-catalogue"><a href="{{.IndexURL}}">Complete source catalogue</a></p></nav>
 <main class="document-main">
+<nav class="breadcrumbs" aria-label="Breadcrumb"><ol>{{range .Breadcrumbs}}<li>{{if .Current}}<span aria-current="page">{{.Title}}</span>{{else}}<a href="{{.URL}}">{{.Title}}</a>{{end}}</li>{{end}}</ol></nav>
 <p class="document-provenance">{{.Kind}}<br>Source: <code>{{.Source}}</code></p>
 <article class="document-content">{{.Content}}</article>
 </main>
@@ -58,7 +61,7 @@ var pageTemplate = template.Must(template.New("document").Parse(`<!DOCTYPE html>
 </body>
 </html>`))
 
-func renderDocument(root string, doc document, documents []document, bySource map[string]document) ([]byte, error) {
+func renderDocument(root string, doc document, bySource map[string]document, navigation []navigationSection) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(doc.Source)))
 	if err != nil {
 		return nil, err
@@ -72,7 +75,7 @@ func renderDocument(root string, doc document, documents []document, bySource ma
 			return nil, fmt.Errorf("render %s: %w", doc.Source, err)
 		}
 	}
-	page, err := renderPage(doc, documents, template.HTML(content))
+	page, err := renderPage(doc, bySource, navigation, template.HTML(content))
 	if err != nil {
 		return nil, err
 	}
@@ -92,17 +95,17 @@ func markdownHTML(source string) (string, error) {
 	return output.String(), nil
 }
 
-func renderPage(current document, documents []document, content template.HTML) ([]byte, error) {
-	links := make([]pageLink, 0, len(documents))
-	for _, doc := range documents {
-		links = append(links, pageLink{Label: doc.Source, URL: relativePath(current.Output, doc.Output)})
-	}
+func renderPage(current document, bySource map[string]document, navigation []navigationSection, content template.HTML) ([]byte, error) {
+	topic, _ := topicFor(current, navigation)
 	data := pageData{
 		Title: current.Title, Source: current.Source, Kind: current.Kind,
-		HomeURL:   relativePath(current.Output, "index.html"),
-		IndexURL:  relativePath(current.Output, "documents.html"),
-		StyleURL:  relativePath(current.Output, "assets/site.css"),
-		Documents: links, Content: content,
+		HomeURL:       relativePath(current.Output, "index.html"),
+		IndexURL:      relativePath(current.Output, "documents.html"),
+		StyleURL:      relativePath(current.Output, "assets/site.css"),
+		QuickstartURL: relativePath(current.Output, bySource["docs/quickstart.md"].Output),
+		ReferenceURL:  relativePath(current.Output, bySource["docs/reference.md"].Output),
+		Navigation:    navigationFor(current, navigation), Topic: topicNavigation(current, topic),
+		Breadcrumbs: breadcrumbsFor(current, navigation), Content: content,
 	}
 	var output bytes.Buffer
 	if err := pageTemplate.Execute(&output, data); err != nil {

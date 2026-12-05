@@ -4,6 +4,7 @@
 package docsgen
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"io/fs"
@@ -29,19 +30,26 @@ func Generate(sourceRoot, outputRoot string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	navigation, err := loadNavigation(root, bySource)
+	if err != nil {
+		return Report{}, err
+	}
 	if err := resetOutput(out); err != nil {
 		return Report{}, err
 	}
 	if err := copyStatic(root, out); err != nil {
 		return Report{}, err
 	}
-	if err := generateLanding(root, out, bySource); err != nil {
+	if err := generateLanding(root, out, bySource, navigation); err != nil {
 		return Report{}, err
 	}
-	if err := writeDocuments(root, out, documents, bySource); err != nil {
+	if err := writeTopics(out, bySource, navigation); err != nil {
 		return Report{}, err
 	}
-	if err := writeCatalogue(out, documents); err != nil {
+	if err := writeDocuments(root, out, documents, bySource, navigation); err != nil {
+		return Report{}, err
+	}
+	if err := writeCatalogue(out, documents, bySource, navigation); err != nil {
 		return Report{}, err
 	}
 	validation, err := Validate(out)
@@ -74,9 +82,9 @@ func resetOutput(out string) error {
 	return os.MkdirAll(out, 0o755)
 }
 
-func writeDocuments(root, out string, documents []document, bySource map[string]document) error {
+func writeDocuments(root, out string, documents []document, bySource map[string]document, navigation []navigationSection) error {
 	for _, doc := range documents {
-		page, err := renderDocument(root, doc, documents, bySource)
+		page, err := renderDocument(root, doc, bySource, navigation)
 		if err != nil {
 			return err
 		}
@@ -87,20 +95,25 @@ func writeDocuments(root, out string, documents []document, bySource map[string]
 	return nil
 }
 
-func writeCatalogue(out string, documents []document) error {
+func writeCatalogue(out string, documents []document, bySource map[string]document, navigation []navigationSection) error {
 	catalogue, content := renderCatalogue(documents)
-	page, err := renderPage(catalogue, documents, content)
+	page, err := renderPage(catalogue, bySource, navigation, content)
 	if err != nil {
 		return err
 	}
 	return writePage(out, catalogue.Output, page)
 }
 
-func generateLanding(root, out string, documents map[string]document) error {
+func generateLanding(root, out string, documents map[string]document, navigation []navigationSection) error {
 	data, err := os.ReadFile(filepath.Join(root, "docs", "index.html"))
 	if err != nil {
 		return fmt.Errorf("read landing page: %w", err)
 	}
+	marker := []byte("<!-- GOT_TOPIC_NAVIGATION -->")
+	if bytes.Count(data, marker) != 1 {
+		return fmt.Errorf("landing page must contain exactly one GOT_TOPIC_NAVIGATION marker")
+	}
+	data = bytes.Replace(data, marker, []byte(renderLandingNavigation(navigation)), 1)
 	page, err := rewritePageLinks(data, "docs/index.html", "index.html", documents)
 	if err != nil {
 		return fmt.Errorf("rewrite landing page: %w", err)

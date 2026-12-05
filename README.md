@@ -20,161 +20,81 @@ not — as long as someone, anywhere, still seeds.
 
 Project site: <https://pijalu.github.io/got/>
 
-## Publisher quickstart
+## Quick start
 
-New here? The [complete beginner guide](docs/quickstart.md) expands every step and its failure
-remedies. The console excerpts below come from [one real publisher/consumer run](docs/quickstart-transcript.md);
-`sh` blocks are procedures to adapt, not fabricated output.
+Choose the [focused quickstart](docs/quickstart.md) for your starting point. All ordinary commands
+below run in the current checkout; got discovers it just as Git does. Publish **public content only**.
 
-Publish public content only. Install both binaries ([install](#install)), then initialise a signing
-identity and make a commit with `got` alone:
+### Publisher quickstart
 
-```sh
-got init --repo demo --user "Your Name <you@example.com>"
-printf '# My public project\n' > demo/README.md
-got add --repo demo README.md
-got commit --repo demo -m "first commit"
-got publish --repo demo --pointer "$PWD/pointer.json"
-```
-
-Keep `got publish` running while the first consumer clones. It seeds in the foreground; Ctrl-C hands
-the publication to the automatically started daemon. The real loopback publication (magnet line
-omitted) printed:
-
-```console
-$ got publish --repo /tmp/got-v1-quickstart-final.yAEH4r/publisher --pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json --listen 127.0.0.1:0 --offline --no-tracker
-share gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ
-repository got1nx6yaghh2guo3rnvhwlanhb3fpkjakirkytcjg4wf7fbtjavkesiqzchckwdo4xpgfjjooqkqhrmr4x5x6g5oqobi4hom3uweonkj752e3geohbwodstm76773s52tfo
-sequence 1
-chunks 1 (new 1, already staged 0)
-infohash 845b60b597b16614ec24e5e86996ed2383d4fd80
-pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json
-seeders [127.0.0.1:57044]
-serving; press ctrl-c to stop
-to let someone else clone this repository, send them the line above starting with "share"
-```
-
-**What to share:** send the entire current `share gotp1:…` line, including the word `share`, without
-wrapping or truncating it. The consumer copies the `gotp1:` token—not the `share` label—into
-`got clone`. The token pins one publication; the recorded `follow:` origin finds later ones. Never
-share `.git/got/keys/`, the ML-DSA-87 private key, or daemon credentials. A pointer file contains
-machine-local paths, so do not use it as an off-host share mechanism.
-
-Monitor in a second terminal. A running daemon with a swarm listener and a nonzero torrent count is
-the basic healthy state; `no jobs` is healthy, and verified upload bytes increase when peers fetch:
+Starting a new project needs `got`, but not a `git` executable:
 
 ```sh
-got daemon status
-got daemon statistics
-got daemon jobs list
-got daemon repo list
-got daemon repo show got1…
-got resolve --packed 'gotp1:…'
+mkdir demo
+cd demo
+got init
+printf '# My public project\n' > README.md
+got add README.md
+got commit -m "first commit"
+got publish
 ```
 
-If seeding stopped, `got serve --repo demo --pointer "$PWD/pointer.json"` re-seeds the recorded
-publications and prints a fresh share line. `got daemon stop` deliberately stops daemon seeding.
-For an ordinary update, commit and run `got publish` again. Existing consumers use `got pull`; send a
-fresh share line to new consumers after re-seeding.
+Commits use `user.name` and `user.email` from environment, repository-local, or global Git config.
+`got init --user` and `got commit --author` are optional overrides, not setup requirements.
 
-An authenticated push is the exceptional update path: it needs Git 2.40+ on both ends and the
-writable publisher daemon that holds the repository key. Set the pointer remote once, then commit
-and push from another publisher checkout:
+Leave `got publish` running while the first consumer clones. It signs sequence 1, writes
+`.git/got/pointer.json`, prints a **`share gotp1:`** line, and seeds in the foreground. Ctrl-C hands
+availability to the automatically started daemon. Send the complete share line to a new consumer;
+they copy only the untruncated `gotp1:` token. Never share `.git/got/keys/` or daemon credentials.
+
+For an existing checkout, got adds publication state without replacing Git history, refs, remotes,
+config, or the worktree:
 
 ```sh
-got clone --pointer "$PWD/pointer.json" publisher-checkout
-git -C publisher-checkout remote set-url origin "got::$PWD/pointer.json"
-git -C publisher-checkout config user.name "Your Name"
-git -C publisher-checkout config user.email "you@example.com"
-printf 'published through got push\n' > publisher-checkout/pushed.txt
-got add --repo publisher-checkout pushed.txt
-got commit --repo publisher-checkout -m "pushed commit"
-(cd publisher-checkout && got push origin main)
-got resolve --pointer "$PWD/pointer.json"
+cd existing-checkout
+got init
+printf '\nPublic release notes.\n' >> README.md
+git add .
+git commit -m "prepare public release"
+got publish
 ```
 
-A consumer without that key gets a read-only refusal; `got init` in a consumer creates a separate
-fork identity, not write permission.
+See [Create a new repository](docs/quickstart/new-repository.md) or
+[Publish an existing Git repository](docs/quickstart/existing-git.md) for the focused procedures.
 
-## Consumer quickstart
+### Consumer quickstart
 
-Receive the complete `share gotp1:…` line from the publisher. Copy its unchanged `gotp1:` token into
-the clone command and choose a new directory:
+Copy the `gotp1:` token from the publisher's complete share line. As with Git, the destination is
+optional; got infers the canonical `got1` repository-ID directory and prints it:
 
 ```sh
-got clone 'gotp1:…' consumer
-cd consumer
+got clone 'gotp1:…'
+cd got1… # use the full directory printed by clone
 got remote
 got pull
 ```
 
-The real clone used only that locator plus loopback-only discovery flags:
+The first checkout is the pinned signed publication. Its `follow:` origin lets later pulls discover
+newer sequences and fall back to the pin. A consumer receives no publisher private key and cannot
+push over that identity.
 
-```console
-$ got clone --offline --no-tracker gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ /tmp/got-v1-quickstart-final.yAEH4r/consumer
-Cloning into '/tmp/got-v1-quickstart-final.yAEH4r/consumer'...
-remote origin got::follow:gotp1:AW39gBjn0ajtxbU9lgacOyvUkCkRViYkm5YvyhmkFVEkiGRHEqw3cu8xUpc6CoHiyPL9v43XQcFHDuZuliOapP-6JsxHHDZw5TZ_3_7l3UyuAYRbYLWXsWYU7CTl6GmW7SOD1P2AAQR_AAAB3tQ
-$ git -C /tmp/got-v1-quickstart-final.yAEH4r/consumer log --oneline -1
-c741cfa first commit
-```
+After local commits, a divergent pull records the new origin tip without discarding work. Run
+`got rebase`, or `got pull --merge` to retain both histories. Monitor availability with
+`got daemon status`, `got daemon statistics`, `got daemon jobs list`, and `got cache info`.
+`got seed` explicitly serves the whole verified cache; Ctrl-C hands it to the daemon. See
+[Clone and update](docs/quickstart/consumer.md) and [Troubleshooting](docs/troubleshooting.md).
 
-The first checkout is exactly the pinned publication. `follow:` makes `got pull` ask for the newest
-one and fall back to the pin if discovery is unavailable. A real update fast-forwarded as follows
-(the explicit pointer and peer keep the recording on loopback):
+### Push, recovery, and advanced controls
 
-```console
-$ got pull --repo /tmp/got-v1-quickstart-final.yAEH4r/consumer --pointer /tmp/got-v1-quickstart-final.yAEH4r/pointer.json --peer 127.0.0.1:57043 --offline --no-tracker
-from c741cfa
-to c2e719c
-ref refs/heads/main
-fast-forward c741cfa..c2e719c
-```
+`got push origin main` is an optional keyed-publisher workflow, not a requirement for publication.
+It needs Git 2.40+ on the client and daemon host and the writable publisher daemon holding the key.
+Follow the [authenticated push guide](docs/quickstart/push.md). A consumer without that key receives
+a read-only refusal; running `got init` there creates a separate fork identity.
 
-To rebase your own changes after the publisher moves, set a local identity, commit, then pull and
-rebase. The pull records the new tip before refusing divergence; no local commit is lost:
-
-```sh
-git config user.name "Your Name"
-git config user.email "you@example.com"
-printf 'my local note\n' > local-note.txt
-got add local-note.txt
-got commit -m "consumer note"
-got pull       # if this reports divergence:
-got rebase
-got log --oneline -3
-```
-
-The real remedy replayed one local commit onto the newer publisher history:
-
-```console
-$ got rebase --repo /tmp/got-v1-quickstart-final.yAEH4r/consumer
-rebased 1 commit(s) onto 7309560
-$ git -C /tmp/got-v1-quickstart-final.yAEH4r/consumer log --oneline -3
-7309560 consumer note
-f656bc4 second pushed commit
-c2e719c pushed commit
-```
-
-Use `got pull --merge` instead if you want a merge commit. Rebase creates new local commit IDs and
-does not grant publish permission.
-
-Your daemon retains and seeds verified content after clone/pull. Monitor torrent, job, cache, and
-byte activity with the same commands on the consumer:
-
-```sh
-got daemon status
-got daemon statistics
-got daemon jobs list
-got cache info
-got resolve --packed 'gotp1:…'
-got seed       # optional foreground seed of everything in this cache; Ctrl-C hands it to the daemon
-```
-
-`cached true` from `resolve` means a verified local copy answered, not that a remote seeder is
-online. `peers 0` is normal while idle. If a locator cannot find bytes, ask the publisher to run
-`got serve` and send a fresh line; for direct tests, pass its printed seeder as `--peer HOST:PORT`.
-If discovery is disabled, enable it or use a locator with a live peer. See
-[all consumer failure remedies](docs/quickstart.md#5-if-something-does-not-work).
+Run `got serve` in the publisher checkout to re-seed recorded publications without minting a new
+sequence. `got daemon stop` deliberately stops daemon seeding. Explicit repository, pointer,
+listener, discovery, tracker, and daemon overrides belong to the
+[publishing guide](docs/seeding.md) and [command reference](docs/reference.md), not the ordinary path.
 
 ## Five things worth knowing
 
@@ -223,17 +143,17 @@ got v0.1.2
 
 | you want to… | command |
 | --- | --- |
-| start a repository (and its signing key pair) | `got init --user "You <you@example.com>"` |
+| start a repository (and its signing key pair) | `got init` (uses your Git identity; `--user` is an optional local override) |
 | work as usual | `got add .` · `got commit -m "msg"` · `got status` · `got log --oneline` · `got diff` |
 | branch, merge, tag, remotes | `got branch topic` · `got checkout topic` · `got merge topic` · `got tag -m "release" v1` · `got remote add origin URL` |
-| publish a snapshot and seed it | `got publish --pointer pointer.json` |
+| publish a snapshot and seed it | `got publish` |
 | hand the publication over as a file | `got publish --pointer pointer.json --torrent repo.torrent` |
-| re-seed every recorded publication | `got serve --pointer pointer.json` |
+| re-seed every recorded publication | `got serve` |
 | serve everything this cache holds | `got seed` |
 | keep seeding after ctrl-c | the daemon does it — check with `got daemon status` · `got daemon statistics`, stop with `got daemon stop`, run one explicitly with `got daemon start` |
 | push a commit into the swarm | `got push origin main` (drives `git push`; the publisher's daemon holds the key) |
 | share it with someone | send them the `share gotp1:…` line `got publish` prints |
-| clone from a link, a pointer, a torrent file or a name | `got clone gotp1:… dir` · `got clone --pointer p.json dir` · `got clone 'magnet:?xt=…' dir` · `got clone --torrent repo.torrent dir` · `got clone --id got1… dir` |
+| clone from a link, a pointer, a torrent file or a name | `got clone gotp1:…` · `got clone --pointer p.json` · `got clone 'magnet:?xt=…'` · `got clone --torrent repo.torrent` · `got clone --id got1…` (append a directory to override the inferred `got1` destination) |
 | update a clone | `got pull` (in the clone; add `--merge` when it diverged, or `got rebase`) · `git pull` when git is installed |
 | check what a locator would give you | `got resolve --pointer p.json` · `got resolve --packed gotp1:…` · `got resolve --torrent repo.torrent` |
 | see what the cache holds, and bound it | `got cache info` · `got cache prune --keep 2` (add `--dry-run` first) |

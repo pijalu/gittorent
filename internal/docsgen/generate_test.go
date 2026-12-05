@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -94,9 +95,59 @@ func assertDocumentCatalogue(t *testing.T, out string, documents []string) {
 	}
 }
 
-func TestProjectQuickstartsArePresentOnEveryRequestedSurface(t *testing.T) {
+func TestGeneratedSiteUsesTopicLedNavigation(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "site")
+	if _, err := Generate(root, out); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	page, err := os.ReadFile(filepath.Join(out, "README.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTopicNavigation(t, string(page))
+	landing, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLandingTasks(t, string(landing))
+}
+
+func assertTopicNavigation(t *testing.T, text string) {
+	t.Helper()
+	for _, want := range []string{
+		"Get started", "Publish &amp; seed", "Consume", "Use with Git", "Operate",
+		"Concepts &amp; security", "Reference",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("topic navigation lacks %q", want)
+		}
+	}
+	navigation := generatedNavigationRoute("README.html", text)
+	if strings.Contains(navigation, ">AGENTS.md<") || strings.Contains(navigation, ">docs/plan.md<") {
+		t.Fatalf("primary topic navigation still exposes filenames as its structure:\n%s", navigation)
+	}
+}
+
+func assertLandingTasks(t *testing.T, landing string) {
+	t.Helper()
+	for _, want := range []string{
+		`data-topic="getting-started"`, `data-topic="publishing"`, `data-topic="using-git"`,
+		"docs/quickstart/new-repository.html", "docs/quickstart/existing-git.html",
+		"docs/quickstart/consumer.html", "docs/reference.html", "topics/agents.html",
+	} {
+		if !strings.Contains(landing, want) {
+			t.Errorf("landing page lacks %q", want)
+		}
+	}
+}
+
+func TestProjectQuickstartsUseCurrentDirectoryDefaults(t *testing.T) {
 	root := filepath.Clean("../..")
-	for _, name := range []string{"README.md", "docs/index.html", "skills/got/SKILL.md"} {
+	for _, name := range []string{"README.md", "skills/got/SKILL.md"} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
 		if err != nil {
 			t.Fatal(err)
@@ -110,6 +161,57 @@ func TestProjectQuickstartsArePresentOnEveryRequestedSurface(t *testing.T) {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s does not contain %q", name, want)
 			}
+		}
+		assertCurrentDirectoryQuickstart(t, name, text)
+	}
+
+	for _, name := range []string{
+		"docs/quickstart/new-repository.md", "docs/quickstart/existing-git.md",
+		"docs/quickstart/consumer.md", "docs/quickstart/push.md",
+	} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCurrentDirectoryQuickstart(t, name, string(data))
+	}
+}
+
+func assertCurrentDirectoryQuickstart(t *testing.T, name, text string) {
+	t.Helper()
+	blocks := regexp.MustCompile("(?ms)^```sh\\n(.*?)^```").FindAllStringSubmatch(text, -1)
+	if len(blocks) == 0 {
+		t.Errorf("%s has no executable shell procedures", name)
+	}
+	for _, block := range blocks {
+		for _, flag := range []string{"--repo", "--user"} {
+			if strings.Contains(block[1], flag) {
+				t.Errorf("%s ordinary shell procedure contains advanced %s override:\n%s", name, flag, block[1])
+			}
+		}
+	}
+}
+
+func TestQuickstartIsAConciseTaskIndex(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "quickstart.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if lines := strings.Count(text, "\n"); lines > 70 {
+		t.Errorf("quickstart index has %d lines; focused procedures leaked back into the index", lines)
+	}
+	for _, destination := range []string{
+		"quickstart/new-repository.md", "quickstart/existing-git.md",
+		"quickstart/consumer.md", "quickstart/push.md", "troubleshooting.md",
+	} {
+		if !strings.Contains(text, destination) {
+			t.Errorf("quickstart index omits %s", destination)
+		}
+	}
+	for _, formerProcedure := range []string{"## 1. Initialise", "## Publisher quickstart", "## Consumer quickstart"} {
+		if strings.Contains(text, formerProcedure) {
+			t.Errorf("quickstart index still contains long procedure heading %q", formerProcedure)
 		}
 	}
 }
@@ -133,12 +235,13 @@ func TestValidateRejectsBrokenLinksAndGitHubDocumentContent(t *testing.T) {
 
 func TestGenerateRewritesRelativeLinksAndChecksFragments(t *testing.T) {
 	root := t.TempDir()
-	for _, name := range []string{"AGENTS.md", "LICENSE", "skills/got/SKILL.md"} {
+	for _, name := range []string{"AGENTS.md", "LICENSE", "skills/got/SKILL.md", "docs/quickstart.md", "docs/reference.md"} {
 		writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), "# Placeholder\n")
 	}
 	writeTestFile(t, filepath.Join(root, "README.md"), "# Project title\n\n[Guide](docs/guide.md#second-heading)\n")
 	writeTestFile(t, filepath.Join(root, "docs/guide.md"), "# Guide\n\n[Home](../README.md#project-title)\n\n## Second heading\n")
-	writeTestFile(t, filepath.Join(root, "docs/index.html"), `<!doctype html><html><body><a href="https://github.com/pijalu/got/blob/main/docs/guide.md#second-heading">Guide</a></body></html>`)
+	writeTestFile(t, filepath.Join(root, "docs/index.html"), `<!doctype html><html><body><a href="https://github.com/pijalu/got/blob/main/docs/guide.md#second-heading">Guide</a><!-- GOT_TOPIC_NAVIGATION --></body></html>`)
+	writeTestFile(t, filepath.Join(root, "docs/navigation.json"), `{"topics":[{"id":"getting-started","title":"Getting started","items":[{"label":"Guide","source":"docs/guide.md"},{"label":"Quick start","source":"docs/quickstart.md"},{"label":"Readme","source":"README.md"}]},{"id":"reference","title":"Reference","items":[{"label":"Reference","source":"docs/reference.md"},{"label":"Agent","source":"AGENTS.md"},{"label":"Skill","source":"skills/got/SKILL.md"},{"label":"License","source":"LICENSE"}]}]}`)
 	writeTestFile(t, filepath.Join(root, "docs/assets/site.css"), "body{}\n")
 	out := filepath.Join(t.TempDir(), "site")
 	if _, err := Generate(root, out); err != nil {
